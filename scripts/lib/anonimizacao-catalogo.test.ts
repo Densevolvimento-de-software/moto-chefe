@@ -20,6 +20,11 @@ test('cnpjs_grupo.email_contador tem a mesma regra de grupos.email_contador (022
   assert.deepEqual(COLUNAS['cnpjs_grupo.email_contador'], COLUNAS['grupos.email_contador'])
 })
 
+test('o id da conexão do mcp.ai (item_mcpai, 0264) é id externo, como o id da conta: a cópia do staging não leva o valor real', () => {
+  assert.deepEqual(COLUNAS['open_finance_contas.item_mcpai'], { k: 'mapa', tipo: 'id_externo' })
+  assert.deepEqual(COLUNAS['open_finance_contas.item_mcpai'], COLUNAS['open_finance_contas.conta_mcpai'])
+})
+
 test('chassi da OS e do cupom ficam mantidos por decisão, com motivo', () => {
   for (const chave of ['ordens_servico.chassi_os', 'cupons_revisao.chassi']) {
     const regra = COLUNAS[chave]

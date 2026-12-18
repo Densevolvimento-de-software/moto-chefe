@@ -89,7 +89,8 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
  * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
- * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo.
+ * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo; a pergunta travada
+ * por outro grupo mantém o que está guardado.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
   const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
@@ -113,7 +114,15 @@ export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, gru
     }
   }
 
-  const resposta: RespostaDaConta = { despesa, despesaDesde: desde, pix }
+  // Pergunta travada por outro grupo: o "Não" que a tela manda nela é só enchimento (ela não mostra Sim/Não), e gravá-lo apagaria o "Sim" guardado da linha
+  // legado (a conta que já estava nos dois grupos). O "Sim" pedido nela já foi recusado: aqui só sobra manter o que está guardado.
+  const travadaPix = grupoComSim.pix !== null
+  const travadaDespesa = grupoComSim.despesa !== null
+  const resposta: RespostaDaConta = {
+    despesa: travadaDespesa ? conta.despesa : despesa,
+    despesaDesde: travadaDespesa ? conta.despesaDesde : desde,
+    pix: travadaPix ? conta.pix : pix,
+  }
   if (pix) {
     if (grupoComSim.pix !== null) return recusa(fraseDaTrava('pix', grupoComSim.pix))
     const taxa = typeof custo === 'string' ? custoDaContaDoCampo(custo) : null

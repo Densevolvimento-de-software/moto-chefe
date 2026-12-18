@@ -147,6 +147,7 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
         tipo: l.tipo,
         final: l.final,
         titularDocumento: l.titularDocumento,
+        itemMcpai: l.itemMcpai,
         vistaEm: leituraEm,
       })))
       .onConflictDoUpdate({
@@ -157,6 +158,8 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
           final: sql`excluded.final`,
           // O banco que deixou de informar o titular não apaga o guardado: apagar derrubaria, em silêncio, a trava da outra Rede.
           titularDocumento: sql`coalesce(excluded.titular_documento, ${openFinanceContas.titularDocumento})`,
+          // Idem a conexão: o guardado só some se a conta trouxer outra. Apagar soltaria, em silêncio, a trava de quem liberou a conexão inteira.
+          itemMcpai: sql`coalesce(excluded.item_mcpai, ${openFinanceContas.itemMcpai})`,
           vistaEm: sql`excluded.vista_em`,
           // A conta voltou: as respostas dela seguem como estavam.
           ausenteDesde: null,
