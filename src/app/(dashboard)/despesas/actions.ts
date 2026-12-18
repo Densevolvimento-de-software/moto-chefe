@@ -174,6 +174,7 @@ async function lancarDespesaOpenFinance(
   categoria: string,
   lojaId: string | null,
   beneficiario?: string | null,
+  observacao?: string | null,
 ) {
   const usuario = await getUsuarioLogado()
   assertPodeCategorizar(usuario)
@@ -209,6 +210,7 @@ async function lancarDespesaOpenFinance(
       despesaId: despesaCriada.id,
       lancadoPorId: usuario.id,
       lancadoEm: new Date(),
+      observacao: observacao?.trim() || null,
     }).where(and(
       eq(despesasOpenFinance.id, id),
       eq(despesasOpenFinance.grupoId, grupo.id),
@@ -229,6 +231,7 @@ async function editarCategorizacaoOpenFinance(
   categoria: string,
   lojaId: string | null,
   beneficiario?: string | null,
+  observacao?: string | null,
 ) {
   const usuario = await getUsuarioLogado()
   assertPodeCategorizar(usuario)
@@ -257,6 +260,7 @@ async function editarCategorizacaoOpenFinance(
     await tx.update(despesasOpenFinance).set({
       categoria,
       lojaId: lojaIdValida,
+      observacao: observacao?.trim() || null,
     }).where(and(eq(despesasOpenFinance.id, id), eq(despesasOpenFinance.grupoId, grupo.id)))
   })
 
@@ -264,12 +268,12 @@ async function editarCategorizacaoOpenFinance(
   revalidatePath('/financeiro')
 }
 
-export async function lancarDespesaOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null) {
-  return acao(() => lancarDespesaOpenFinance(id, categoria, lojaId, beneficiario))
+export async function lancarDespesaOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null, observacao?: string | null) {
+  return acao(() => lancarDespesaOpenFinance(id, categoria, lojaId, beneficiario, observacao))
 }
 
-export async function editarCategorizacaoOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null) {
-  return acao(() => editarCategorizacaoOpenFinance(id, categoria, lojaId, beneficiario))
+export async function editarCategorizacaoOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null, observacao?: string | null) {
+  return acao(() => editarCategorizacaoOpenFinance(id, categoria, lojaId, beneficiario, observacao))
 }
 
 export async function cancelarCategorizacaoOpenFinanceAction(id: string) {

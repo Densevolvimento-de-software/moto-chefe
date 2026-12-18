@@ -1286,6 +1286,8 @@ export const despesasOpenFinance = pgTable('despesas_open_finance', {
   despesaId:      uuid('despesa_id').references(() => despesas.id),
   lancadoPorId:   uuid('lancado_por_id').references(() => usuarios.id),
   lancadoEm:      timestamp('lancado_em', { withTimezone: true }),
+  // Nota do operador (#761); fica na saída ao cancelar o lançamento. A descrição da despesa continua a do extrato.
+  observacao:     text('observacao'),
   criadoEm:       timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 

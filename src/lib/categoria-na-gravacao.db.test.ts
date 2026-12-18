@@ -4,6 +4,7 @@
 // As actions usam o db global, então os dados ficam gravados e o after apaga pelo grupo do teste.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
@@ -192,5 +193,76 @@ test('extrato: editar e cancelar a categorização pelo B não alteram nem apaga
   await assert.rejects(despesasActions.cancelarCategorizacaoOpenFinanceAction(saidaB.id as string), /Saída não encontrada/)
   assert.deepEqual(await despesaDoA(), ['CAT834G DoA132'])
   assert.deepEqual(await saidaDoB(), { categoria: 'CAT834G D132', despesa_id: despesaA.id })
+  podeCategorizar = false
+})
+
+// Observação do operador na saída do banco (#761): vive só em despesas_open_finance; a descrição da despesa segue a do extrato.
+const lerSaida = async (id: string) =>
+  (await execRows(sql`select observacao, despesa_id from despesas_open_finance where id = ${id}`))[0]
+
+test('extrato: lançar com observação grava a aparada na saída e não mexe na descrição da despesa (#761)', async () => {
+  const [, b] = grupos
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834G Obs1', contaComoDespesa: true })
+  sessao = socioDoB
+  podeCategorizar = true
+  const saida = await semearSaidaDoExtrato(db, { grupoId: b.grupoId, descricao: 'PIX ENVIADO CONSORCIO' })
+
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(saida, 'CAT834G Obs1', null, null, '  Parcela 1 de 10 consórcio '), { ok: true, dados: undefined })
+  const [depois] = await execRows(sql`select o.observacao, d.descricao from despesas_open_finance o join despesas d on d.id = o.despesa_id where o.id = ${saida}`)
+  assert.deepEqual(depois, { observacao: 'Parcela 1 de 10 consórcio', descricao: 'PIX ENVIADO CONSORCIO' })
+  podeCategorizar = false
+})
+
+test('extrato: lançar sem observação, ou só com espaços, deixa nula e lança como antes (#761)', async () => {
+  const [, b] = grupos
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834G Obs2', contaComoDespesa: true })
+  sessao = socioDoB
+  podeCategorizar = true
+  const [semArg, soEspacos] = [await semearSaidaDoExtrato(db, { grupoId: b.grupoId }), await semearSaidaDoExtrato(db, { grupoId: b.grupoId })]
+
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(semArg, 'CAT834G Obs2', b.lojaId), { ok: true, dados: undefined })
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(soEspacos, 'CAT834G Obs2', null, null, '   '), { ok: true, dados: undefined })
+  for (const id of [semArg, soEspacos]) {
+    const [d] = await execRows(sql`select o.observacao, d.valor, d.data::text as data, d.categoria from despesas_open_finance o join despesas d on d.id = o.despesa_id where o.id = ${id}`)
+    assert.deepEqual(d, { observacao: null, valor: '30.00', data: '2026-09-13', categoria: 'CAT834G Obs2' })
+  }
+  podeCategorizar = false
+})
+
+test('extrato: editar muda a observação, cancelar mantém, e relançar aceita a que ficou (#761)', async () => {
+  const [, b] = grupos
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834G Obs3', contaComoDespesa: true })
+  sessao = socioDoB
+  podeCategorizar = true
+  const id = await semearSaidaDoExtrato(db, { grupoId: b.grupoId })
+  const ok = { ok: true, dados: undefined }
+
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(id, 'CAT834G Obs3', null, null, 'A'), ok)
+  assert.equal((await lerSaida(id)).observacao, 'A')
+  assert.deepEqual(await despesasActions.editarCategorizacaoOpenFinanceAction(id, 'CAT834G Obs3', null, null, ' B '), ok)
+  assert.equal((await lerSaida(id)).observacao, 'B')
+  await despesasActions.cancelarCategorizacaoOpenFinanceAction(id)
+  const cancelada = await lerSaida(id)
+  assert.deepEqual([cancelada.despesa_id, cancelada.observacao], [null, 'B'])
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(id, 'CAT834G Obs3', null, null, cancelada.observacao as string), ok)
+  assert.equal((await lerSaida(id)).observacao, 'B')
+  assert.deepEqual(await despesasActions.editarCategorizacaoOpenFinanceAction(id, 'CAT834G Obs3', null, null, ''), ok)
+  assert.equal((await lerSaida(id)).observacao, null)
+  podeCategorizar = false
+})
+
+test('extrato: o B não lança nem edita a saída do A com observação, nem id que não existe; a do A fica como estava (#761)', async () => {
+  const [a, b] = grupos
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834G Obs4', contaComoDespesa: true })
+  sessao = socioDoB
+  podeCategorizar = true
+  const saidaA = await semearSaidaDoExtrato(db, { grupoId: a.grupoId, observacao: 'do A' })
+  const nenhuma = { message: 'Saída não encontrada' }
+
+  for (const alvo of [saidaA, randomUUID()]) {
+    await assert.rejects(despesasActions.lancarDespesaOpenFinanceAction(alvo, 'CAT834G Obs4', null, null, 'do B'), nenhuma)
+    await assert.rejects(despesasActions.editarCategorizacaoOpenFinanceAction(alvo, 'CAT834G Obs4', null, null, 'do B'), nenhuma)
+  }
+  assert.deepEqual(await lerSaida(saidaA), { observacao: 'do A', despesa_id: null })
   podeCategorizar = false
 })
