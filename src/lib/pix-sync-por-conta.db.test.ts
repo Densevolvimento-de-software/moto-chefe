@@ -196,6 +196,9 @@ test('conta de reserva do CNPJ do grupo com "Não" deixa de trazer PIX novo, e o
   assert.deepEqual(await gravados(g), [antigo, ...ids(recebe, 1)].sort())
 })
 
+const linhaDa = async (g: Pick<Grupo, 'grupoId'>, contaMcpai: string) =>
+  (await execRows(sql`select banco, tipo, final, titular_documento, pix, despesa, respondido_em, ausente_desde, conta_id from open_finance_contas where grupo_id = ${g.grupoId} and conta_mcpai = ${contaMcpai}`))[0]
+
 test('conta nova (sem resposta) e conta que a página ainda não leu (sem linha) ficam fora, mesmo com o CNPJ do grupo', async () => {
   const g = await rede('g')
   await converter(g)
@@ -206,6 +209,37 @@ test('conta nova (sem resposta) e conta que a página ainda não leu (sem linha)
 
   await sincronizar(g)
   assert.deepEqual(lidas(), [recebe])
+  assert.deepEqual(await gravados(g), ids(recebe, 1))
+})
+
+test('L1: a conta que a página ainda não leu é anotada no grupo, sem resposta e fora do PIX; as linhas que já existem não são reescritas nem reabertas', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [semLinha, recebe, sumida] = [novoId('semlinha'), novoId('recebe'), novoId('sumida')]
+  await linha(g, recebe, sim({ banco: 'Banco Guardado', final: '9999' }))
+  await linha(g, sumida, sim({ banco: 'Banco da Sumida', ausenteDesde: haDias(2) }))
+  instalarContas([conta(semLinha, { titular: g.cnpj }), conta(recebe), conta(sumida)])
+
+  await sincronizar(g)
+  assert.deepEqual(await linhaDa(g, semLinha), {
+    banco: 'Banco A', tipo: 'corrente', final: '3210', titular_documento: g.cnpj, pix: false, despesa: false, respondido_em: null, ausente_desde: null, conta_id: g.contaId,
+  })
+  assert.deepEqual((await linhaDa(g, recebe)).banco, 'Banco Guardado')
+  assert.deepEqual((await linhaDa(g, recebe)).final, '9999')
+  const aSumida = await linhaDa(g, sumida)
+  assert.equal(aSumida.banco, 'Banco da Sumida')
+  assert.notEqual(aSumida.ausente_desde, null, 'a conta que sumiu só volta quando a página relê')
+})
+
+test('L1: id de conta fora do formato no mcp.ai não anota nada e não derruba o sync', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const recebe = novoId('recebe')
+  await linha(g, recebe, sim())
+  instalarContas([conta('id com espaço'), conta(recebe)])
+
+  assert.deepEqual(await sincronizar(g), { ok: true, contasPuladas: [] })
+  assert.equal(await linhaDa(g, 'id com espaço'), undefined)
   assert.deepEqual(await gravados(g), ids(recebe, 1))
 })
 
@@ -249,7 +283,8 @@ test('conta que sumiu da URL (ausente_desde) com "Sim" fica fora, e a marca dela
   const sumida = novoId('sumida')
   const antes = haDias(5)
   await linha(g, sumida, sim({ ausenteDesde: haDias(2), pixLidoEm: antes }))
-  instalarContas([conta(sumida)])
+  // Com o CNPJ do grupo, o jeito de hoje a leria: a resposta "sumiu" é que a deixa fora.
+  instalarContas([conta(sumida, { titular: g.cnpj })])
 
   await sincronizar(g)
   assert.deepEqual(lidas(), [])
@@ -502,6 +537,9 @@ test('a linha da mesma conta do mcp.ai em outra Conta não é lida nem muda: a m
   assert.equal((await marca(h, compartilhada))?.getTime(), marcaDoOutro.getTime())
   assert.equal((await marca(h, soDoOutro))?.getTime(), marcaDoOutro.getTime())
   assert.deepEqual(await gravados(h), [])
+  // G anotou a conta que só H respondeu, como linha dele e da Conta dele, sem resposta; a linha de H não mudou.
+  assert.deepEqual(await linhaDa(g, soDoOutro), { banco: 'Banco A', tipo: 'corrente', final: '3210', titular_documento: g.cnpj, pix: false, despesa: false, respondido_em: null, ausente_desde: null, conta_id: g.contaId })
+  assert.equal((await linhaDa(h, soDoOutro)).pix, true)
 
   // O sync de H lê só a conta que H respondeu "Sim" e não mexe na linha de G.
   const marcaDeG = await marca(g, compartilhada)

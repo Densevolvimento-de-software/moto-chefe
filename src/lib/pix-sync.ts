@@ -1,13 +1,15 @@
 import { db } from '@/lib/db'
 import { openFinanceContas, pixRecebimentosMcp, pixMcpSyncStatus } from '@/lib/db/schema'
 import { and, eq, inArray, lte, sql } from 'drizzle-orm'
-import { buscarPixRecebidos, type EscolherContasDoPix } from '@/lib/mcpai'
+import { buscarPixRecebidos, type ContaDaUrl } from '@/lib/mcpai'
 import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { soDigitosDoc } from '@/lib/documento'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
-import { janelasDoPix } from '@/lib/open-finance-por-conta'
+import { linhaParaGuardar } from '@/lib/open-finance-contas'
+import { linhasDaLeitura } from '@/lib/open-finance-leitura'
+import { janelasDoPix, type ContaDoPix } from '@/lib/open-finance-por-conta'
 import { grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
 import { desdeDoSync, HISTORICO_DESDE, MARGEM_SYNC_DIAS } from '@/lib/sync-incremental'
 
@@ -109,16 +111,31 @@ async function pixPelasRespostas(grupoId: string): Promise<boolean> {
 }
 
 /**
+ * L1: a conta que a página ainda não leu entra na lista do grupo sem resposta (fora do PIX e de Despesas), para a loja poder ser avisada (PR6). Só insere:
+ * a linha que já existe não é reaberta nem reescrita, e a Conta e o grupo vêm do servidor. Id inválido no mcp.ai não anota nada, e não derruba o sync.
+ */
+async function anotarContasNovas(grupo: Grupo, novas: readonly ContaDaUrl[]) {
+  const lida = linhasDaLeitura([...novas])
+  if (lida.situacao !== 'lida') return
+  const vistaEm = new Date()
+  await db.insert(openFinanceContas).values(lida.linhas.map(l => linhaParaGuardar(grupo, l, vistaEm)))
+    .onConflictDoNothing({ target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai] })
+}
+
+/**
  * As contas que o PIX lê e a janela de cada uma, a partir da lista ao vivo. Só leem-se linhas deste grupo E desta Conta (a mesma conta do mcp.ai pode ter
  * linha em outro grupo). Titular de loja de outra Rede fica fora: o guardado e o que a leitura ao vivo traz agora.
  */
-async function contasDoPix(grupo: Grupo, vivas: Parameters<EscolherContasDoPix>[0]): Promise<ReadonlyMap<string, Date>> {
+async function contasDoPix(grupo: Grupo, vivas: readonly ContaDaUrl[]): Promise<ReadonlyMap<string, Date>> {
   if (vivas.length === 0) return new Map()
   const guardadas = await db.select().from(openFinanceContas).where(and(
     eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), inArray(openFinanceContas.contaMcpai, vivas.map(v => v.id)),
   ))
+  const conhecidas = new Set(guardadas.map(g => g.contaMcpai))
+  await anotarContasNovas(grupo, vivas.filter(v => !conhecidas.has(v.id)))
+
   const aoVivo = new Map(vivas.map(v => [v.id, soDigitosDoc(v.taxNumber) || null]))
-  const contas = []
+  const contas: ContaDoPix[] = []
   for (const g of guardadas) {
     // Só a conta com "Sim" precisa da conferência (uma consulta por titular); as outras já ficam fora.
     const deOutraRede = g.pix && (await titularDeOutraRede(db, grupo.contaId, g.titularDocumento) || await titularDeOutraRede(db, grupo.contaId, aoVivo.get(g.contaMcpai) ?? null))
@@ -132,7 +149,7 @@ async function sincronizarPixPorConta(grupo: Grupo): Promise<ResultadoSyncPix> {
   // A marca é o começo da leitura, não o fim: o que o banco postar enquanto as contas são lidas, uma a uma, entra na janela da próxima.
   const inicio = new Date()
   const tBusca = performance.now()
-  // As janelas vêm por conta: as datas deste pedido só valem se a escolha deixar passar uma conta sem janela, o que ela não faz.
+  // O início deste pedido é só o piso: cada conta lê desde a janela dela (`contasDoPix`).
   const resultado = await buscarPixRecebidos(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, vivas => contasDoPix(grupo, vivas))
   tempo('buscar_pix_mcpai_por_conta', tBusca, `ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length} lidas=${resultado.lidas.length}` : ''}`)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
