@@ -80,3 +80,40 @@ test('Contas a Pagar, sem forma: compromisso no líquido', async () => {
   const c = await semearConta('CPF514C', 'sem_forma')
   assert.equal(await compromissoDaFolha(c), 1000)
 })
+
+// #964: a observação do cadastro da conta aparece na lista do mês e nas atrasadas, para qualquer mês.
+const CHAVE_PIX_LONGA = `Pix chave ${'a1b2c3d4'.repeat(8)} titular Fornecedor Sintético`
+
+/** Conta com uma conta única que vence em setembro de 2026; `observacao` null = cadastrada sem observação. */
+async function semearContaUnica(prefixo: string, observacao: string | null) {
+  const suf = randomUUID()
+  const base = await semearContaBase(db, { prefixo, nome: suf, cnpj: cnpjDeTeste() })
+  const adminId = await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'admin' })
+  await db.execute(sql`insert into contas_pagar (grupo_id, descricao, tipo, valor, data_vencimento, observacao, criado_por)
+    values (${base.grupoId}, 'Aluguel do galpão', 'unica', 1500, '2026-09-10', ${observacao}, ${adminId})`)
+  usuario = { id: adminId, papel: 'admin_geral', lojaId: base.lojaId, contaId: base.contaId, papeisExtras: [] }
+  return base
+}
+
+test('Contas a Pagar, observação do cadastro: a conta do mês traz o texto cadastrado', async () => {
+  await semearContaUnica('CPO964A', CHAVE_PIX_LONGA)
+  const { doMes } = await acoes.listarContasDoMesAction('2026-09')
+  assert.deepEqual(doMes.map(o => [o.descricao, o.observacao]), [['Aluguel do galpão', CHAVE_PIX_LONGA]])
+})
+
+test('Contas a Pagar, observação do cadastro: a atrasada de mês anterior traz o texto cadastrado', async () => {
+  await semearContaUnica('CPO964B', CHAVE_PIX_LONGA)
+  await acoes.listarContasDoMesAction('2026-09') // gera a ocorrência de setembro, que fica em aberto
+  const { doMes, atrasadas } = await acoes.listarContasDoMesAction('2026-10')
+  assert.deepEqual(doMes, [])
+  assert.deepEqual(atrasadas.map(o => [o.descricao, o.observacao]), [['Aluguel do galpão', CHAVE_PIX_LONGA]])
+})
+
+test('Contas a Pagar, observação do cadastro: conta sem observação vem null, e a Conta B não vê o texto da Conta A', async () => {
+  await semearContaUnica('CPO964C', CHAVE_PIX_LONGA)
+  await acoes.listarContasDoMesAction('2026-09') // a ocorrência da Conta A já existe no banco quando a B lista
+  await semearContaUnica('CPO964D', null)
+  const { doMes, atrasadas } = await acoes.listarContasDoMesAction('2026-09')
+  assert.deepEqual(doMes.map(o => [o.descricao, o.observacao]), [['Aluguel do galpão', null]])
+  assert.deepEqual(atrasadas, [])
+})

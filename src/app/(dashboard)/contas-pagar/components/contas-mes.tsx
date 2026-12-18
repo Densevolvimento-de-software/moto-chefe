@@ -91,6 +91,7 @@ function Linha({ o, hoje, mostrarCompetencia }: {
             : ''}
           {o.pago && o.pagoEm ? ` · pago em ${fmtData(o.pagoEm)}${o.pagoPorNome ? ` por ${o.pagoPorNome}` : ''}` : ''}
         </p>
+        {o.observacao && <p className="text-xs text-muted-foreground wrap-anywhere">{o.observacao}</p>}
       </div>
 
       <Badge variant="outline" className={`${badge.cls} shrink-0`}>{badge.label}</Badge>
