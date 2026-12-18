@@ -250,41 +250,41 @@ export function ConferenciaEmAbas(p: Props) {
 
       {/* O que fecha a nota fica colado no fim da janela em toda aba: `mt-auto` o leva até lá quando a aba é curta, e o `sticky` o prende
           quando a aba rola por cima dele. A raiz (`min-h-full flex-col`) é a da `NfePropriaPainel`. O rodapé não passa de 60% da janela:
-          com muita mudança, o cartão é o que encolhe e rola por dentro, e o Emitir segue à vista. */}
-      <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 overflow-y-auto border-t border-border bg-popover px-4 py-3">
-        {mudancas.length > 0 && (
-          <div ref={cartao} role="group" aria-label="O que mudou nesta nota" className="min-h-0 overflow-y-auto rounded-lg border border-warning/45 bg-warning/5 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-medium">O que mudou nesta nota</p>
-              <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
-            </div>
-            {mudancas.map((m, i) => (
-              <div key={m.chave} className="pt-2 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
-                  <Button
-                    type="button" variant="ghost" className="min-h-11 shrink-0"
-                    onClick={() => { focoDoDesfazer.current = { indice: i, restantes: mudancas.length - 1 }; m.desfazer() }}
-                  >Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
-                </div>
-                {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
+          só a parte de cima (cartão, motivo, erro, "Emitir de outro jeito") encolhe e rola por dentro; o Conferi e o Emitir ficam de fora
+          dela e à vista, por maior que seja o cartão ou o erro da NG. */}
+      <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 border-t border-border bg-popover px-4 py-3">
+        <div className="min-h-0 space-y-2 overflow-y-auto empty:hidden">
+          {mudancas.length > 0 && (
+            <div ref={cartao} role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium">O que mudou nesta nota</p>
+                <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
               </div>
-            ))}
-          </div>
-        )}
+              {mudancas.map((m, i) => (
+                <div key={m.chave} className="pt-2 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
+                    <Button
+                      type="button" variant="ghost" className="min-h-11 shrink-0"
+                      onClick={() => { focoDoDesfazer.current = { indice: i, restantes: mudancas.length - 1 }; m.desfazer() }}
+                    >Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+                  </div>
+                  {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+          {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
+          {p.erro}
+          {p.outrasFormas}
+        </div>
 
         {!p.somenteLeitura && (
-          <>
-            <label className="flex cursor-pointer items-start gap-3 py-1">
-              <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
-              {textoDoConferi(p.conferiComo, mudancas.length)}
-            </label>
-            <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>
-          </>
+          <label className="flex cursor-pointer items-start gap-3 py-1">
+            <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
+            {textoDoConferi(p.conferiComo, mudancas.length)}
+          </label>
         )}
-
-        {p.erro}
-        {p.outrasFormas}
         <div className="flex gap-2">{p.acao}</div>
       </div>
     </>

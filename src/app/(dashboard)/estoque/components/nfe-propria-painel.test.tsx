@@ -1334,17 +1334,29 @@ test('vendedor reabrindo a recusa: nenhum cartão de tributação e o reenvio va
 })
 
 // ─── #842, PR3b: o rodapé não passa de 60% da janela e o Emitir não sai da vista (revisor PR3a r3, risco) ──────────────
-test('o rodapé tem altura máxima, o cartão "O que mudou" rola por dentro e o Emitir fica fora da parte que rola', async () => {
-  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
-  const { container } = await abrirPainel()
+test('o rodapé tem altura máxima e só a parte de cima rola (cartão, motivo, erro, "Emitir de outro jeito"); o Conferi e o Emitir não estão dentro do que rola', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A NG demorou a responder, tente de novo.' }) }
+  const { container, click } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
   await editarTrib(container, 'cfop', '5405')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  const emitir = botao(container, /Transmitir teste/)
+  const conferi = container.querySelector<HTMLInputElement>('input[type=checkbox]')
   const rodape = rodapeDe(container)
-  assert.ok(rodape)
-  assert.ok(classesDe(rodape).includes('max-h-[60dvh]') && classesDe(rodape).includes('overflow-y-auto'), 'o rodapé tem teto e rola se passar dele')
+  assert.ok(rodape && emitir && conferi)
+  assert.ok(classesDe(rodape).includes('max-h-[60dvh]'), 'o rodapé tem teto de altura')
+  assert.ok(!classesDe(rodape).includes('overflow-y-auto'), 'o rodapé em si não rola, senão o Emitir rolaria junto')
   const cartao = cartaoDoQueMudou(container)
-  assert.ok(cartao && classesDe(cartao).includes('min-h-0') && classesDe(cartao).includes('overflow-y-auto'), 'o cartão é o que encolhe e rola primeiro')
-  assert.ok(!cartao.contains(botao(container, /Transmitir teste/) ?? null), 'o Emitir não mora na parte que rola')
-  assert.ok(rodape.contains(botao(container, /Transmitir teste/) ?? null))
+  const rolagem = cartao?.closest<HTMLElement>('.overflow-y-auto')
+  assert.ok(rolagem && rodape.contains(rolagem) && rolagem !== rodape, 'a parte de cima do rodapé é a que rola')
+  assert.ok(classesDe(rolagem).includes('min-h-0'), 'ela encolhe primeiro quando o rodapé bate no teto')
+  assert.ok(rolagem.contains(container.querySelector('#motivo-emitir')), 'o motivo rola')
+  assert.ok(rolagem.contains(container.querySelector('p.text-destructive')), 'o erro da NG rola')
+  assert.ok([...rolagem.querySelectorAll('button')].some(b => /^Emitir de outro jeito/.test(b.textContent ?? '')), '"Emitir de outro jeito" rola')
+  assert.ok(!rolagem.contains(emitir), 'o Emitir não está dentro do elemento que rola')
+  assert.ok(!rolagem.contains(conferi), 'o Conferi não está dentro do elemento que rola')
+  assert.ok(rodape.contains(emitir) && rodape.contains(conferi), 'o Conferi e o Emitir moram no rodapé, fora da parte que rola')
 })
 
 // ─── #842, PR3b, corretor r1: foco depois de "Desfazer", aviso do CFOP no campo, marca da aba sem depender só da cor ──────
