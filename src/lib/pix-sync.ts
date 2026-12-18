@@ -29,7 +29,8 @@ export type ResultadoSyncPix = { ok: true; contasPuladas: string[] } | { ok: fal
 type Grupo = { id: string; contaId: string }
 
 export async function sincronizarPix(grupo: Grupo): Promise<ResultadoSyncPix> {
-  if (await pixPelasRespostas(grupo.id)) return sincronizarPixPorConta(grupo)
+  const urlPropria = await urlDoPixPorConta(grupo.id)
+  if (urlPropria) return sincronizarPixPorConta(grupo, urlPropria)
 
   // Incremental, como a Despesas: só o que veio depois do último sync completo (a data não avança com
   // conta pulada), com folga para o atraso do banco. Sem sync anterior lê o histórico inteiro: foram
@@ -101,13 +102,13 @@ const marcarGrupoSincronizado = (grupoId: string, quando: Date) => db.insert(pix
 // ─── PIX pelas respostas por conta (#634, PR5a) ──────────────────────────────
 
 /**
- * O PIX deste grupo lê as respostas por conta? Só com a chave ligada para o grupo, a conversão feita e a URL PRÓPRIA do mcp.ai
- * (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito de hoje, sem mudar nada (L5).
+ * A URL PRÓPRIA do mcp.ai se o PIX deste grupo lê as respostas por conta, senão null. Só com a chave ligada para o grupo, a conversão feita e a URL própria
+ * (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito de hoje, sem mudar nada (L5). A URL é lida aqui, uma vez, e vai até a leitura
+ * do extrato: relê-la pelo grupo cairia na global se a do grupo fosse removida no meio.
  */
-async function pixPelasRespostas(grupoId: string): Promise<boolean> {
-  return await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId)
-    && await grupoConvertido(db, grupoId)
-    && !!(await credencialMcpDoGrupoPorId(grupoId))?.url
+async function urlDoPixPorConta(grupoId: string): Promise<string | null> {
+  if (!await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) || !await grupoConvertido(db, grupoId)) return null
+  return (await credencialMcpDoGrupoPorId(grupoId))?.url ?? null
 }
 
 /**
@@ -158,12 +159,13 @@ async function semDetalheDoBanco<T>(frase: string, fazer: () => Promise<T>): Pro
   }
 }
 
-async function sincronizarPixPorConta(grupo: Grupo): Promise<ResultadoSyncPix> {
+async function sincronizarPixPorConta(grupo: Grupo, url: string): Promise<ResultadoSyncPix> {
   // A marca é o começo da leitura, não o fim: o que o banco postar enquanto as contas são lidas, uma a uma, entra na janela da próxima.
   const inicio = new Date()
   const tBusca = performance.now()
   // O início deste pedido é só o piso: cada conta lê desde a janela dela (`contasDoPix`).
   const resultado = await buscarPixRecebidos(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, {
+    url,
     escolher: vivas => semDetalheDoBanco('Erro ao ler as contas do grupo', () => contasDoPix(grupo, vivas)),
     // Cada conta é gravada e marcada assim que termina: se o sync cair ou estourar o tempo na conta seguinte, o que já foi lido não se perde nem se relê.
     aoLer: (contaMcpai, transacoes) => semDetalheDoBanco('Erro ao gravar o PIX do grupo', async () => {

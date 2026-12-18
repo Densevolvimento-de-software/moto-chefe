@@ -382,12 +382,14 @@ type ResultadoTransacoesBrutas =
   | { ok: false; erro: string }
 
 /**
- * PIX pelas respostas por conta (#634, PR5a). `escolher`: quem chama vê a lista ao vivo e devolve as contas a ler, cada uma com o início da sua janela (a chave é
- * o id da conta no mcp.ai); a ordem do mapa é a da leitura. `aoLer`: recebe o que veio de cada conta assim que ela é lida inteira, antes de a próxima começar
- * (a conta pulada não chega aqui). As duas vêm de fora porque dependem do banco do MOVA; aqui as contas são lidas uma por vez e o filtro por CNPJ e ids não vale.
- * Erro delas derruba o sync com a mensagem dele, que chega à tela: quem as passa deve devolver erro sem detalhe do banco.
+ * PIX pelas respostas por conta (#634, PR5a). `url`: a URL PRÓPRIA do grupo, lida por quem chama uma vez só; aqui ela não é relida pelo grupo, porque a releitura
+ * (`credencialMcpPeloGrupoId`) cai na URL global, de outra empresa, se a do grupo sumir no meio. `escolher`: quem chama vê a lista ao vivo e devolve as contas a ler,
+ * cada uma com o início da sua janela (a chave é o id da conta no mcp.ai); a ordem do mapa é a da leitura. `aoLer`: recebe o que veio de cada conta assim que ela é
+ * lida inteira, antes de a próxima começar (a conta pulada não chega aqui). As duas vêm de fora porque dependem do banco do MOVA; aqui as contas são lidas uma por
+ * vez e o filtro por CNPJ e ids não vale. Erro delas derruba o sync com a mensagem dele, que chega à tela: quem as passa deve devolver erro sem detalhe do banco.
  */
 export type LeituraPorConta<T> = {
+  url: string
   escolher: (contas: readonly ContaDaUrl[]) => Promise<ReadonlyMap<string, Date>>
   aoLer: (contaMcpai: string, transacoes: T[]) => Promise<void>
 }
@@ -401,7 +403,8 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
-    const { url, chavePropria, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
+    // Com a leitura por conta a credencial é a que quem chama já leu (a própria do grupo): reler pelo grupo poderia cair na URL global, de outra empresa.
+    const { url, chavePropria, contasPixIds } = porConta ? { url: porConta.url, chavePropria: true, contasPixIds: [] } : await credencialMcpPeloGrupoId(grupo.id)
     // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
     const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
     const lista = await listarContasDaUrl(url, ['BANK'], { origem })
@@ -658,6 +661,7 @@ const creditosDoPix = (brutas: TransacaoBruta[], cnpjDoGrupo: string): Transacao
 // (a conversão já a virou "Não" na resposta da conta). Nele o PIX de cada conta sai também por `aoLer`, na hora em que a conta termina.
 export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, porConta?: LeituraPorConta<TransacaoPix>): Promise<ResultadoPix> {
   const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix', [], porConta && {
+    url: porConta.url,
     escolher: porConta.escolher,
     aoLer: (contaMcpai, brutas) => porConta.aoLer(contaMcpai, creditosDoPix(brutas, grupo.cnpj)),
   })

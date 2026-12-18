@@ -16,6 +16,7 @@ if (!urlDoBanco || !['localhost', '127.0.0.1'].includes(new URL(urlDoBanco).host
 process.env.DATABASE_URL = urlDoBanco
 process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 const GLOBAL = 'https://mcp.invalido.test/global/token-global-ficticio'
+const URL_PROPRIA = 'https://mcp.invalido.test/mcp/segredo-ficticio-injetado'
 const envOriginal = process.env.MCPAI_ENDPOINT_URL
 
 const PREFIXO = 'PXCONTA'
@@ -34,10 +35,26 @@ let salvarResposta: typeof import('./open-finance-respostas')['salvarResposta']
 let converterGrupo: typeof import('./open-finance-conversao-gravacao')['converterGrupo']
 let sync: typeof import('./sync-incremental')
 let soltarTrava: () => Promise<void>
+// Roda uma vez, logo depois de a credencial PRÓPRIA do grupo ser lida: é o Admin Geral que tira a URL no meio da sincronização (a janela entre a decisão e a leitura).
+let depoisDaLeituraDaCredencial: (() => Promise<void>) | undefined
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
   ;({ cifrar } = await import('@/lib/cripto'))
+  // A leitura segue a de verdade; só o momento é espiado, para o teste mexer no banco exatamente depois dela.
+  const credencial = await import('@/lib/mcpai-credencial')
+  mock.module('@/lib/mcpai-credencial', {
+    namedExports: {
+      ...credencial,
+      credencialMcpDoGrupoPorId: async (...args: Parameters<typeof credencial.credencialMcpDoGrupoPorId>) => {
+        const lida = await credencial.credencialMcpDoGrupoPorId(...args)
+        const gancho = depoisDaLeituraDaCredencial
+        depoisDaLeituraDaCredencial = undefined
+        await gancho?.()
+        return lida
+      },
+    },
+  })
   mcpai = await import('./mcpai')
   ;({ sincronizarPix } = await import('./pix-sync'))
   ;({ salvarResposta } = await import('./open-finance-respostas'))
@@ -604,6 +621,38 @@ test('grupo convertido sem URL própria volta ao jeito de hoje (a conexão globa
   assert.deepEqual(urlsAbertas(), [GLOBAL])
   assert.deepEqual(lidas(), [reserva])
   assert.equal(await marca(g, reserva), null)
+})
+
+test('U1: a URL própria sai do grupo logo depois de lida: a leitura segue por ela e a global (de outra empresa) nunca é aberta', async () => {
+  process.env.MCPAI_ENDPOINT_URL = GLOBAL
+  const g = await rede('g')
+  await converter(g)
+  const [recebe, semLinha] = [novoId('recebe'), novoId('semlinha')]
+  await linha(g, recebe, sim())
+  instalarContas([conta(recebe), conta(semLinha)])
+  depoisDaLeituraDaCredencial = () => db.execute(sql`update grupos set mcpai_endpoint_url = null where id = ${g.grupoId}`).then(() => {})
+
+  assert.deepEqual(await sincronizar(g), { ok: true, contasPuladas: [] })
+  assert.equal(depoisDaLeituraDaCredencial, undefined, 'a URL foi mesmo tirada no meio da sincronização')
+  assert.deepEqual(urlsAbertas(), [g.url], 'só a URL própria, a que foi lida; a global nunca')
+  assert.deepEqual(await gravados(g), ids(recebe, 1))
+})
+
+test('U1: a leitura do caminho novo usa a credencial que recebe e não relê a do grupo: sem URL própria no banco, a global não é aberta', async () => {
+  process.env.MCPAI_ENDPOINT_URL = GLOBAL
+  const g = await rede('g', { url: null })
+  const x = novoId('x')
+  instalarContas([conta(x)])
+  const lidas = new Map<string, number>()
+
+  const r = await mcpai.buscarPixRecebidos(sync.HISTORICO_DESDE, new Date(), { id: g.grupoId, cnpj: '' }, {
+    url: URL_PROPRIA,
+    escolher: async vivas => new Map(vivas.map(v => [v.id, haDias(30)])),
+    aoLer: async (contaMcpai, transacoes) => { lidas.set(contaMcpai, transacoes.length) },
+  })
+  assert.equal(r.ok, true)
+  assert.deepEqual(urlsAbertas(), [URL_PROPRIA])
+  assert.deepEqual([...lidas], [[x, 1]])
 })
 
 // ─── O Salvar e a marca ──────────────────────────────────────────────────────
