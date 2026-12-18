@@ -89,7 +89,8 @@ const SO_NO_DESTINO: Preco = { nome: 'CP932 SOMENTE DESTINO', valorMinimo: '1500
 /** O que a Precificação grava (nome e campos) numa loja, na ordem do nome; o `id` e o `criado_em` provam que a linha foi atualizada, não recriada. */
 const fotografar = (...lojaIds: string[]) => execRows(sql`select loja_id, id, nome, valor_minimo, custo, valor_12x, ativo, imagem_url, criado_em
   from precificacao_loja where loja_id = any(${sql.param(lojaIds)}::uuid[]) order by loja_id, nome, id`)
-const camposDe = (linhas: Awaited<ReturnType<typeof fotografar>>, lojaId: string) =>
+type Fotografia = Awaited<ReturnType<typeof fotografar>>
+const camposDe = (linhas: Fotografia, lojaId: string) =>
   linhas.filter(l => l.loja_id === lojaId).map(({ nome, valor_minimo, custo, valor_12x, ativo, imagem_url }) => ({ nome, valor_minimo, custo, valor_12x, ativo, imagem_url }))
 const TODAS = () => [s.origem, s.d1, s.d2, s.d3, s.lojaB, s.lojaB2, s.lojaA2, s.cd, s.fechada]
 const logsDoGrupoA = () => execRows(sql`select tipo, usuario_id, grupo_id, conta_id, detalhe from log_acoes where grupo_id = ${s.grupoA}`)
@@ -307,40 +308,87 @@ test('o log registra uma linha com a origem, as lojas e as contagens, sem preço
   assert.doesNotMatch(JSON.stringify(linha.detalhe), /7990|8490|4990/)
 })
 
-// Quem salva (precificacao-modelos) ou importa preço da loja segura a trava `precificacao_loja:<id>` até confirmar. Aqui "outra gravação" faz o mesmo na origem
-// e muda um preço dela. Prova: a sessão da cópia fica bloqueada por ela e, quando ela confirma, o preço novo vai para os destinos, também para o que ainda
-// tinha o preço antigo da origem (que um plano feito antes da trava daria como "igual").
-test('com outra gravação segurando a trava de preços da origem, a cópia espera e leva o preço que a outra gravou', async () => {
+/** Outra sessão segura a trava de preços da loja, como quem grava preço dela faz até confirmar; `soltar` confirma, `fim` limpa (chame no finally). */
+async function segurarTravaDePrecos(lojaId: string, enquantoSegura: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<void> = async () => {}) {
   let travou!: () => void
   const aTravaEstaComEla = new Promise<void>(r => { travou = r })
   let soltar!: () => void
   const podeSoltar = new Promise<void>(r => { soltar = r })
-  let pidDaOutra = 0
-  const outraGravacao = db.transaction(async tx => {
-    await travarPrecificacaoDaLoja(tx, s.origem)
-    pidDaOutra = Number(((await tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] }).rows[0].pid)
-    await tx.execute(sql`update precificacao_loja set valor_minimo = '8888.00' where loja_id = ${s.origem} and nome = ${M2.nome}`)
+  let pid = 0
+  const sessaoQueSegura = db.transaction(async tx => {
+    await travarPrecificacaoDaLoja(tx, lojaId)
+    pid = Number(((await tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] }).rows[0].pid)
+    await enquantoSegura(tx)
     travou()
     await podeSoltar
   })
   await aTravaEstaComEla
+  return {
+    /** Alguém já está esperando por ela. */
+    async temQuemEspera(oQue: string) {
+      await ate(async () => (await execRows(sql`select pid from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`)).length > 0, oQue)
+    },
+    async soltar() { soltar(); await sessaoQueSegura },
+    async fim() { soltar(); await sessaoQueSegura.catch(() => {}) },
+  }
+}
+
+// Quem salva (precificacao-modelos) ou importa preço da loja segura a trava `precificacao_loja:<id>` até confirmar. Aqui "outra gravação" faz o mesmo na origem
+// e muda um preço dela. Prova: a sessão da cópia fica bloqueada por ela e, quando ela confirma, o preço novo vai para os destinos, também para o que ainda
+// tinha o preço antigo da origem (que um plano feito antes da trava daria como "igual").
+test('com outra gravação segurando a trava de preços da origem, a cópia espera e leva o preço que a outra gravou', async () => {
+  const outra = await segurarTravaDePrecos(s.origem, tx => tx.execute(sql`update precificacao_loja set valor_minimo = '8888.00' where loja_id = ${s.origem} and nome = ${M2.nome}`).then(() => {}))
   let copia: ReturnType<typeof copiar> | undefined
   try {
     copia = copiar(s.origem, [s.d1, s.d2])
-    await ate(async () => (await execRows(sql`select pid from pg_stat_activity where ${pidDaOutra} = any(pg_blocking_pids(pid))`)).length > 0, 'a cópia esperar a trava da origem')
+    await outra.temQuemEspera('a cópia esperar a trava da origem')
     const m2DaD2 = async () => camposDe(await fotografar(s.d2), s.d2).find(l => l.nome === M2.nome)?.valor_minimo
     assert.equal(await m2DaD2(), '8490.00', 'enquanto espera, nada foi gravado')
     assert.deepEqual(await logsDoGrupoA(), [])
-    soltar()
-    await outraGravacao
+    await outra.soltar()
     const r = await copia
     assert.equal(r.ok && r.dados.lojas.find(l => l.lojaId === s.d2)?.mudam, 3, 'o M2 da D2, que era igual ao antigo da origem, conta como mudança')
     assert.equal(await m2DaD2(), '8888.00')
     assert.deepEqual(camposDe(await fotografar(s.d1), s.d1).find(l => l.nome === M2.nome)?.valor_minimo, '8888.00')
   } finally {
-    soltar()
-    await outraGravacao.catch(() => {})
+    await outra.fim()
     await copia?.catch(() => {})
+  }
+})
+
+// A cópia segura a trava das lojas até confirmar. Editar, ativar ou desativar e excluir um preço que já existe na origem ou num destino passa pela mesma trava:
+// sem ela, a edição entra entre o plano e o `update` da cópia e deixa a loja com uma mistura do antes e do depois.
+test('salvar, ativar ou desativar e excluir um preço que já existe espera a trava da loja (origem ou destino) e só então grava', async () => {
+  for (const lojaId of [s.origem, s.d1]) {
+    const doInicio = await fotografar(lojaId)
+    const ids = Object.fromEntries(doInicio.map(l => [l.nome, l.id as string]))
+    const m2Ativo = doInicio.find(l => l.nome === M2.nome)?.ativo
+    const casos = [
+      { quem: 'salvar', pedir: () => acoes.salvarPrecoAction(lojaId, { precId: ids[M1.nome], nome: M1.nome, valorMinimo: '9000.00' }),
+        gravou: (l: Fotografia) => l.find(x => x.nome === M1.nome)?.valor_minimo === '9000.00' },
+      { quem: 'alternar o ativo', pedir: () => acoes.toggleAtivoAction(lojaId, ids[M2.nome], !m2Ativo),
+        gravou: (l: Fotografia) => l.find(x => x.nome === M2.nome)?.ativo === !m2Ativo },
+      { quem: 'excluir', pedir: () => acoes.excluirModeloAction(lojaId, ids[M3.nome]),
+        gravou: (l: Fotografia) => !l.some(x => x.nome === M3.nome) },
+    ]
+    for (const { quem, pedir, gravou } of casos) {
+      const rotulo = `${quem} em ${lojaId === s.origem ? 'origem' : 'destino'}`
+      const antes = await fotografar(lojaId)
+      assert.equal(gravou(antes), false, `${rotulo}: ainda não gravado`)
+      const copia = await segurarTravaDePrecos(lojaId)
+      let pedido: ReturnType<typeof pedir> | undefined
+      try {
+        pedido = pedir()
+        await copia.temQuemEspera(`${rotulo}: esperar a trava da loja`)
+        assert.deepEqual(await fotografar(lojaId), antes, `${rotulo}: enquanto espera, nada gravou`)
+        await copia.soltar()
+        assert.equal((await pedido).ok, true, rotulo)
+        assert.equal(gravou(await fotografar(lojaId)), true, `${rotulo}: gravou depois da trava`)
+      } finally {
+        await copia.fim()
+        await pedido?.catch(() => {})
+      }
+    }
   }
 })
 
