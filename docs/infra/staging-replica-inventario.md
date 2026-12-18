@@ -15,8 +15,8 @@ CLI). Testes: `scripts/lib/*.test.ts`, na lista `test` do `package.json`. Cópia
 ## 1. Tamanho
 
 - 156 tabelas base (129 em `public`, 27 em `auth`), 1 view, 1.619 colunas, ~209 mil linhas (209.168 em `public`).
-- Regras por coluna: 269 (trocar 92, trocar se casa regex 2, texto livre 52, nulo 53, segredo apagado 27, valor fixo 25,
-  deslocar valor 8, manter 8, PIX 1, senha de teste 1).
+- Regras por coluna: 273 (trocar 95, trocar se casa regex 2, texto livre 53, nulo 53, segredo apagado 27, valor fixo 25,
+  deslocar valor 8, manter 8, PIX 1, senha de teste 1; contagem de 18/12/2026, do catálogo).
 - Colunas jsonb: 16, com 80 caminhos (trocar 39, remover 28, texto 7, valor fixo 6). Destes, 8 são dentro de lista
   (`porNome` e `autorizacao` em cada item de pagamento).
 - Sem regra: 1.350 colunas. Destas, 124 têm nome suspeito e foram revisadas (§4). As demais são ids, datas, enums e
@@ -91,6 +91,9 @@ Ao revisar, viraram regra:
 - `auth.audit_log_entries`: apagada (e-mail e IP).
 - Nesta revisão: `clientes.cidade` e `vendas.cliente_cidade` (CEP no lugar da cidade); `pagamentos[].conciliadoManual.porNome`
   (sai) e `pagamentos[].autorizacao` com espaço (sai).
+- `despesas_open_finance.observacao` (0266, #761): nota digitada pelo operador na saída do banco, pode ter nome de
+  pessoa; texto livre, como `contas_pagar.observacao`. Sem a regra ela iria como está para a réplica. O teste
+  `anonimizacao-catalogo.test.ts` falha para toda coluna `observacao*` do schema sem regra.
 
 Revisão desta etapa: `cnpjs_grupo.email_contador` segue `grupos.email_contador` (a 0227 copia um no outro).
 Até a 0227 existir na cópia, a regra fica pendente e o runner avisa.
