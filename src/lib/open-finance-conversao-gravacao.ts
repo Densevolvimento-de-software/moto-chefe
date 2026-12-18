@@ -4,22 +4,19 @@
 // as respostas, o marcador e o log. Recusa ou falha não gravam nada, nem a lista.
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
+import { openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
-import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
-import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
-import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
+import { configDeHoje } from '@/lib/open-finance-config-de-hoje'
 import { guardarLeitura, lerDaUrl } from '@/lib/open-finance-contas'
 import {
   conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
-  type ConfigDeHoje, type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
+  type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
 } from '@/lib/open-finance-conversao'
 import type { LinhaLida } from '@/lib/open-finance-leitura'
 import { buscaDoSim, grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
-import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -50,24 +47,6 @@ class DesfazerConversao extends Error {
 }
 
 const NADA_FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
-
-/**
- * O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela.
- * Dentro da transação passa-se `tx`: a leitura vê o grupo trancado e não ocupa outra conexão do pool. Uma consulta por vez, porque a
- * conexão da transação é uma só.
- */
-async function configDeHoje(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<{ hoje: ConfigDeHoje; url: string }> {
-  const [grupo] = await exec.select({ contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
-  if (!grupo) throw new Error('grupo sumiu')
-  const url = (await credencialMcpDoGrupoPorId(grupoId, exec))?.url ?? ''
-  const cnpjUnico = await cnpjUnicoAtivoDoGrupo(grupo.contaId, grupoId, exec)
-  const linhasDespesa = await contasLiberadasDespesa(grupoId, exec)
-  // A Liberação gradual não é dado do grupo trancado: vem da memória das liberações, que lê pelo `db` de propósito (liberacao-gradual.ts).
-  const despesaContaOutroCnpj = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupoId)
-  const custoPixTaxa = await custoPixTaxaDoGrupo(grupoId, exec)
-  // Os ids do Editar grupo só valem com URL própria, como na credencial do sync.
-  return { url, hoje: { ativo: grupo.ativo, chavePropria: url !== '', cnpjUnico: cnpjUnico ?? '', contasPixIds: url ? grupo.ids : [], linhasDespesa, despesaContaOutroCnpj, custoPixTaxa } }
-}
 
 /**
  * As contas do grupo cujo titular GUARDADO é CNPJ de loja de outra Rede, pela mesma regra do Salvar e da página (`titularDeOutraRede`).

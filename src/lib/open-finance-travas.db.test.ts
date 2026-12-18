@@ -1,6 +1,7 @@
-// Teste de banco (#634, PR 3b-3): `travasDoGrupo`, o que a página do Admin Geral sabe de cada conta do grupo: qual OUTRO grupo (e Rede) já
-// tem "Sim" no PIX e em Despesas. Roda no Postgres descartável, com grupos e Redes de verdade; o Salvar de 3b-1 (`salvarResposta`) é chamado
-// sobre os mesmos dados para provar que a página e o servidor recusam as mesmas perguntas.
+// Teste de banco (#634, PRs 3b-3 e 4d): `travasDoGrupo`, o que a página do Admin Geral sabe de cada conta do grupo: qual OUTRO grupo (e Rede) já
+// tem "Sim" no PIX e em Despesas, ou ainda não foi convertido e já tem a conta no PIX ou em Despesas pelo jeito de hoje (T3). Roda no Postgres
+// descartável, com grupos e Redes de verdade; o Salvar de 3b-1 (`salvarResposta`) é chamado sobre os mesmos dados para provar que a página e o
+// servidor recusam as mesmas perguntas.
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -8,13 +9,17 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { cifrar } from '@/lib/cripto'
+import { fraseDaTrava } from '@/lib/open-finance-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 
 const PREFIXO = 'OFTRV'
 const CHAVE = 'open_finance_por_conta'
+const CHAVE_DESPESA = 'despesas_conta_outro_cnpj'
 
 type Schema = typeof import('@/lib/db/schema')
 let db: typeof import('@/lib/db')['db']
@@ -39,12 +44,14 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   for (const m of silenciados) m.mock.restore()
-  await desligarLiberacao(db, CHAVE)
+  await desligarLiberacao(db, CHAVE, CHAVE_DESPESA)
 })
 after(async () => {
   if (contaIds.length > 0) {
-    // O log aponta para o grupo sem cascata.
-    await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
+    // O log e as linhas de Despesas apontam para o grupo sem cascata.
+    for (const tabela of ['log_acoes', 'open_finance_contas_despesa']) {
+      await db.execute(sql`delete from ${sql.identifier(tabela)} where grupo_id in (select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
+    }
     await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
   }
   await soltarTrava()
@@ -77,6 +84,14 @@ async function linha(g: Pick<Base, 'grupoId' | 'contaId'>, contaMcpai: string, o
 }
 const respondida = (o: Semente = {}): Semente => ({ respondidoEm: new Date('2026-12-02T12:00:00Z'), ...o })
 const nova = () => `conta-${randomUUID()}`
+
+const converterGrupo = (g: Pick<Base, 'grupoId'>) => db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+/** O Salvar como o servidor o recebe: a frase da recusa, ou null quando gravou. */
+const salvar = (g: Pick<Rede, 'grupoId' | 'usuario'>, linhaId: string, pedido: Record<string, unknown>) =>
+  salvarResposta({ grupoId: g.grupoId, linhaId, pedido, usuarioId: g.usuario }).then(() => null, (e: Error) => e.message)
+const PEDE_PIX = { despesa: false, pix: true, custo: '0' }
+const PEDE_DESPESA = { despesa: true, despesaDesde: '2026-12-01', pix: false }
+const PEDE_NAO = { despesa: false, pix: false }
 
 test('PIX com "Sim" em outro grupo de outra Rede: devolve o grupo e a Rede, só no PIX; Despesas segue livre', async () => {
   const g = await semearRede('g')
@@ -189,12 +204,179 @@ test('a página trava a pergunta exatamente quando o Salvar recusa o "Sim" nela,
     if (caso.pix || caso.despesa) await linha(h, conta, respondida({ pix: !!caso.pix, despesa: !!caso.despesa }))
     const alvo = await linha(g, conta)
     const travas = (await travasDoGrupo(g.contaId, g.grupoId, [alvo])).get(alvo)
-    const pedir = (r: Record<string, unknown>) => salvarResposta({ grupoId: g.grupoId, linhaId: alvo, pedido: r, usuarioId: g.usuario }).then(() => null, (e: Error) => e.message)
+    const pedir = (r: Record<string, unknown>) => salvar(g, alvo, r)
     const nomeH = await nomeDoGrupo(h.grupoId)
     assert.equal(await pedir({ despesa: false, pix: true, custo: '0' }), caso.pix ? `Não salvo: esta conta já entra no PIX de ${nomeH}. Responda Não lá antes.` : null)
     assert.equal(travas?.pix?.grupo ?? null, caso.pix ? nomeH : null)
     await db.execute(sql`update open_finance_contas set pix = false, despesa = false where id = ${alvo}`)
     assert.equal(await pedir({ despesa: true, despesaDesde: '2026-12-01', pix: false }), caso.despesa ? `Não salvo: esta conta já entra em Despesas de ${nomeH}. Responda Não lá antes.` : null)
     assert.equal(travas?.despesa?.grupo ?? null, caso.despesa ? nomeH : null)
+  }
+})
+
+// ─── T3 (4d): o grupo H da mesma Rede que ainda não foi convertido segue com o jeito de hoje ────────────────────────────────────
+
+/** Outro grupo da Rede, ainda sem conversão, com o jeito de hoje: a URL própria (cifrada) e os ids do Editar grupo. */
+async function semearH(g: Rede, { ids = [], url = true }: { ids?: string[]; url?: boolean } = {}) {
+  const h = await semearOutroGrupo(g, 'h')
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${url ? cifrar('https://mcp.invalido.test/mcp/segredo-ficticio-h') : null}, mcpai_contas_pix_ids = ${sql.param(ids)}::text[] where id = ${h.grupoId}`)
+  return h
+}
+const cnpjDoGrupo = async (grupoId: string) => (await execRows(sql`select cnpj from cnpjs_grupo where grupo_id = ${grupoId}`))[0].cnpj as string
+const linhaDeDespesa = (grupoId: string, banco: string, contaId: string | null) =>
+  db.execute(sql`insert into open_finance_contas_despesa (grupo_id, banco, conta_id, inicio_em) values (${grupoId}, ${banco}, ${contaId}, ${contaId ? '2026-09-01T03:00:00Z' : null}::timestamptz)`)
+const gravado = async (id: string) => (await execRows(sql`select pix, despesa, despesa_desde::text as despesa_desde, pix_custo_taxa::text as custo, legado_pix, legado_despesa from open_finance_contas where id = ${id}`))[0]
+const travasDe = async (g: Pick<Base, 'contaId' | 'grupoId'>, alvo: string) => (await travasDoGrupo(g.contaId, g.grupoId, [alvo])).get(alvo)
+
+test('T3, PIX pelo CNPJ de H (sem URL própria): "Sim" recusado com a frase da trava e o nome de H, e a página trava o PIX; "Não" e Despesas seguem', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearH(g, { url: false })
+  const alvo = await linha(g, nova(), { titularDocumento: await cnpjDoGrupo(h.grupoId) })
+
+  assert.equal(await salvar(g, alvo, PEDE_PIX), fraseDaTrava('pix', h.nome))
+  assert.equal((await gravado(alvo)).pix, false)
+  assert.deepEqual(await travasDe(g, alvo), { pix: { grupo: h.nome, rede: await nomeDaRede(g.contaId) }, despesa: null })
+  assert.equal(await salvar(g, alvo, PEDE_DESPESA), null, 'Despesas segue livre')
+  assert.equal(await salvar(g, alvo, PEDE_NAO), null, '"Não" nunca é recusado')
+})
+
+test('T3, PIX pelo id do Editar grupo de H: a conta pelo id dela, e só com a URL própria de H', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const conta = nova()
+  const comUrl = await semearH(g, { ids: [conta] })
+  const alvo = await linha(g, conta)
+  assert.equal(await salvar(g, alvo, PEDE_PIX), fraseDaTrava('pix', comUrl.nome))
+  assert.equal((await travasDe(g, alvo))?.pix?.grupo, comUrl.nome)
+
+  const g2 = await semearRede('g2')
+  await converterGrupo(g2)
+  const conta2 = nova()
+  await semearH(g2, { ids: [conta2], url: false })
+  const alvo2 = await linha(g2, conta2)
+  assert.equal(await salvar(g2, alvo2, PEDE_PIX), null, 'o id só vale com a chave própria do grupo')
+  assert.equal(await travasDe(g2, alvo2), undefined)
+})
+
+test('T3, PIX pela conexão do Editar grupo de H: toda corrente dela; a linha sem conexão guardada (nula), a poupança e o cartão não casam', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const conexao = `cx-${randomUUID()}`
+  const h = await semearH(g, { ids: [conexao] })
+  const daConexao = await linha(g, nova(), { itemMcpai: conexao })
+  const semConexao = await linha(g, nova(), { itemMcpai: null })
+  const poupanca = await linha(g, nova(), { itemMcpai: conexao, tipo: 'poupanca' })
+  const cartao = await linha(g, nova(), { itemMcpai: conexao, tipo: 'cartao' })
+
+  assert.equal(await salvar(g, daConexao, PEDE_PIX), fraseDaTrava('pix', h.nome))
+  assert.equal(await salvar(g, semConexao, PEDE_PIX), null, 'nulo não casa com nada')
+  assert.deepEqual([...(await travasDoGrupo(g.contaId, g.grupoId, [daConexao, semConexao, poupanca, cartao])).keys()], [daConexao])
+})
+
+test('T3, Despesas pela linha de H: por conta (de outro CNPJ, com a chave ligada) trava só Despesas; com a chave desligada, ou por banco de outro CNPJ, não', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearH(g)
+  const porConta = nova()
+  await linhaDeDespesa(h.grupoId, 'Banco A', porConta)
+  await linhaDeDespesa(h.grupoId, 'Banco A', null)
+  const alvo = await linha(g, porConta)
+  const doBanco = await linha(g, nova())
+
+  await ligarLiberacao(db, CHAVE_DESPESA, 'escolhidos', [h.grupoId])
+  assert.equal(await salvar(g, alvo, PEDE_DESPESA), fraseDaTrava('despesa', h.nome))
+  assert.deepEqual(await travasDe(g, alvo), { pix: null, despesa: { grupo: h.nome, rede: await nomeDaRede(g.contaId) } })
+  assert.equal(await salvar(g, alvo, PEDE_PIX), null, 'o PIX segue livre')
+  assert.equal(await travasDe(g, doBanco), undefined, 'a linha por banco não alcança conta de outro CNPJ')
+
+  await desligarLiberacao(db, CHAVE_DESPESA)
+  assert.equal(await travasDe(g, alvo), undefined, 'chave desligada: a linha por conta é ignorada, como no sync')
+})
+
+test('T3, Despesas pela linha por banco de H: a conta do CNPJ de H naquele banco; em outro banco só o PIX (pelo CNPJ) trava', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearH(g, { url: false })
+  await linhaDeDespesa(h.grupoId, 'Banco A', null)
+  const cnpjDeH = await cnpjDoGrupo(h.grupoId)
+  const noBanco = await linha(g, nova(), { titularDocumento: cnpjDeH, banco: 'Banco A' })
+  const outroBanco = await linha(g, nova(), { titularDocumento: cnpjDeH, banco: 'Banco C' })
+
+  assert.equal(await salvar(g, noBanco, PEDE_DESPESA), fraseDaTrava('despesa', h.nome))
+  assert.equal((await travasDe(g, noBanco))?.pix?.grupo, h.nome)
+  assert.equal((await travasDe(g, outroBanco))?.despesa, null)
+  assert.equal((await travasDe(g, outroBanco))?.pix?.grupo, h.nome)
+})
+
+test('T3 só olha o grupo não convertido, ativo e da mesma Rede: H convertido vale só pela resposta dele; H inativo e H de outra Rede não travam', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const outraRede = await semearRede('outra')
+  const conta = nova()
+  const [convertido, inativo] = [await semearH(g, { ids: [conta] }), await semearH(g, { ids: [conta] })]
+  await semearH(outraRede, { ids: [conta] })
+  await converterGrupo(convertido)
+  await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
+  const alvo = await linha(g, conta)
+
+  assert.equal(await travasDe(g, alvo), undefined, 'H convertido com "Não" (sem resposta de Sim), H inativo e H de outra Rede: sem trava')
+  assert.equal(await salvar(g, alvo, PEDE_PIX), null)
+
+  // H convertido que responde "Sim" trava pela resposta dele (a busca do "Sim" de outro grupo, como no 3b-3).
+  await db.execute(sql`update open_finance_contas set pix = false where id = ${alvo}`)
+  await linha(convertido, conta, respondida({ pix: true }))
+  assert.equal(await salvar(g, alvo, PEDE_PIX), fraseDaTrava('pix', convertido.nome))
+})
+
+test('o "Sim" gravado por um grupo convertido vem antes do jeito de hoje de outro não convertido: a frase nomeia o do "Sim"', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const conta = nova()
+  await semearH(g, { ids: [conta] })
+  const convertido = await semearOutroGrupo(g, 'c')
+  await converterGrupo(convertido)
+  await linha(convertido, conta, respondida({ pix: true }))
+  const alvo = await linha(g, conta)
+
+  assert.equal((await travasDe(g, alvo))?.pix?.grupo, convertido.nome)
+  assert.equal(await salvar(g, alvo, PEDE_PIX), fraseDaTrava('pix', convertido.nome))
+})
+
+test('cenário 23: a conta de reserva convertida (PIX "Sim" do CNPJ do grupo) responde "Não", e o custo guardado fica como está', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  await semearH(g)
+  const reserva = await linha(g, nova(), respondida({ pix: true, pixCustoTaxa: '0.002500' }))
+  assert.equal(await salvar(g, reserva, PEDE_NAO), null)
+  assert.deepEqual([(await gravado(reserva)).pix, (await gravado(reserva)).custo], [false, '0.002500'])
+})
+
+// A mesma informação decide a página e o servidor: a pergunta aparece travada exatamente quando o Salvar recusaria o "Sim" nela.
+test('a página trava a pergunta exatamente quando o Salvar recusa o "Sim" nela, nos casos do grupo não convertido', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const casos: { rotulo: string; semear: (h: Awaited<ReturnType<typeof semearH>>, conta: string) => Promise<Semente>; pix: boolean; despesa: boolean; ids?: (conta: string, conexao: string) => string[] }[] = [
+    { rotulo: 'CNPJ de H', semear: async h => ({ titularDocumento: await cnpjDoGrupo(h.grupoId) }), pix: true, despesa: false },
+    { rotulo: 'id da conta no Editar grupo', ids: conta => [conta], semear: async () => ({}), pix: true, despesa: false },
+    { rotulo: 'id da conexão no Editar grupo', ids: (_, conexao) => [conexao], semear: async () => ({}), pix: true, despesa: false },
+    { rotulo: 'linha de Despesas por conta', semear: async (h, conta) => { await linhaDeDespesa(h.grupoId, 'Banco A', conta); return {} }, pix: false, despesa: true },
+    { rotulo: 'CNPJ de H e linha de Despesas por banco', semear: async h => { await linhaDeDespesa(h.grupoId, 'Banco A', null); return { titularDocumento: await cnpjDoGrupo(h.grupoId) } }, pix: true, despesa: true },
+    { rotulo: 'nenhum jeito de hoje', semear: async () => ({}), pix: false, despesa: false },
+  ]
+  await ligarLiberacao(db, CHAVE_DESPESA, 'todos')
+  for (const caso of casos) {
+    const [conta, conexao] = [nova(), `cx-${randomUUID()}`]
+    const h = await semearH(g, { ids: caso.ids?.(conta, conexao) })
+    const alvo = await linha(g, conta, { itemMcpai: conexao, ...(await caso.semear(h, conta)) })
+    const travas = await travasDe(g, alvo)
+
+    assert.equal(await salvar(g, alvo, PEDE_PIX), caso.pix ? fraseDaTrava('pix', h.nome) : null, `${caso.rotulo}: PIX`)
+    assert.equal(travas?.pix?.grupo ?? null, caso.pix ? h.nome : null, `${caso.rotulo}: PIX na página`)
+    await db.execute(sql`update open_finance_contas set pix = false, despesa = false where id = ${alvo}`)
+    assert.equal(await salvar(g, alvo, PEDE_DESPESA), caso.despesa ? fraseDaTrava('despesa', h.nome) : null, `${caso.rotulo}: Despesas`)
+    assert.equal(travas?.despesa?.grupo ?? null, caso.despesa ? h.nome : null, `${caso.rotulo}: Despesas na página`)
+    await db.execute(sql`delete from open_finance_contas_despesa where grupo_id = ${h.grupoId}`)
+    await db.execute(sql`update grupos set ativo = false where id = ${h.grupoId}`)
   }
 })

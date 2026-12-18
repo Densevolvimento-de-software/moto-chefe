@@ -2,7 +2,7 @@
 // respostaDoPedido (open-finance-por-conta.ts). Aqui entram a ordem das conferências, o banco e o log. Só as 4 respostas e quem/quando
 // respondeu são gravados: nunca as colunas da leitura (vista_em, ausente_desde, titular, banco, tipo, final), senão a regra da leitura
 // que descarta a mais velha passaria a ver o Salvar como uma leitura (open-finance-contas.ts).
-import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
@@ -11,6 +11,8 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
+import { configDeHoje } from '@/lib/open-finance-config-de-hoje'
+import { contaGuardadaNoJeitoDeHoje, type ContaGuardadaParaTrava } from '@/lib/open-finance-conversao'
 import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
@@ -50,7 +52,7 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
   if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) throw new RecusaUsuario(MENSAGEM_LIBERACAO_DESLIGADA)
   if (!(await grupoConvertido(tx, grupo.id))) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
 
-  const decisao = respostaDoPedido(pedido, { ...linha, titularDeOutraRede: await titularDeOutraRede(tx, grupo.contaId, linha.titularDocumento) }, await grupoComSim(tx, grupo.id, linha.contaMcpai))
+  const decisao = respostaDoPedido(pedido, { ...linha, titularDeOutraRede: await titularDeOutraRede(tx, grupo.contaId, linha.titularDocumento) }, await grupoComSim(tx, grupo, linha))
   if (!decisao.ok) throw new RecusaUsuario(decisao.erro)
   const r = decisao.resposta
 
@@ -88,10 +90,10 @@ export async function titularDeOutraRede(tx: Tx, contaId: string, documento: str
   return !!achado
 }
 
-// Quem já tem "Sim" nesta conta do mcp.ai, por pergunta, para o Salvar recusar o "Sim" dela. Só o nome do grupo vai à frase.
-async function grupoComSim(tx: Tx, grupoId: string, contaMcpai: string): Promise<GrupoComSim> {
-  const sims = await simsDeOutrosGrupos(tx, grupoId, [contaMcpai])
-  return { pix: sims.pix.get(contaMcpai)?.grupo ?? null, despesa: sims.despesa.get(contaMcpai)?.grupo ?? null }
+// Quem trava esta conta, por pergunta, para o Salvar recusar o "Sim" dela. Só o nome do grupo vai à frase.
+async function grupoComSim(tx: Tx, grupo: GrupoDaBusca, linha: ContaGuardadaParaTrava): Promise<GrupoComSim> {
+  const travas = await travasDeOutrosGrupos(tx, grupo, [linha])
+  return { pix: travas.pix.get(linha.contaMcpai)?.grupo ?? null, despesa: travas.despesa.get(linha.contaMcpai)?.grupo ?? null }
 }
 
 // Os índices da 0249 são parciais: o planner só os usa se o WHERE repetir o predicado deles. O unique (grupo_id, conta_mcpai) não ajuda
@@ -116,6 +118,8 @@ export function buscaDoSim(leitor: Leitor, pergunta: keyof typeof TEM_SIM, grupo
 }
 
 type SimsPorPergunta = Record<keyof typeof TEM_SIM, Map<string, OutroGrupoComSim>>
+type GrupoDaBusca = { id: string; contaId: string }
+const PERGUNTAS = Object.keys(TEM_SIM) as (keyof typeof TEM_SIM)[]
 
 async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: string[]): Promise<SimsPorPergunta> {
   const lidos = (linhas: { contaMcpai: string; grupo: string; rede: string }[]) => new Map(linhas.map((l): [string, OutroGrupoComSim] => [l.contaMcpai, { grupo: l.grupo, rede: l.rede }]))
@@ -126,6 +130,39 @@ async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: 
   }
 }
 
+// T3 (4d): o grupo da MESMA Rede, ativo e ainda não convertido, segue lendo o jeito de hoje (PIX e Despesas ainda não leem as respostas dele) e
+// pode já ter a conta, sem nenhum "Sim" gravado que os índices da 0249 enxerguem. Trava pela regra de hoje, avaliada sobre a linha guardada
+// (`contaGuardadaNoJeitoDeHoje`). A configuração de cada grupo é lida por `leitor`: dentro do Salvar, pela mesma transação. Uma consulta por grupo,
+// nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
+async function simsDeHoje(leitor: Leitor, grupo: GrupoDaBusca, linhas: ContaGuardadaParaTrava[]): Promise<SimsPorPergunta> {
+  const achados: SimsPorPergunta = { pix: new Map(), despesa: new Map() }
+  if (!linhas.some(l => l.tipo === 'corrente')) return achados
+  const naoConvertidos = await leitor.select({ id: grupos.id, nome: grupos.nome, rede: contas.nome }).from(grupos)
+    .innerJoin(contas, eq(contas.id, grupos.contaId))
+    .leftJoin(openFinanceConversoes, eq(openFinanceConversoes.grupoId, grupos.id))
+    .where(and(eq(grupos.contaId, grupo.contaId), ne(grupos.id, grupo.id), eq(grupos.ativo, true), isNull(openFinanceConversoes.grupoId)))
+    .orderBy(grupos.nome, grupos.id)
+  for (const h of naoConvertidos) {
+    const { hoje } = await configDeHoje(h.id, leitor)
+    for (const l of linhas) {
+      const entra = contaGuardadaNoJeitoDeHoje(l, hoje)
+      for (const pergunta of PERGUNTAS) if (entra[pergunta] && !achados[pergunta].has(l.contaMcpai)) achados[pergunta].set(l.contaMcpai, { grupo: h.nome, rede: h.rede })
+    }
+  }
+  return achados
+}
+
+// Quem trava cada conta nos outros grupos: o "Sim" de quem já respondeu e, onde ninguém respondeu ainda, o jeito de hoje do grupo não convertido.
+// O "Sim" vem primeiro: é uma resposta gravada, e o jeito de hoje só vale enquanto o grupo não responde.
+async function travasDeOutrosGrupos(leitor: Leitor, grupo: GrupoDaBusca, linhas: ContaGuardadaParaTrava[]): Promise<SimsPorPergunta> {
+  const travas = await simsDeOutrosGrupos(leitor, grupo.id, linhas.map(l => l.contaMcpai))
+  const deHoje = await simsDeHoje(leitor, grupo, linhas)
+  for (const pergunta of PERGUNTAS) {
+    for (const [conta, h] of deHoje[pergunta]) if (!travas[pergunta].has(conta)) travas[pergunta].set(conta, h)
+  }
+  return travas
+}
+
 /**
  * Para as linhas pedidas deste grupo, o outro grupo (e a Rede dele) que já tem "Sim" no PIX e em Despesas, por pergunta; só entram as linhas com
  * alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Só a página do Admin Geral chama, depois de conferir o papel:
@@ -133,9 +170,12 @@ async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: 
  */
 export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: readonly string[]): Promise<Map<string, TravasDaConta>> {
   if (linhaIds.length === 0) return new Map()
-  const minhas = await db.select({ id: openFinanceContas.id, contaMcpai: openFinanceContas.contaMcpai }).from(openFinanceContas)
+  const minhas = await db.select({
+    id: openFinanceContas.id, contaMcpai: openFinanceContas.contaMcpai, itemMcpai: openFinanceContas.itemMcpai,
+    titularDocumento: openFinanceContas.titularDocumento, tipo: openFinanceContas.tipo, banco: openFinanceContas.banco,
+  }).from(openFinanceContas)
     .where(and(inArray(openFinanceContas.id, [...linhaIds]), eq(openFinanceContas.grupoId, grupoId), eq(openFinanceContas.contaId, contaId)))
-  const sims = await simsDeOutrosGrupos(db, grupoId, minhas.map(l => l.contaMcpai))
+  const sims = await travasDeOutrosGrupos(db, { id: grupoId, contaId }, minhas)
   const travas = minhas.map((l): [string, TravasDaConta] => [l.id, { pix: sims.pix.get(l.contaMcpai) ?? null, despesa: sims.despesa.get(l.contaMcpai) ?? null }])
   return new Map(travas.filter(([, t]) => t.pix !== null || t.despesa !== null))
 }
