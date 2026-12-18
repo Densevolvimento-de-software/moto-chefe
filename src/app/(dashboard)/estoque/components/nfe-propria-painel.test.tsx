@@ -1411,9 +1411,12 @@ test('CFOP com aviso: o aviso entra no aria-describedby do campo, junto com a di
   assert.doesNotMatch(descricaoDe('cfop'), /CFOP 5 é de operação/, 'o padrão da regra combina com o destino: nada a avisar')
   await editarTrib(container, 'cfop', '5102')
   assert.match(descricaoDe('cfop'), /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./, 'quem edita o CFOP ouve o aviso no campo')
+  assert.match(descricaoDe('cfop'), /Na regra: 6108/, 'a dica do padrão também descreve o campo')
+  assert.doesNotMatch(descricaoDe('cfop'), /Voltar/, 'o texto do botão "Voltar", que mora ao lado da dica, não entra na descrição do campo')
   assert.doesNotMatch(descricaoDe('ncm'), /CFOP 5/, 'o aviso é só do campo CFOP')
   await editarTrib(container, 'cfop', '12')
   assert.match(descricaoDe('cfop'), /CFOP precisa ter 4 números/, 'o erro continua descrevendo o campo')
+  assert.doesNotMatch(descricaoDe('cfop'), /Voltar/, 'nem quando o campo está com erro')
 })
 
 // O ponto da marca da aba só tinha a cor para separar "a corrigir" de "mudou" (WCAG 1.4.1): agora o desenho também difere.

@@ -427,12 +427,15 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor }: { campo: 
           inputMode={campo === 'naturezaOperacao' ? undefined : 'numeric'} aria-invalid={erro ? true : undefined} aria-describedby={descricao}
         />
       )}
-      <div id={`${id}-dica`} className="flex min-h-5 items-center justify-between gap-2 text-xs">
-        {erro
-          ? <span className="text-destructive">{erro}</span>
-          : mudou
-            ? <span className="text-muted-foreground">{fonteDoPadrao(campo, tributacao.origemDaRegra)}: {valorParaTela(campo, padrao)}</span>
-            : campo === 'cest' && !valor.trim() && <span className="text-muted-foreground">Em branco, a nota sai sem CEST.</span>}
+      <div className="flex min-h-5 items-center justify-between gap-2 text-xs">
+        {/* O id fica num `span` só do texto: com o id no `div`, o leitor de tela leria o "Voltar" junto da descrição do campo. */}
+        <span id={`${id}-dica`} className={erro ? 'text-destructive' : 'text-muted-foreground'}>
+          {erro
+            ? erro
+            : mudou
+              ? `${fonteDoPadrao(campo, tributacao.origemDaRegra)}: ${valorParaTela(campo, padrao)}`
+              : campo === 'cest' && !valor.trim() && 'Em branco, a nota sai sem CEST.'}
+        </span>
         {digitado !== undefined && (erro || mudou) && (
           <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={voltar}>Voltar<span className="sr-only"> {rotulo}</span></Button>
         )}
