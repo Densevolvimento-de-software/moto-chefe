@@ -104,6 +104,14 @@ type Props = {
   onConferido: (conferido: boolean) => void
   faltas: Faltas
   motivo: string | null
+  /** Notas anteriores da venda: rolam com a aba, acima do rodapé. */
+  historico?: React.ReactNode
+  /** "Emitir de outro jeito": mora no rodapé, logo acima do botão. */
+  outrasFormas?: React.ReactNode
+  /** O erro da última tentativa de emitir: fica no rodapé, junto do botão que o causou. */
+  erro?: React.ReactNode
+  /** O Emitir (ou o Voltar, quando a venda já tem NF). */
+  acao: React.ReactNode
 }
 
 /**
@@ -128,6 +136,23 @@ export function ConferenciaEmAbas(p: Props) {
     lista.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
   }, [atual])
   const irPara = (id: AbaId) => { levarFoco.current = true; setAba(id) }
+
+  // O rodapé cobre o fim da área que rola: sem a altura dele no scroll-padding, o campo ou o cursor focado fica atrás dele.
+  // A altura muda (cartão "O que mudou", erro, "Emitir de outro jeito" aberto), então acompanha o tamanho dele.
+  const rodape = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = rodape.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let rolagem = el.parentElement
+    while (rolagem && !/auto|scroll/.test(getComputedStyle(rolagem).overflowY)) rolagem = rolagem.parentElement
+    if (!rolagem) return
+    const alvo = rolagem
+    const ajustar = () => alvo.style.setProperty('scroll-padding-bottom', `${el.offsetHeight}px`)
+    ajustar()
+    const observador = new ResizeObserver(ajustar)
+    observador.observe(el)
+    return () => { observador.disconnect(); alvo.style.removeProperty('scroll-padding-bottom') }
+  }, [])
 
   const lida = observacaoDaNota(p.observacao.editada, p.observacao.padrao)
   const observacaoMudou = p.observacao.editada != null && !(lida.ok && lida.texto === p.observacao.padrao)
@@ -178,32 +203,42 @@ export function ConferenciaEmAbas(p: Props) {
         {proxima && <Button type="button" variant="outline" wrap className="min-h-11" onClick={() => irPara(proxima.id)}>{proxima.nome} →</Button>}
       </div>
 
-      {mudancas.length > 0 && (
-        <div role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">O que mudou nesta nota</p>
-            <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
-          </div>
-          {mudancas.map(m => (
-            <div key={m.rotulo} className="flex items-center justify-between gap-2 pt-2 text-sm">
-              <span className="min-w-0 wrap-anywhere">
-                <span className="text-muted-foreground">{m.rotulo}:</span> {m.de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{m.para}</b>
-              </span>
-              <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={m.desfazer}>Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
-            </div>
-          ))}
-        </div>
-      )}
+      {p.historico}
 
-      {!p.somenteLeitura && (
-        <>
-          <label className="flex cursor-pointer items-start gap-3 py-1">
-            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
-            {textoDoConferi(p.conferiComo, mudancas.length)}
-          </label>
-          <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>
-        </>
-      )}
+      {/* O que fecha a nota fica colado no fim da janela em toda aba: `mt-auto` o leva até lá quando a aba é curta, e o `sticky` o prende
+          quando a aba rola por cima dele. A raiz (`min-h-full flex-col`) é a da `NfePropriaPainel`. */}
+      <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex flex-col gap-2 border-t border-border bg-popover px-4 py-3">
+        {mudancas.length > 0 && (
+          <div role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-medium">O que mudou nesta nota</p>
+              <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
+            </div>
+            {mudancas.map(m => (
+              <div key={m.rotulo} className="flex items-center justify-between gap-2 pt-2 text-sm">
+                <span className="min-w-0 wrap-anywhere">
+                  <span className="text-muted-foreground">{m.rotulo}:</span> {m.de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{m.para}</b>
+                </span>
+                <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={m.desfazer}>Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!p.somenteLeitura && (
+          <>
+            <label className="flex cursor-pointer items-start gap-3 py-1">
+              <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
+              {textoDoConferi(p.conferiComo, mudancas.length)}
+            </label>
+            <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>
+          </>
+        )}
+
+        {p.erro}
+        {p.outrasFormas}
+        <div className="flex gap-2">{p.acao}</div>
+      </div>
     </>
   )
 }

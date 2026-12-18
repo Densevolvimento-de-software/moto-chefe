@@ -85,13 +85,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel(podeAdministrar = true) {
+async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor' })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -851,6 +851,78 @@ test('o Emitir aponta para a linha do motivo, que diz o que falta (cenário 23d)
   assert.equal(container.querySelector(`#${emitir?.getAttribute('aria-describedby')}`)?.textContent, '')
 })
 
+// jsdom não mede layout: o teste lê a estrutura que o CSS usa. Raiz `min-h-full flex-col` + rodapé `sticky bottom-0 mt-auto` = o rodapé vai ao fim
+// da janela quando a aba é curta e fica preso nele quando a aba rola; a medida real se confere no navegador (Etapa 6).
+const rodapeDe = (container: Element) => botao(container, /Transmitir teste|Emitir pelo MOVA|^Voltar$/)?.closest<HTMLElement>('.sticky')
+const classesDe = (el: Element | null | undefined) => [...(el?.classList ?? [])]
+
+test('chave ligada: "O que mudou", Conferi, motivo, "Emitir de outro jeito" e Emitir moram num rodapé só, que vai ao fim da janela em toda aba (Etapa 6, achado 1)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  const rodape = rodapeDe(container)
+  assert.ok(rodape, 'o Emitir fica num rodapé preso')
+  assert.ok(classesDe(rodape).includes('bottom-0') && classesDe(rodape).includes('mt-auto'), 'preso embaixo e empurrado para o fim quando a aba é curta')
+  assert.deepEqual(['min-h-full', 'flex', 'flex-col'].filter(c => !classesDe(rodape.parentElement).includes(c)), [], 'a raiz ocupa a altura toda da janela')
+  assert.ok(rodape.querySelector('input[type=checkbox]'), 'o Conferi')
+  assert.ok(rodape.querySelector('#motivo-emitir'), 'o motivo')
+  assert.ok(rodape.querySelector('[aria-label="O que mudou nesta nota"]'), 'o cartão "O que mudou"')
+  assert.ok([...rodape.querySelectorAll('button')].some(b => /^Emitir de outro jeito/.test(b.textContent ?? '')), '"Emitir de outro jeito"')
+  assert.equal(rodape.querySelector('[role=tab], [role=tabpanel]'), null, 'as abas rolam por cima do rodapé, não moram nele')
+  for (const aba of ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação']) {
+    await irPara(container, aba)
+    assert.equal(rodapeDe(container), rodape, `o mesmo rodapé na aba ${aba}`)
+  }
+})
+
+test('chave ligada, venda já faturada: o Voltar também mora no rodapé preso, sem Conferi nem motivo', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123' }) }
+  const { container } = await abrirPainel()
+  const rodape = rodapeDe(container)
+  assert.ok(rodape)
+  assert.ok(classesDe(rodape).includes('bottom-0') && classesDe(rodape).includes('mt-auto'))
+  assert.equal(rodape.querySelector('input[type=checkbox]'), null)
+})
+
+test('chave desligada: o rodapé e a raiz seguem como hoje, sem `mt-auto` nem raiz de altura toda (guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => previaSemRenave }
+  const { container } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
+  const rodape = rodapeDe(container)
+  assert.ok(rodape)
+  assert.ok(classesDe(rodape).includes('bottom-0'))
+  assert.ok(!classesDe(rodape).includes('mt-auto'))
+  assert.ok(classesDe(rodape.parentElement).includes('space-y-4') && !classesDe(rodape.parentElement).includes('min-h-full'))
+  assert.equal(rodape.querySelector('input[type=checkbox]'), null, 'o Conferi e o "Emitir de outro jeito" ficam acima do rodapé, como hoje')
+})
+
+test('o rodapé cobre o fim da área que rola: o scroll-padding dela acompanha a altura dele, para o campo focado não ficar atrás do rodapé', async () => {
+  // jsdom não mede layout nem tem ResizeObserver: a altura do rodapé e o aviso de mudança de tamanho são simulados.
+  let altura = 200
+  const avisos: (() => void)[] = []
+  const alturaOriginal = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'offsetHeight')
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('sticky') ? altura : 0 } })
+  const observadorOriginal = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+  ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { constructor(aviso: () => void) { avisos.push(aviso) } observe() {} disconnect() {} }
+  document.body.style.overflowY = 'auto' // a área que rola da janela
+  try {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+    await abrirPainel()
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '200px')
+    altura = 330 // o cartão "O que mudou" ou o erro aumentam o rodapé
+    await act(async () => avisos.forEach(a => a()))
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '330px')
+    await act(async () => root!.unmount())
+    root = undefined
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '', 'sem a conferência em abas, a janela volta ao padrão dela')
+  } finally {
+    document.body.style.overflowY = ''
+    if (alturaOriginal) Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', alturaOriginal)
+    else delete (window.HTMLElement.prototype as { offsetHeight?: number }).offsetHeight
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = observadorOriginal
+  }
+})
+
 test('vendedor com a chave ligada: tributação e comprador só leitura com "peça à administração"; observação e DIFAL seguem editáveis fora da recusa (cenário 29)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), exigeDifal: true }) }
@@ -952,7 +1024,7 @@ async function abasPedindoAdministracao(difal: boolean) {
     observacao: { padrao: 'GARANTIA PADRAO', editada: null, aviso: null, onMudar: nada },
     conferiComo: null, conferido: false, onConferido: nada,
     faltas: { veiculo: 0, entrega: false, difal: false, ano: false, administracao: true, observacao: null },
-    motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.',
+    motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.', acao: null,
   })))
   return container
 }

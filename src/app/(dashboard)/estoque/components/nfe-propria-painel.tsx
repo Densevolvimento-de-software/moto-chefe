@@ -338,8 +338,26 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     )
   }
 
+  // O botão de baixo (e o que o acompanha) vai ao fim da janela em toda aba: a raiz ocupa a altura toda e o rodapé usa `mt-auto`, como os passos acima.
+  // Sem abas (chave desligada) a tela é a de hoje.
+  const avisoDeErro = erro && cestEdicao == null
+    ? <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>
+    : null
+  const botaoDeBaixo = !r || bloqueadaProducao ? (
+    <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
+  ) : (
+    <Button
+      onClick={transmitir} wrap className="min-h-12 flex-1 gap-2 text-base"
+      disabled={pending || (emAbas ? motivo != null : !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao)}
+      aria-describedby={emAbas ? ID_DO_MOTIVO : undefined}
+    >
+      <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
+    </Button>
+  )
+  const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
+
   return (
-    <div className="space-y-4">
+    <div className={emAbas ? 'flex min-h-full flex-col gap-4' : 'space-y-4'}>
       {passos || passosAno}
       {teste && (
         <div className="border-l-2 border-l-warning pl-3 text-sm">
@@ -483,6 +501,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
           observacao={{ padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } }}
           conferiComo={renave ? 'veiculo' : comAno ? 'ano' : null}
           conferido={conferido} onConferido={setConferido} faltas={faltas} motivo={motivo}
+          historico={historico} outrasFormas={outrasFormas} erro={avisoDeErro} acao={botaoDeBaixo}
         />
       )}
 
@@ -528,7 +547,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </p>
       )}
 
-      {erro && cestEdicao == null && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
+      {deHoje && avisoDeErro}
 
       {deHoje && r && !bloqueadaProducao && (
         <label className="flex cursor-pointer items-start gap-3 py-1">
@@ -537,24 +556,16 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </label>
       )}
 
-      {outrasFormas}
+      {deHoje && outrasFormas}
 
-      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />}
+      {deHoje && historico}
 
       {/* Fica preso no rodapé: com os blocos abertos a conferência passa da tela no celular. */}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
-        {!r || bloqueadaProducao ? (
-          <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
-        ) : (
-          <Button
-            onClick={transmitir} wrap className="min-h-12 flex-1 gap-2 text-base"
-            disabled={pending || (emAbas ? motivo != null : !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao)}
-            aria-describedby={emAbas ? ID_DO_MOTIVO : undefined}
-          >
-            <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
-          </Button>
-        )}
-      </div>
+      {deHoje && (
+        <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
+          {botaoDeBaixo}
+        </div>
+      )}
     </div>
   )
 }
