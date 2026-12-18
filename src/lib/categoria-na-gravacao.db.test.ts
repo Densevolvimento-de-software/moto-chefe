@@ -266,3 +266,28 @@ test('extrato: o B não lança nem edita a saída do A com observação, nem id 
   assert.deepEqual(await lerSaida(saidaA), { observacao: 'do A', despesa_id: null })
   podeCategorizar = false
 })
+
+test('extrato: observação com 501 caracteres é recusada ao lançar e ao editar, sem gravar nada; com 500 grava (#761)', async () => {
+  const [, b] = grupos
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834G Obs5', contaComoDespesa: true })
+  sessao = socioDoB
+  podeCategorizar = true
+  const recusa = { ok: false, erro: 'A observação passa de 500 caracteres' }
+  const ok = { ok: true, dados: undefined }
+
+  const pendente = await semearSaidaDoExtrato(db, { grupoId: b.grupoId })
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(pendente, 'CAT834G Obs5', null, null, 'x'.repeat(501)), recusa)
+  assert.deepEqual(await lerSaida(pendente), { observacao: null, despesa_id: null })
+
+  const lancada = await semearSaidaDoExtrato(db, { grupoId: b.grupoId })
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(lancada, 'CAT834G Obs5', null, null, 'anterior'), ok)
+  assert.deepEqual(await despesasActions.editarCategorizacaoOpenFinanceAction(lancada, 'CAT834G Obs5', null, null, 'y'.repeat(501)), recusa)
+  assert.equal((await lerSaida(lancada)).observacao, 'anterior')
+
+  // O limite vale depois do trim: 500 letras com espaços nas pontas passam.
+  assert.deepEqual(await despesasActions.lancarDespesaOpenFinanceAction(pendente, 'CAT834G Obs5', null, null, ` ${'x'.repeat(500)} `), ok)
+  assert.equal((await lerSaida(pendente)).observacao, 'x'.repeat(500))
+  assert.deepEqual(await despesasActions.editarCategorizacaoOpenFinanceAction(lancada, 'CAT834G Obs5', null, null, 'y'.repeat(500)), ok)
+  assert.equal((await lerSaida(lancada)).observacao, 'y'.repeat(500))
+  podeCategorizar = false
+})

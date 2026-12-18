@@ -3,6 +3,7 @@
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ResultadoAction } from '@/lib/resultado-action'
+import { LIMITE_OBSERVACAO_SAIDA } from '@/lib/observacao-saida'
 import { montarDom } from '@/test/montar-dom'
 import { montarDialogo } from '@/test/dialogo-em-tela'
 import { clicar, digitar, escolher } from '@/test/eventos-dom'
@@ -118,4 +119,9 @@ test('quem não categoriza não vê o campo, na saída pendente nem na lançada'
   await montados.pop()!()
   await montar(LANCADA_NO_CD, { observacao: 'X', podeCategorizar: false })
   assert.equal(campoObservacao(), null)
+})
+
+test('o campo da observação limita o texto ao máximo que o servidor aceita', async () => {
+  await montar(null)
+  assert.equal(campoObservacao()?.maxLength, LIMITE_OBSERVACAO_SAIDA)
 })

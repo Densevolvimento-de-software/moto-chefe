@@ -1,6 +1,7 @@
 'use client'
 import { temCategoria } from '@/lib/despesas-operacionais'
 import { lojasComAGravada } from '@/lib/lojas-com-a-gravada'
+import { LIMITE_OBSERVACAO_SAIDA } from '@/lib/observacao-saida'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -181,6 +182,7 @@ export function LancarDespesaForm({ id, lojas, categorias, categoriasComBenefici
         placeholder="Observação (opcional)"
         value={observacao}
         onChange={e => setObservacao(e.target.value)}
+        maxLength={LIMITE_OBSERVACAO_SAIDA}
         className="h-11 text-base md:h-9 md:text-sm"
       />
       <Button
