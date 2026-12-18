@@ -85,13 +85,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel(podeAdministrar = true) {
+async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor' })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -649,4 +649,419 @@ test('539: sem número na nota a pergunta "E o número" some e o "O que fazer" f
   const frase = texto.indexOf('A NF desta moto sai pelo CNPJ 22.222.222/0001-22, que comprou a moto.')
   assert.ok(frase >= 0 && frase < texto.indexOf('Em Admin › Notas fiscais, abra o CNPJ'), 'a frase do emissor vem antes dos passos')
   assert.ok(!/resolv|sem gastar número|vai sair com o número novo/i.test(texto))
+})
+
+// ─── #842, PR3a: com a chave `nf_tributacao_editavel` no grupo que emite, a conferência vira abas ───────────────────────
+// A tributação só se lê nesta etapa (a edição é do PR3b). Chave desligada: `tributacao: null`, a tela de hoje.
+const tributacaoDoGrupo = (editavel = true) => ({
+  padrao: { naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', ncm: '87116000', cest: '', origem: '0' }, origemDaRegra: false, editavel,
+})
+const comAbas = (extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({ ...previaSemRenave, tributacao: tributacaoDoGrupo(), ...extra })
+const nomesDasAbas = (container: Element) => [...container.querySelectorAll('[role=tab]')].map(t => t.textContent?.trim())
+const abaDe = (container: Element, nome: string) => [...container.querySelectorAll<HTMLElement>('[role=tab]')].find(t => t.textContent?.trim() === nome)
+const abaAberta = (container: Element) => container.querySelector('[role=tab][aria-selected=true]')?.textContent?.trim()
+const painelDaAba = (container: Element) => container.querySelector('[role=tabpanel]:not([hidden])')
+/** O valor da linha "rótulo e valor" de uma aba só leitura. */
+const valorDa = (container: Element, rotulo: string) =>
+  [...(painelDaAba(container)?.querySelectorAll('dt') ?? [])].find(dt => dt.textContent === rotulo)?.nextElementSibling?.textContent
+const irPara = (container: Element, nome: string) => {
+  const aba = abaDe(container, nome)
+  assert.ok(aba, `a aba ${nome} deve existir`)
+  return clicar(aba)
+}
+const pedidoDeTransmitir = () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, transmitirNfePropriaAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  return chamadas
+}
+const caixaDaObservacao = (container: Element) => container.querySelector<HTMLTextAreaElement>('textarea#observacao-nota')
+const escreverObservacao = async (container: Element, texto: string) => {
+  const caixa = caixaDaObservacao(container)
+  assert.ok(caixa, 'a aba Observação deve ter a caixa de texto')
+  await digitarTexto(caixa, texto)
+}
+
+test('chave desligada: nenhuma aba, os blocos de hoje e o "Editar CEST" (cenário 22, guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => previaSemRenave }
+  const { container, click } = await abrirPainel()
+  assert.equal(container.querySelector('[role=tab]'), null)
+  assert.ok(botao(container, /^Cliente/) && botao(container, /^Tributos/))
+  await click(/^Moto/)
+  assert.ok(botao(container, /^Editar CEST$/))
+})
+
+test('chave ligada: a conferência tem as abas Venda, Comprador, Moto e tributação, Entrega e Observação; os blocos e o "Editar CEST" somem (cenário 23)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação'])
+  assert.equal(abaAberta(container), 'Venda')
+  assert.equal(botao(container, /^Editar CEST$/), undefined)
+  assert.equal(botao(container, /^Cliente/), undefined)
+  assert.equal(container.querySelector('button[aria-label="Editar observação da nota"]'), null)
+  const venda = painelDaAba(container)?.textContent ?? ''
+  assert.match(venda, /Venda nº 1/)
+  assert.match(venda, /Presencial/)
+  assert.match(venda, /R\$\s?1\.000,00/)
+  assert.match(venda, /Dinheiro/)
+})
+
+test('chave ligada: cada aba mostra o que a prévia traz, e a tributação é só leitura nesta etapa (cenário 23)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Comprador')
+  const comprador = painelDaAba(container)?.textContent ?? ''
+  assert.match(comprador, /Comprador de teste/)
+  assert.match(comprador, /35281765043/)
+  assert.match(comprador, /Rua de teste, 10/)
+  assert.match(comprador, /Para mudar o comprador, edite a venda\./)
+  assert.doesNotMatch(comprador, /DANFE vai para/, 'em homologação o e-mail não recebe o DANFE')
+
+  await irPara(container, 'Moto e tributação')
+  const moto = painelDaAba(container)
+  assert.ok(moto)
+  assert.deepEqual(
+    ['Produto', 'Chassi', 'Natureza da operação', 'CFOP', 'NCM', 'CEST', 'Origem fiscal', 'CST do ICMS', 'PIS', 'COFINS'].map(r => valorDa(container, r)),
+    ['Ciclomotor de teste', 'HL5TCAH33S9W66988', 'Venda de moto elétrica', '5102', '87116000', '—', '0 — Nacional', '102', '49', '49'],
+  )
+  assert.equal(moto.querySelector('input, select, textarea'), null, 'nenhum campo da tributação é editável nesta etapa')
+  assert.equal(botao(container, /Editar CEST/), undefined)
+
+  await irPara(container, 'Entrega')
+  assert.match(painelDaAba(container)?.textContent ?? '', /A nota sai sem frete/)
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container)?.value, PADRAO_OBS)
+})
+
+test('chave ligada, em produção: o e-mail do comprador recebe o DANFE e a aba mostra isso (cenário 23)', async () => {
+  const produzir = comAbas({ ambiente: 'Producao', resumo: { ...previaSemRenave.resumo!, cliente: { ...previaSemRenave.resumo!.cliente, email: 'comprador@exemplo.test' } } })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => produzir }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Comprador')
+  assert.match(painelDaAba(container)?.textContent ?? '', /DANFE vai para comprador@exemplo\.test/)
+})
+
+test('venda que exige DIFAL: a aba DIFAL entra entre Entrega e Observação, o Emitir espera a alíquota e a action recebe o digitado (cenário 23b)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ exigeDifal: true }) }
+  const { container, click } = await abrirPainel()
+  assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'DIFAL', 'Observação'])
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  assert.match(container.textContent ?? '', /Informe a alíquota interna do estado do comprador antes de transmitir/)
+  assert.ok(abaDe(container, 'DIFAL')?.querySelector('[aria-label="tem campo a corrigir"]'), 'a aba que falta preencher leva a marca')
+  await irPara(container, 'DIFAL')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  await digitar(campoDifal(container, 'fcp')!, '2')
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false)
+  assert.equal(abaDe(container, 'DIFAL')?.querySelector('[aria-label="tem campo a corrigir"]'), null)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][4], { aliquotaInterna: '12', fcp: '2' })
+})
+
+test('trocar de aba e os botões ← e → guardam o que foi digitado e levam o foco à aba nova (cenário 23c)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  await irPara(container, 'Venda')
+  assert.equal(caixaDaObservacao(container), null, 'só a aba aberta fica na tela')
+  await click(/^Comprador →$/)
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement, abaDe(container, 'Comprador'))
+  await click(/^← Venda$/)
+  assert.equal(abaAberta(container), 'Venda')
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container)?.value, 'GARANTIA DA LOJA')
+  await click(/^← Entrega$/)
+  assert.equal(document.activeElement, abaDe(container, 'Entrega'))
+  assert.equal(botao(container, /^Entrega →$/), undefined, 'a Entrega não tem seta para si mesma')
+})
+
+test('chave ligada, sem edição: o Emitir manda os mesmos 6 argumentos que a chave desligada e nenhum de tributação (cenário 23d)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const emitirCom = async (previa: Extract<PreviaNfe, { ok: true }>) => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => previa }
+    const { container, click } = await abrirPainel()
+    await marcarConferido(container)
+    await click(/Transmitir teste/)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+  await emitirCom(previaSemRenave)
+  await emitirCom(comAbas())
+  assert.equal(chamadas.length, 2)
+  assert.deepEqual(chamadas[1], chamadas[0])
+  assert.deepEqual(chamadas[1], ['moto-teste', null, { modalidade: '', enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }])
+})
+
+test('chave ligada: o Conferi mantém o texto de hoje e o Emitir espera por ele (cenário 23d)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  assert.match(container.textContent ?? '', /Marque o Conferi para emitir\./)
+  assert.match(container.textContent ?? '', /Conferi cliente, moto, valor e pagamentos\./)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false)
+})
+
+test('observação editada na aba: o cartão "O que mudou" conta 1 campo, o Conferi desmarca e diz isso, desfazer volta ao padrão (cenário 23c)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  assert.equal(container.querySelector('[aria-label="O que mudou nesta nota"]'), null, 'sem mudança não há cartão')
+  await marcarConferido(container)
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  const cartao = () => container.querySelector('[aria-label="O que mudou nesta nota"]')
+  assert.match(cartao()?.textContent ?? '', /1 campo/)
+  assert.match(cartao()?.textContent ?? '', /Observação/)
+  assert.ok(abaDe(container, 'Observação')?.querySelector('[aria-label="tem mudança"]'))
+  assert.equal(container.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked, false, 'mudar a nota desmarca o Conferi')
+  assert.match(container.textContent ?? '', /Conferi cliente, moto, valor, pagamentos e o que mudou nesta nota \(1 campo\)\./)
+  await click(/^Desfazer Observação$/)
+  assert.equal(cartao(), null)
+  assert.equal(caixaDaObservacao(container)?.value, PADRAO_OBS)
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0][3], 'GARANTIA DA LOJA')
+})
+
+test('observação acima de 4.500 caracteres: marca a aba, explica o motivo e não deixa emitir (cenário 23c)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await marcarConferido(container)
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'x'.repeat(4501))
+  assert.match(painelDaAba(container)?.textContent ?? '', /4\.501 de 4\.500 caracteres/)
+  assert.ok(abaDe(container, 'Observação')?.querySelector('[aria-label="tem campo a corrigir"]'))
+  assert.match(container.textContent ?? '', /A observação da nota aceita no máximo 4\.500 caracteres/)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+})
+
+test('o Emitir aponta para a linha do motivo, que diz o que falta (cenário 23d)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  const emitir = botao(container, /Transmitir teste/)
+  const motivo = container.querySelector(`#${emitir?.getAttribute('aria-describedby')}`)
+  assert.equal(motivo?.textContent, 'Marque o Conferi para emitir.')
+  await marcarConferido(container)
+  assert.equal(container.querySelector(`#${emitir?.getAttribute('aria-describedby')}`)?.textContent, '')
+})
+
+// jsdom não mede layout: o teste lê a estrutura que o CSS usa. Raiz `min-h-full flex-col` + rodapé `sticky bottom-0 mt-auto` = o rodapé vai ao fim
+// da janela quando a aba é curta e fica preso nele quando a aba rola; a medida real se confere no navegador (Etapa 6).
+const rodapeDe = (container: Element) => botao(container, /Transmitir teste|Emitir pelo MOVA|^Voltar$/)?.closest<HTMLElement>('.sticky')
+const classesDe = (el: Element | null | undefined) => [...(el?.classList ?? [])]
+
+test('chave ligada: "O que mudou", Conferi, motivo, "Emitir de outro jeito" e Emitir moram num rodapé só, que vai ao fim da janela em toda aba (Etapa 6, achado 1)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  const rodape = rodapeDe(container)
+  assert.ok(rodape, 'o Emitir fica num rodapé preso')
+  assert.ok(classesDe(rodape).includes('bottom-0') && classesDe(rodape).includes('mt-auto'), 'preso embaixo e empurrado para o fim quando a aba é curta')
+  assert.deepEqual(['min-h-full', 'flex', 'flex-col'].filter(c => !classesDe(rodape.parentElement).includes(c)), [], 'a raiz ocupa a altura toda da janela')
+  assert.ok(rodape.querySelector('input[type=checkbox]'), 'o Conferi')
+  assert.ok(rodape.querySelector('#motivo-emitir'), 'o motivo')
+  assert.ok(rodape.querySelector('[aria-label="O que mudou nesta nota"]'), 'o cartão "O que mudou"')
+  assert.ok([...rodape.querySelectorAll('button')].some(b => /^Emitir de outro jeito/.test(b.textContent ?? '')), '"Emitir de outro jeito"')
+  assert.equal(rodape.querySelector('[role=tab], [role=tabpanel]'), null, 'as abas rolam por cima do rodapé, não moram nele')
+  for (const aba of ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação']) {
+    await irPara(container, aba)
+    assert.equal(rodapeDe(container), rodape, `o mesmo rodapé na aba ${aba}`)
+  }
+})
+
+test('chave ligada, venda já faturada: o Voltar também mora no rodapé preso, sem Conferi nem motivo', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123' }) }
+  const { container } = await abrirPainel()
+  const rodape = rodapeDe(container)
+  assert.ok(rodape)
+  assert.ok(classesDe(rodape).includes('bottom-0') && classesDe(rodape).includes('mt-auto'))
+  assert.equal(rodape.querySelector('input[type=checkbox]'), null)
+})
+
+test('chave desligada: o rodapé e a raiz seguem como hoje, sem `mt-auto` nem raiz de altura toda (guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => previaSemRenave }
+  const { container } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
+  const rodape = rodapeDe(container)
+  assert.ok(rodape)
+  assert.ok(classesDe(rodape).includes('bottom-0'))
+  assert.ok(!classesDe(rodape).includes('mt-auto'))
+  assert.ok(classesDe(rodape.parentElement).includes('space-y-4') && !classesDe(rodape.parentElement).includes('min-h-full'))
+  assert.equal(rodape.querySelector('input[type=checkbox]'), null, 'o Conferi e o "Emitir de outro jeito" ficam acima do rodapé, como hoje')
+})
+
+test('o rodapé cobre o fim da área que rola: o scroll-padding dela acompanha a altura dele, para o campo focado não ficar atrás do rodapé', async () => {
+  // jsdom não mede layout nem tem ResizeObserver: a altura do rodapé e o aviso de mudança de tamanho são simulados.
+  let altura = 200
+  const avisos: (() => void)[] = []
+  const alturaOriginal = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'offsetHeight')
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('sticky') ? altura : 0 } })
+  const observadorOriginal = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+  ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { constructor(aviso: () => void) { avisos.push(aviso) } observe() {} disconnect() {} }
+  document.body.style.overflowY = 'auto' // a área que rola da janela
+  try {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+    await abrirPainel()
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '200px')
+    altura = 330 // o cartão "O que mudou" ou o erro aumentam o rodapé
+    await act(async () => avisos.forEach(a => a()))
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '330px')
+    await act(async () => root!.unmount())
+    root = undefined
+    assert.equal(document.body.style.getPropertyValue('scroll-padding-bottom'), '', 'sem a conferência em abas, a janela volta ao padrão dela')
+  } finally {
+    document.body.style.overflowY = ''
+    if (alturaOriginal) Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', alturaOriginal)
+    else delete (window.HTMLElement.prototype as { offsetHeight?: number }).offsetHeight
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = observadorOriginal
+  }
+})
+
+const teclar = (el: Element | null | undefined, key: string) =>
+  act(async () => { el?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true })) })
+
+test('as setas ← e → no gatilho trocam de aba e levam o foco; Home e End vão à primeira e à última (Etapa 6, achado 3)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  abaDe(container, 'Venda')!.focus()
+  await teclar(document.activeElement, 'ArrowRight')
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement, abaDe(container, 'Comprador'))
+  await teclar(document.activeElement, 'ArrowRight')
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  await teclar(document.activeElement, 'ArrowLeft')
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement, abaDe(container, 'Comprador'))
+  await teclar(document.activeElement, 'End')
+  assert.equal(abaAberta(container), 'Observação')
+  assert.equal(document.activeElement, abaDe(container, 'Observação'))
+  await teclar(document.activeElement, 'Home')
+  assert.equal(abaAberta(container), 'Venda')
+  assert.equal(document.activeElement, abaDe(container, 'Venda'))
+})
+
+test('vendedor com a chave ligada: tributação e comprador só leitura com "peça à administração"; observação e DIFAL seguem editáveis fora da recusa (cenário 29)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), exigeDifal: true }) }
+  const { container, click } = await abrirPainel(false)
+  await irPara(container, 'Comprador')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Para mudar o comprador, peça à administração\./)
+  await irPara(container, 'Moto e tributação')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Para mudar a tributação, peça à administração\./)
+  assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null)
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container)?.disabled, false)
+  assert.equal(caixaDaObservacao(container)?.readOnly, false)
+  await irPara(container, 'DIFAL')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][4], { aliquotaInterna: '12', fcp: '' })
+})
+
+test('quem administra não lê "peça à administração" na tributação nem no comprador (cenário 29)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /peça à administração/)
+  await irPara(container, 'Comprador')
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /peça à administração/)
+})
+
+test('vendedor reabrindo uma recusa (Reenviar): a observação fica só leitura com "peça à administração" e o reenvio leva o texto que já ia (cenário 29)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const empresa: NotaResumo = { ...recusa478, motivoStatus: '209 - Rejeição: dado da empresa' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), observacaoAnterior: 'EDITADO ANTES', notas: [empresa] }) }
+  const { container, click } = await abrirPainel(false)
+  await click(/^Reenviar/)
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /EDITADO ANTES/)
+  assert.match(painelDaAba(container)?.textContent ?? '', /Para mudar a observação, peça à administração\./)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0][3], 'EDITADO ANTES')
+})
+
+test('ciclomotor com a chave ligada: o marcador de passos fica acima das abas, o RENAVE vira lista na aba Moto e a Entrega usa o frete escolhido (cenário 23)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...preview, tributacao: tributacaoDoGrupo() }) }
+  const { container, click, escolherFrete } = await abrirPainel()
+  await click(/^Avançar/); await click(/^Avançar/); await click(/^Avançar/)
+  await escolherFrete(modalidade4)
+  await click(/^Conferir nota$/)
+  assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação'])
+  assert.ok(container.querySelector('ol'), 'o marcador de passos continua acima das abas')
+  await irPara(container, 'Moto e tributação')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Dados do veículo \(RENAVE\)/)
+  await irPara(container, 'Entrega')
+  assert.equal(container.querySelector<HTMLSelectElement>('select#modalidade-frete')?.value, modalidade4)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0].slice(0, 3), ['moto-teste', RENAVE_COMPLETO_FATURAMENTO_DIRETO, { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }])
+})
+
+test('moto com a opção do ano: o ano digitado no passo aparece na aba Moto e tributação e o marcador de passos continua acima das abas (cenário 23)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ nfAnoRevisao: true }) }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação'])
+  assert.ok(container.querySelector('ol'))
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'Ano fabricação/modelo'), '2026/2027')
+})
+
+test('venda já faturada na produção: as abas são só leitura e o Voltar ocupa o lugar do Emitir (cenário 23)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123' }) }
+  const { container } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Venda')
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /GARANTIA PADRAO/)
+  assert.equal(container.querySelector('input[type=checkbox]'), null)
+  assert.equal(botao(container, /Emitir pelo MOVA/), undefined)
+  assert.ok(botao(container, /^Voltar$/))
+})
+
+// O que só a administração corrige (RENAVE, ano, DIFAL) leva a marca na aba onde mora, e não só o motivo do rodapé. A conferência é montada
+// direto: pela tela de hoje o botão da recusa que leva a ela fica desligado nesse caso, então o painel inteiro não chega a este estado.
+async function abasPedindoAdministracao(difal: boolean) {
+  const { ConferenciaEmAbas } = await import('./conferencia-em-abas')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const { createRoot } = await import('react-dom/client')
+  root = createRoot(container)
+  const nada = () => {}
+  await act(async () => root!.render(createElement(ConferenciaEmAbas, {
+    resumo: previaSemRenave.resumo!, vendaNumero: 1, comprador: previaSemRenave.correcao.comprador, chassi: null,
+    tributacao: tributacaoDoGrupo(false), teste: true, somenteLeitura: false, pedeAdministracao: true, podeAdministrar: false,
+    ano: null, veiculo: null, exigeEntrega: false, transporte: { modalidade: '' }, onTransporte: nada,
+    difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
+    observacao: { padrao: 'GARANTIA PADRAO', editada: null, aviso: null, onMudar: nada },
+    conferiComo: null, conferido: false, onConferido: nada,
+    faltas: { veiculo: 0, entrega: false, difal: false, ano: false, administracao: true, observacao: null },
+    motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.', acao: null,
+  })))
+  return container
+}
+const marcaDeErro = (container: Element, aba: string) => abaDe(container, aba)?.querySelector('[aria-label="tem campo a corrigir"]')
+
+test('quem não administra e a nota espera RENAVE ou ano: a aba Moto e tributação leva a marca, não só o rodapé', async () => {
+  const container = await abasPedindoAdministracao(false)
+  assert.ok(marcaDeErro(container, 'Moto e tributação'))
+  assert.equal(marcaDeErro(container, 'Venda'), null)
+  assert.equal(marcaDeErro(container, 'Observação'), null)
+})
+
+test('quem não administra, com a aba DIFAL na nota: a marca vai para a aba DIFAL e não para a Moto e tributação', async () => {
+  const container = await abasPedindoAdministracao(true)
+  assert.ok(marcaDeErro(container, 'DIFAL'))
+  assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
 })
