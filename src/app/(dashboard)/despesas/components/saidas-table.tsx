@@ -1,6 +1,8 @@
 'use client'
 import { useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { filtrarSaidas, type StatusFiltro } from '@/lib/saidas-busca'
+import { Input } from '@/components/ui/input'
 import { LancarDespesaForm } from './lancar-despesa-form'
 import { ListaDetalhe } from './lista-detalhe'
 import type { Loja } from '../types'
@@ -19,9 +21,8 @@ export type SaidaRow = {
   lojaNome: string | null
   lancadoPorNome: string | null
   lancadoEm: string | null
+  observacao: string | null
 }
-
-type StatusFiltro = 'todas' | 'lancadas' | 'pendentes'
 
 const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -38,21 +39,26 @@ export function SaidasTable({ saidas, lojas, categorias, categoriasComBeneficiar
   podeCategorizar: boolean
 }) {
   const [status, setStatus] = useState<StatusFiltro>('todas')
+  const [busca, setBusca] = useState('')
 
-  const filtradas = useMemo(() => saidas.filter(s => {
-    if (status === 'lancadas') return !!s.despesaId
-    if (status === 'pendentes') return !s.despesaId
-    return true
-  }), [saidas, status])
+  const filtradas = useMemo(() => filtrarSaidas(saidas, status, busca), [saidas, status, busca])
+  // Os contadores contam o que a busca achou, para o número bater com a lista de cada botão.
+  const contar = (de: StatusFiltro) => filtrarSaidas(saidas, de, busca).length
 
   const opcoes: { value: StatusFiltro; label: string }[] = [
-    { value: 'todas', label: `Todas (${saidas.length})` },
-    { value: 'lancadas', label: `Lançadas (${saidas.filter(s => s.despesaId).length})` },
-    { value: 'pendentes', label: `Não lançadas (${saidas.filter(s => !s.despesaId).length})` },
+    { value: 'todas', label: `Todas (${contar('todas')})` },
+    { value: 'lancadas', label: `Lançadas (${contar('lancadas')})` },
+    { value: 'pendentes', label: `Não lançadas (${contar('pendentes')})` },
   ]
 
   return (
     <div className="space-y-3">
+      <Input
+        className="h-11 text-base md:h-8 md:w-64 md:text-xs"
+        placeholder="Buscar favorecido / descrição / observação / categoria..."
+        value={busca}
+        onChange={e => setBusca(e.target.value)}
+      />
       <div className="flex max-w-full overflow-x-auto rounded-lg border bg-muted p-0.5 gap-0.5 md:inline-flex">
         {opcoes.map(o => (
           <button
@@ -80,6 +86,7 @@ export function SaidasTable({ saidas, lojas, categorias, categoriasComBeneficiar
                 {new Date(s.data).toLocaleDateString('pt-BR')} · {nomeCurtoBanco(s.banco)}
                 {s.despesaId ? ` · ${s.categoria ?? 'Lançada'}` : ' · pendente'}
               </span>
+              {s.observacao && <span className="block truncate text-xs text-muted-foreground">{s.observacao}</span>}
             </span>
             <span className="font-semibold tabular-nums text-destructive">{fmt(Number(s.valor))}</span>
           </>
@@ -93,6 +100,7 @@ export function SaidasTable({ saidas, lojas, categorias, categoriasComBeneficiar
               {[
                 ['Favorecido', s.favorecidoNome || '—'],
                 ['Descrição', s.descricao || '—'],
+                ...(s.observacao ? [['Observação', s.observacao]] : []),
                 ['Banco', nomeCurtoBanco(s.banco)],
                 ['Data', new Date(s.data).toLocaleDateString('pt-BR')],
               ].map(([k, v]) => (
@@ -109,6 +117,7 @@ export function SaidasTable({ saidas, lojas, categorias, categoriasComBeneficiar
               categoriasComBeneficiario={categoriasComBeneficiario}
               beneficiarios={beneficiarios}
               podeCategorizar={podeCategorizar}
+              observacao={s.observacao}
               jaLancado={s.despesaId ? {
                 categoria: s.categoria,
                 beneficiario: s.beneficiario,
