@@ -20,7 +20,7 @@ import { buscaDoSim, grupoConvertido, titularDeOutraRede } from '@/lib/open-fina
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-export const FRASE_CONVERSAO_FALHOU = 'Não deu para ler agora. Tente de novo.'
+export const FRASE_CONVERSAO_FALHOU = 'Não deu para ler agora. Nada mudou. Tente de novo.'
 
 /** O que a rota devolve: só números e códigos, nunca id, conexão, titular, final ou URL do mcp.ai. */
 export type ResultadoDaConversaoNoGrupo =
