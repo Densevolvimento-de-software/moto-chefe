@@ -70,7 +70,7 @@ export async function salvarPrecoDoModelo(
     /** Total em 12x: undefined não mexe; vazio ou zero limpa. */
     valor12x?: string
   },
-  exec: Pick<typeof db, 'select' | 'update' | 'transaction'> = db,
+  exec: Pick<typeof db, 'select' | 'transaction'> = db,
 ): Promise<void> {
   const nome = chaveNome(data.nome)
   if (!nome) throw new RecusaUsuario('Nome do modelo é obrigatório')
@@ -94,13 +94,14 @@ export async function salvarPrecoDoModelo(
     throw new RecusaUsuario('Modelo não encontrado')
   }
 
-  if (daLinha) {
-    await exec.update(precificacaoLoja).set(campos).where(daLinha)
-    return
-  }
-  // Mesma trava do preenchimento automático: os dois conferem e inserem pelo nome (#522).
+  // Mesma trava do preenchimento automático (os dois conferem e inserem pelo nome, #522), da importação e da cópia entre lojas (#932):
+  // editar uma linha que já existe também espera por elas, senão entra entre o plano e a gravação da cópia.
   await exec.transaction(async tx => {
     await travarPrecificacaoDaLoja(tx, loja.id)
+    if (daLinha) {
+      await tx.update(precificacaoLoja).set(campos).where(daLinha)
+      return
+    }
     const [existente] = await tx
       .select({ id: precificacaoLoja.id })
       .from(precificacaoLoja)
