@@ -402,7 +402,7 @@ test('trocar a URL só muda a coluna da URL e a lista: IDs do PIX, nome, CNPJs e
   sessao = geral
   const doGrupo = () => execRows(sql`select to_jsonb(g) - 'mcpai_endpoint_url' as grupo from grupos g where id = ${a.grupoId}`)
   const cnpjs = () => execRows(sql`select to_jsonb(c) as cnpj from cnpjs_grupo c where grupo_id = ${a.grupoId} order by cnpj`)
-  const respostas = () => execRows(sql`select to_jsonb(o) - 'banco' - 'tipo' - 'final' - 'titular_documento' - 'vista_em' - 'ausente_desde' as resposta
+  const respostas = () => execRows(sql`select to_jsonb(o) - 'banco' - 'tipo' - 'final' - 'titular_documento' - 'item_mcpai' - 'vista_em' - 'ausente_desde' as resposta
     from open_finance_contas o where grupo_id = ${a.grupoId} and conta_mcpai = ${respondida}`)
   const antes = { grupo: await doGrupo(), cnpjs: await cnpjs(), respostas: await respostas() }
   assert.equal(antes.respostas.length, 1)
