@@ -2,18 +2,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
-import { avisosDaTributacao, CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO } from '@/lib/notagateway/tributacao-editada'
+import { avisosDaTributacao, CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import type { DadosTransporte } from '@/lib/notagateway/transporte'
 import type { PreviaNfe } from '../../vendas/nfe-propria-actions'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
+import { valorParaTela, type LeituraDoRascunho, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -43,6 +46,8 @@ type AbaId = (typeof ABAS)[number]['id']
 export type Faltas = {
   /** Campos do RENAVE que faltam (ciclomotor). */
   veiculo: number
+  /** Rótulo dos campos da tributação que o rascunho deixou inválidos. */
+  tributacao: string[]
   entrega: boolean
   difal: boolean
   ano: boolean
@@ -57,6 +62,7 @@ export const ID_DO_MOTIVO = 'motivo-emitir'
 /** A frase que o Emitir mostra quando está desligado; nula, ele liga. Na ordem em que quem emite costuma corrigir. */
 export function motivoDeNaoEmitir(f: Faltas, conferido: boolean): string | null {
   if (f.veiculo > 0) return `${f.veiculo === 1 ? 'Falta 1 campo' : `Faltam ${f.veiculo} campos`} nos dados do veículo: volte à etapa marcada.`
+  if (f.tributacao.length > 0) return `Corrija antes de emitir: ${emLista(f.tributacao)}.`
   if (f.entrega) return 'Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.'
   if (f.difal) return 'Informe a alíquota interna do estado do comprador antes de transmitir.'
   if (f.ano) return 'Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.'
@@ -75,12 +81,26 @@ function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number): stri
   return `Conferi ${itens.join(', ')} e o que mudou nesta nota (${campos(mudancas)}).`
 }
 
+type Mudanca = { chave: string; rotulo: string; de: string; para: string; desfazer: () => void; aviso?: string }
+
+/** "de → para" do cartão, com a frase para o leitor de tela (a seta sozinha não diz nada). */
+export function DePara({ de, para }: { de: string; para: string }) {
+  return <>{de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{para}</b></>
+}
+
 type Props = {
   resumo: Resumo
   vendaNumero: number
   comprador: Previa['correcao']['comprador']
   chassi: string | null
   tributacao: Tributacao
+  /** A tributação digitada e o que a nota leva de diferente; o estado mora no painel, aqui só se mostra e se avisa a mudança. */
+  edicao: {
+    digitado: RascunhoDaTributacao
+    leitura: LeituraDoRascunho
+    onMudar: (campo: CampoEditavel, texto: string) => void
+    onVoltar: (campo: CampoEditavel) => void
+  }
   /** Fora do ambiente de produção a NF não chega ao e-mail do comprador. */
   teste: boolean
   /** Venda já faturada na produção: as abas só mostram, e o Voltar ocupa o lugar do Emitir. */
@@ -116,8 +136,8 @@ type Props = {
 
 /**
  * Conferência da NF de saída em abas (#842, variante 1 do protótipo), com a chave `nf_tributacao_editavel` ligada no grupo que emite.
- * O estado todo fica na `NfePropriaPainel`: trocar de aba desmonta a anterior sem perder o que foi digitado. A tributação só se lê
- * aqui; o PR3b da #842 acrescenta a edição dos 5 campos, que entra no cartão "O que mudou" junto com a observação.
+ * O estado todo fica na `NfePropriaPainel`: trocar de aba desmonta a anterior sem perder o que foi digitado. Quem administra edita aqui
+ * os 5 campos da tributação (só para esta nota); o que difere do padrão entra no cartão "O que mudou" junto com a observação.
  */
 export function ConferenciaEmAbas(p: Props) {
   const [aba, setAba] = useState<AbaId>('venda')
@@ -156,15 +176,23 @@ export function ConferenciaEmAbas(p: Props) {
 
   const lida = observacaoDaNota(p.observacao.editada, p.observacao.padrao)
   const observacaoMudou = p.observacao.editada != null && !(lida.ok && lida.texto === p.observacao.padrao)
-  const mudancas = observacaoMudou
-    ? [{ rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }]
-    : []
+  const { mudados } = p.edicao.leitura
+  const mudancas: Mudanca[] = [
+    ...mudados.map(m => ({
+      chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, desfazer: () => p.edicao.onVoltar(m.campo),
+      // O aviso do CFOP também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
+      aviso: m.campo === 'cfop' ? avisosDaTributacao({ cfop: p.edicao.leitura.edicao?.cfop ?? '' }, p.resumo.interestadual)[0] : undefined,
+    })),
+    ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
+  ]
 
   // `administracao` não diz qual das três (RENAVE, ano, DIFAL) a administração tem de corrigir. Com a aba DIFAL na nota ela é a que leva
   // a marca; sem ela, o que sobra (RENAVE e ano) mora na aba Moto e tributação.
   const marca = (id: AbaId): 'erro' | 'mudanca' | null => {
     switch (id) {
-      case 'moto': return p.faltas.veiculo > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal) ? 'erro' : null
+      case 'moto':
+        if (p.faltas.veiculo > 0 || p.faltas.tributacao.length > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal)) return 'erro'
+        return mudados.length > 0 ? 'mudanca' : null
       case 'entrega': return p.faltas.entrega ? 'erro' : null
       case 'difal': return p.faltas.difal || p.faltas.administracao ? 'erro' : null
       case 'observacao': return p.faltas.observacao ? 'erro' : observacaoMudou ? 'mudanca' : null
@@ -207,20 +235,22 @@ export function ConferenciaEmAbas(p: Props) {
       {p.historico}
 
       {/* O que fecha a nota fica colado no fim da janela em toda aba: `mt-auto` o leva até lá quando a aba é curta, e o `sticky` o prende
-          quando a aba rola por cima dele. A raiz (`min-h-full flex-col`) é a da `NfePropriaPainel`. */}
-      <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex flex-col gap-2 border-t border-border bg-popover px-4 py-3">
+          quando a aba rola por cima dele. A raiz (`min-h-full flex-col`) é a da `NfePropriaPainel`. O rodapé não passa de 60% da janela:
+          com muita mudança, o cartão é o que encolhe e rola por dentro, e o Emitir segue à vista. */}
+      <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 overflow-y-auto border-t border-border bg-popover px-4 py-3">
         {mudancas.length > 0 && (
-          <div role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
+          <div role="group" aria-label="O que mudou nesta nota" className="min-h-0 overflow-y-auto rounded-lg border border-warning/45 bg-warning/5 p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-medium">O que mudou nesta nota</p>
               <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
             </div>
             {mudancas.map(m => (
-              <div key={m.rotulo} className="flex items-center justify-between gap-2 pt-2 text-sm">
-                <span className="min-w-0 wrap-anywhere">
-                  <span className="text-muted-foreground">{m.rotulo}:</span> {m.de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{m.para}</b>
-                </span>
-                <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={m.desfazer}>Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+              <div key={m.chave} className="pt-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
+                  <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={m.desfazer}>Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+                </div>
+                {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
               </div>
             ))}
           </div>
@@ -293,10 +323,12 @@ function AbaComprador({ resumo, comprador, teste, podeAdministrar }: Props) {
   )
 }
 
-function AbaMoto({ resumo, chassi, tributacao, ano, veiculo }: Props) {
+function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo }: Props) {
   const t = tributacao.padrao
-  const valorDe = (campo: (typeof CAMPOS_EDITAVEIS)[number]) =>
-    campo === 'origem' ? (ORIGENS.find(([v]) => v === t.origem)?.[1] ?? t.origem) : t[campo] || '—'
+  const edita = tributacao.editavel && !somenteLeitura
+  const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, t.origem) : t[campo] || '—')
+  // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
+  const avisos = avisosDaTributacao({ cfop: edicao.leitura.edicao?.cfop ?? t.cfop }, resumo.interestadual)
   return (
     <>
       <dl>
@@ -305,14 +337,22 @@ function AbaMoto({ resumo, chassi, tributacao, ano, veiculo }: Props) {
         {ano && <Linha rotulo="Ano fabricação/modelo">{ano.anoFabricacao}/{ano.anoModelo}</Linha>}
       </dl>
       <h3 className="pt-3 font-medium">Tributação</h3>
+      {edita && (
+        <>
+          <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>
+          <div className="grid gap-x-3 gap-y-2 pt-1 sm:grid-cols-2">
+            {CAMPOS_EDITAVEIS.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} />)}
+          </div>
+        </>
+      )}
       <dl>
-        {CAMPOS_EDITAVEIS.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
+        {!edita && CAMPOS_EDITAVEIS.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
         <Linha rotulo="CST do ICMS">{resumo.produto.cst}</Linha>
         <Linha rotulo="PIS">{resumo.tributos.pis}</Linha>
         <Linha rotulo="COFINS">{resumo.tributos.cofins}</Linha>
         {resumo.tributos.aproximado != null && <Linha rotulo="Tributos aproximados (IBPT)">{brl(resumo.tributos.aproximado)}</Linha>}
       </dl>
-      {avisosDaTributacao(t, resumo.interestadual).map(a => <p key={a} className="border-l-2 border-l-warning pl-3 text-sm">{a}</p>)}
+      {avisos.map(a => <p key={a} className="border-l-2 border-l-warning pl-3 text-sm">{a}</p>)}
       {!tributacao.editavel && <Nota>Para mudar a tributação, peça à administração.</Nota>}
       {veiculo && (
         <div className="space-y-1 pt-3 text-sm">
@@ -326,6 +366,52 @@ function AbaMoto({ resumo, chassi, tributacao, ano, veiculo }: Props) {
         </div>
       )}
     </>
+  )
+}
+
+/** De onde vem o padrão de cada campo: a regra do CNPJ ou a ficha da moto (a origem fiscal depende de a regra fixá-la). */
+const fonteDoPadrao = (campo: CampoEditavel, origemDaRegra: boolean) =>
+  campo === 'naturezaOperacao' || campo === 'cfop' || (campo === 'origem' && origemDaRegra) ? 'Na regra' : 'Na ficha da moto'
+
+function CampoDaTributacao({ campo, tributacao, edicao }: { campo: CampoEditavel; tributacao: Tributacao; edicao: Props['edicao'] }) {
+  const padrao = tributacao.padrao[campo]
+  const digitado = edicao.digitado[campo]
+  const valor = digitado ?? padrao
+  const erro = edicao.leitura.erros[campo]
+  const mudou = edicao.leitura.mudados.some(m => m.campo === campo)
+  const id = `tributacao-${campo}`
+  const rotulo = ROTULO_DO_CAMPO[campo]
+  const raiz = useRef<HTMLDivElement>(null)
+  // O "Voltar" some ao ser acionado: sem isto o foco cairia na página e quem usa o teclado perderia o lugar.
+  const voltar = () => { edicao.onVoltar(campo); raiz.current?.querySelector<HTMLElement>('input, select')?.focus() }
+  return (
+    <div ref={raiz} className={cn('space-y-1', campo === 'naturezaOperacao' && 'sm:col-span-2')}>
+      <Label htmlFor={id}>{rotulo}</Label>
+      {campo === 'origem' ? (
+        // <select> nativo, como a origem da ficha: o Select do design system mostra o valor cru quando difere do texto.
+        <select
+          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} aria-describedby={`${id}-dica`}
+          className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base sm:text-sm dark:bg-input/30"
+        >
+          {ORIGENS.map(([v, nome]) => <option key={v} value={v}>{nome}</option>)}
+        </select>
+      ) : (
+        <Input
+          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className="h-11" autoComplete="off"
+          inputMode={campo === 'naturezaOperacao' ? undefined : 'numeric'} aria-invalid={erro ? true : undefined} aria-describedby={`${id}-dica`}
+        />
+      )}
+      <div id={`${id}-dica`} className="flex min-h-5 items-center justify-between gap-2 text-xs">
+        {erro
+          ? <span className="text-destructive">{erro}</span>
+          : mudou
+            ? <span className="text-muted-foreground">{fonteDoPadrao(campo, tributacao.origemDaRegra)}: {valorParaTela(campo, padrao)}</span>
+            : campo === 'cest' && !valor.trim() && <span className="text-muted-foreground">Em branco, a nota sai sem CEST.</span>}
+        {digitado !== undefined && (erro || mudou) && (
+          <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={voltar}>Voltar<span className="sr-only"> {rotulo}</span></Button>
+        )}
+      </div>
+    </div>
   )
 }
 
