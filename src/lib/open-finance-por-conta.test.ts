@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
-  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, respostaDoPedido, type ContaDoGrupo, type ContaParaResponder, type GrupoComSim,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
+import { HISTORICO_DESDE } from './sync-incremental'
 
 const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
 const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
@@ -372,4 +373,55 @@ test('pedido: o que não é objeto, ou tem despesa ou PIX que não é booleano, 
 test('pedido: campos a mais não entram na resposta', () => {
   const p = pedido({ pix: true, contaId: 'x', respondidoPor: 'y', legadoPix: true, titularDocumento: '1', vistaEm: 'z', contaMcpai: 'w' })
   assert.deepEqual(respostaDoPedido(p, paraResponder(), NINGUEM), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0' }))
+})
+
+// ─── janelasDoPix (PR5a): as contas que o PIX lê num grupo convertido e desde quando ─────────────────────────
+
+const doPix = (id: string, o: Partial<ContaDoPix> = {}): ContaDoPix => ({ ...conta({ pix: true }), contaMcpai: id, pixLidoEm: null, ...o })
+const janelas = (vivas: { id: string; subtype?: string }[], guardadas: ContaDoPix[]) => [...janelasDoPix(vivas, guardadas)]
+
+test('janelas do PIX: conta "Sim" respondida e presente entra; sem marca lê desde o histórico', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x')]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: com marca, a janela é a marca menos 30 dias', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { pixLidoEm: new Date('2026-12-18T12:00:00.000Z') })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas do PIX: marca recente demais para a margem alcançar o histórico lê desde o histórico, e não antes dele', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { pixLidoEm: new Date('2025-01-10T00:00:00.000Z') })]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: cada conta tem a janela da sua própria marca', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelas([{ id: 'a' }, { id: 'b' }], [doPix('a', { pixLidoEm: lida }), doPix('b')]), [['a', new Date('2026-11-18T12:00:00.000Z')], ['b', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: a ordem de leitura é a da marca mais antiga para a mais nova, e a conta sem marca (a do histórico, mais demorada) por último', () => {
+  const [velha, nova] = [new Date('2026-12-10T12:00:00.000Z'), new Date('2026-12-16T12:00:00.000Z')]
+  const guardadas = [doPix('sem-marca'), doPix('recente', { pixLidoEm: nova }), doPix('antiga', { pixLidoEm: velha })]
+  assert.deepEqual(janelas(guardadas.map(g => ({ id: g.contaMcpai })), guardadas).map(([id]) => id), ['antiga', 'recente', 'sem-marca'])
+})
+
+test('janelas do PIX: "Não", conta nova sem resposta e conta que sumiu ficam fora', () => {
+  const fora = [doPix('nao', { pix: false }), doPix('nova', { pix: false, respondidoEm: null }), doPix('sumiu', { ausenteDesde: SUMIU_DESDE })]
+  assert.deepEqual(janelas(fora.map(f => ({ id: f.contaMcpai })), fora), [])
+})
+
+test('janelas do PIX: poupança, cartão e titular de outra Rede ficam fora, mesmo com "Sim" guardado', () => {
+  const fora = [doPix('poupanca', { tipo: 'poupanca' }), doPix('cartao', { tipo: 'cartao' }), doPix('outra', { titularDeOutraRede: true })]
+  assert.deepEqual(janelas(fora.map(f => ({ id: f.contaMcpai })), fora), [])
+})
+
+test('janelas do PIX: poupança na leitura ao vivo fica fora, mesmo guardada como corrente', () => {
+  assert.deepEqual(janelas([{ id: 'x', subtype: 'SAVINGS_ACCOUNT' }], [doPix('x')]), [])
+  assert.deepEqual(janelas([{ id: 'x', subtype: 'CHECKING_ACCOUNT' }], [doPix('x')]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: conta ao vivo sem linha guardada fica fora, e linha guardada que não veio ao vivo não é lida', () => {
+  assert.deepEqual(janelas([{ id: 'sem-linha' }], [doPix('outra')]), [])
+})
+
+test('janelas do PIX: a trava de outro grupo não tira o "Sim" do grupo (a conta que já está nos dois grupos segue como hoje)', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { travadaPix: true })]), [['x', HISTORICO_DESDE]])
 })
