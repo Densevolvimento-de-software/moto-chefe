@@ -45,7 +45,8 @@ async function planejar(exec: Leitor, origem: Loja, destinos: Loja[]) {
   const naOrigem = [...daLoja(origem.id)].sort(([a], [b]) => a.localeCompare(b))
   const copiaveis = naOrigem.flatMap(([chave, ls]) => (ls.length === 1 ? [[chave, ls[0]] as const] : []))
 
-  const trocar: string[] = []
+  // Pares (linha do destino, linha da origem) decididos aqui; a gravação segue estes ids e não casa os nomes de novo.
+  const trocar: { destinoId: string; origemId: string }[] = []
   const lojas = destinos.map(d => {
     const noDestino = daLoja(d.id)
     const previa: PreviaDaLoja = { lojaId: d.id, nome: d.nome, mudam: 0, iguais: 0, ficamInativos: 0, fora: [] }
@@ -56,7 +57,7 @@ async function planejar(exec: Leitor, origem: Loja, destinos: Loja[]) {
       if (diferentes.length === 0) { previa.iguais++; continue }
       previa.mudam++
       if (!modelo.ativo && diferentes.some(l => l.ativo)) previa.ficamInativos++
-      trocar.push(...diferentes.map(l => l.id))
+      trocar.push(...diferentes.map(l => ({ destinoId: l.id, origemId: modelo.id })))
     }
     return previa
   })
@@ -85,11 +86,11 @@ export async function copiarPrecos(
     if (trocar.length > 0) {
       const daOrigem = alias(precificacaoLoja, 'origem')
       const valores = Object.fromEntries(CAMPOS.map(c => [c, daOrigem[c]])) as { [C in Campo]: (typeof daOrigem)[C] }
+      const pares = sql`select p.destino, p.origem from unnest(${sql.param(trocar.map(t => t.destinoId))}::uuid[], ${sql.param(trocar.map(t => t.origemId))}::uuid[]) as p(destino, origem)`
       await tx.update(precificacaoLoja).set(valores).from(daOrigem).where(and(
-        inArray(precificacaoLoja.id, trocar),
         inArray(precificacaoLoja.lojaId, destinos.map(d => d.id)),
         eq(daOrigem.lojaId, origem.id),
-        sql`upper(btrim(${daOrigem.nome})) = upper(btrim(${precificacaoLoja.nome}))`,
+        sql`(${precificacaoLoja.id}, ${daOrigem.id}) in (${pares})`,
       ))
     }
 

@@ -181,6 +181,20 @@ test('o nome casa sem olhar caixa nem espaços das pontas, e o nome da linha de 
   assert.deepEqual(d1.find(l => l.nome === '  cp932 m1 '), { ...IGUAL_A_ORIGEM[0], nome: '  cp932 m1 ' })
 })
 
+// O plano casa os nomes em JS (`trim` tira tab e NBSP), a gravação não pode casar de novo por outra regra: o que a prévia conta é o que grava.
+test('nome com tab ou NBSP na ponta casa com o da origem, e cada mudança contada é gravada', async () => {
+  const comTab = `${M1.nome}\t`
+  const comNbsp = `\u00a0${M2.nome}`
+  await db.execute(sql`update precificacao_loja set nome = ${comTab} where loja_id = ${s.d1} and nome = ${M1.nome}`)
+  await db.execute(sql`update precificacao_loja set nome = ${comNbsp} where loja_id = ${s.d1} and nome = ${M2.nome}`)
+  const r = await copiar(s.origem, [s.d1])
+  assert.equal(r.ok && r.dados.lojas[0].mudam, 3)
+  const d1 = camposDe(await fotografar(s.d1), s.d1)
+  assert.deepEqual(d1.find(l => l.nome === comTab), { ...IGUAL_A_ORIGEM[0], nome: comTab })
+  assert.deepEqual(d1.find(l => l.nome === comNbsp), { ...IGUAL_A_ORIGEM[1], nome: comNbsp })
+  assert.deepEqual(d1.find(l => l.nome === M3.nome), IGUAL_A_ORIGEM[2])
+})
+
 test('nome repetido na origem não se copia (nenhuma das duas linhas vale) e é avisado; no destino, todas as linhas do nome recebem', async () => {
   await semearPreco(s.origem, { ...M1, valorMinimo: '9999.00' }) // 2ª linha do M1 na origem
   await semearPreco(s.d1, { ...M2, nome: M2.nome, valorMinimo: '55.00' }) // 2ª linha do M2 no destino
