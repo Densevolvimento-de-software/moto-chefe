@@ -186,6 +186,20 @@ export function ConferenciaEmAbas(p: Props) {
     ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
   ]
 
+  // O "Desfazer" some junto com a linha dele: sem isto o foco cairia na página e quem usa o teclado perderia o lugar. Vai ao "Desfazer" que
+  // ocupou o lugar da linha; se era a última, ao anterior; se o cartão sumiu, ao Conferi.
+  const cartao = useRef<HTMLDivElement>(null)
+  const conferi = useRef<HTMLInputElement>(null)
+  const focoDoDesfazer = useRef<{ indice: number; restantes: number } | null>(null)
+  useEffect(() => {
+    const alvo = focoDoDesfazer.current
+    focoDoDesfazer.current = null
+    if (!alvo || alvo.restantes !== mudancas.length) return
+    const botoes = cartao.current?.querySelectorAll<HTMLElement>('button')
+    if (botoes?.length) botoes[Math.min(alvo.indice, botoes.length - 1)].focus()
+    else conferi.current?.focus()
+  }, [mudancas.length])
+
   // `administracao` não diz qual das três (RENAVE, ano, DIFAL) a administração tem de corrigir. Com a aba DIFAL na nota ela é a que leva
   // a marca; sem ela, o que sobra (RENAVE e ano) mora na aba Moto e tributação.
   const marca = (id: AbaId): 'erro' | 'mudanca' | null => {
@@ -239,16 +253,19 @@ export function ConferenciaEmAbas(p: Props) {
           com muita mudança, o cartão é o que encolhe e rola por dentro, e o Emitir segue à vista. */}
       <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 overflow-y-auto border-t border-border bg-popover px-4 py-3">
         {mudancas.length > 0 && (
-          <div role="group" aria-label="O que mudou nesta nota" className="min-h-0 overflow-y-auto rounded-lg border border-warning/45 bg-warning/5 p-3">
+          <div ref={cartao} role="group" aria-label="O que mudou nesta nota" className="min-h-0 overflow-y-auto rounded-lg border border-warning/45 bg-warning/5 p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-medium">O que mudou nesta nota</p>
               <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
             </div>
-            {mudancas.map(m => (
+            {mudancas.map((m, i) => (
               <div key={m.chave} className="pt-2 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
-                  <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={m.desfazer}>Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+                  <Button
+                    type="button" variant="ghost" className="min-h-11 shrink-0"
+                    onClick={() => { focoDoDesfazer.current = { indice: i, restantes: mudancas.length - 1 }; m.desfazer() }}
+                  >Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
                 </div>
                 {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
               </div>
@@ -259,7 +276,7 @@ export function ConferenciaEmAbas(p: Props) {
         {!p.somenteLeitura && (
           <>
             <label className="flex cursor-pointer items-start gap-3 py-1">
-              <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
+              <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
               {textoDoConferi(p.conferiComo, mudancas.length)}
             </label>
             <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>

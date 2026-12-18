@@ -1346,3 +1346,40 @@ test('o rodapé tem altura máxima, o cartão "O que mudou" rola por dentro e o 
   assert.ok(!cartao.contains(botao(container, /Transmitir teste/) ?? null), 'o Emitir não mora na parte que rola')
   assert.ok(rodape.contains(botao(container, /Transmitir teste/) ?? null))
 })
+
+// ─── #842, PR3b, corretor r1: foco depois de "Desfazer", aviso do CFOP no campo, marca da aba sem depender só da cor ──────
+const desfazerDe = (container: Element, rotulo: string) => botao(container, new RegExp(`^Desfazer ${rotulo}$`))
+
+test('"Desfazer" no cartão leva o foco ao próximo "Desfazer"; sem próximo, ao anterior; sem cartão, ao Conferi', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'naturezaOperacao', 'Venda de mercadoria')
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  await click(/^Desfazer CFOP$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'NCM'), 'desfez o do meio: o foco vai ao "Desfazer" que ficou no lugar dele')
+  await click(/^Desfazer NCM$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'Natureza da operação'), 'desfez o último: o foco volta ao anterior')
+  await click(/^Desfazer Natureza da operação$/)
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.ok(document.activeElement === container.querySelector('input[type=checkbox]'), 'o cartão sumiu: o foco vai ao Conferi')
+})
+
+test('"Desfazer" a observação, que fica no fim do cartão, leva o foco ao "Desfazer" anterior', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  await click(/^Desfazer Observação$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'CFOP'), 'o foco vai ao "Desfazer CFOP", que ficou como último do cartão')
+})
+
+test('"Voltar" no campo segue levando o foco ao campo, não ao cartão (guarda do foco do "Desfazer")', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  await click(/^Voltar CFOP$/)
+  assert.ok(document.activeElement === entradaDe(container, 'cfop'), 'o foco fica no campo')
+})
