@@ -141,7 +141,7 @@ test('E1: conta nova recebe Despesa "Sim" desde 01/12/2026 e PIX "Sim" com custo
   assert.deepEqual(await lerLinha(vizinha), vizinhaAntes)
 })
 
-test('reserva: conta do CNPJ do grupo recebe PIX "Não" e Despesa "Não"; o sync de PIX segue trazendo os PIX dela como hoje', async () => {
+test('reserva: conta do CNPJ do grupo recebe PIX "Não" e Despesa "Não"; o sync de PIX deixa de trazer os PIX novos dela (PR5a)', async () => {
   const g = await semearRede('reserva')
   await converter(g.grupoId)
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrarSegredo('https://mcp.invalido.test/mcp/segredo-ficticio-reserva')} where id = ${g.grupoId}`)
@@ -160,7 +160,8 @@ test('reserva: conta do CNPJ do grupo recebe PIX "Não" e Despesa "Não"; o sync
   const sync = await sincronizarPix({ id: g.grupoId, contaId: g.contaId })
   assert.equal(sync.ok, true, sync.ok ? '' : sync.erro)
   const gravados = await execRows(sql`select transacao_id from pix_recebimentos_mcp where grupo_id = ${g.grupoId}`)
-  assert.deepEqual(gravados.map(l => l.transacao_id), [transacao])
+  assert.deepEqual(gravados, [])
+  assert.deepEqual(falso.chamadas.filter(c => c.ferramenta === 'openfinance_list_transactions'), [], 'a conta com "Não" não tem o extrato pedido')
 })
 
 test('E5: custo "10" grava 10%, vazio grava 0 e "0,20" grava 0,2%; "10,01", "20", "abc" e custo em número são recusados sem gravar nada', async () => {

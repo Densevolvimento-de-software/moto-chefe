@@ -452,15 +452,17 @@ test('o caminho novo lê uma conta por vez; o jeito de hoje segue lendo em paral
 })
 
 test('E22: chave desligada, ou ligada sem conversão, o PIX é o de hoje (CNPJ do grupo, janela do grupo) e as marcas por conta não se mexem', async () => {
+  const marcaVelha = haDias(9)
   const hojeLido = async (g: Grupo, reserva: string, outra: string) => {
+    // A marca do grupo é de 20 dias (janela de 50): o PIX de 40 dias entra e o de 60 não. Com a marca da conta (9 dias, janela de 39) o de 40 ficaria de fora.
+    await marcarGrupo(g, haDias(20))
     instalarContas([conta(reserva, { titular: g.cnpj }), conta(outra)], [60, 40, 1])
     await sincronizar(g)
-    // Só a conta do CNPJ do grupo é lida, mesmo com a resposta "Não" nela e "Sim" na outra; a janela é a do grupo (nunca sincronizado: o histórico).
+    // Só a conta do CNPJ do grupo é lida, mesmo com a resposta "Não" nela e "Sim" na outra.
     assert.deepEqual(lidas(), [reserva])
-    assert.deepEqual(await gravados(g), ids(reserva, 1, 40, 60).sort())
+    assert.deepEqual(await gravados(g), ids(reserva, 1, 40).sort())
     falso!.restaurar()
   }
-  const marcaVelha = haDias(9)
 
   const desligada = await rede('desligada')
   await converter(desligada)
