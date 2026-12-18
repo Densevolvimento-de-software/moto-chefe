@@ -105,8 +105,8 @@ export function SaidasTable({ saidas, lojas, categorias, categoriasComBeneficiar
                 ['Data', new Date(s.data).toLocaleDateString('pt-BR')],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 border-b border-border pb-2">
-                  <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="text-right">{v}</dd>
+                  <dt className="shrink-0 text-muted-foreground">{k}</dt>
+                  <dd className="min-w-0 wrap-anywhere text-right">{v}</dd>
                 </div>
               ))}
             </dl>
