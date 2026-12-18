@@ -256,8 +256,8 @@ export function ConferenciaEmAbas(p: Props) {
 
       {/* O que fecha a nota fica colado no fim da janela em toda aba: `mt-auto` o leva até lá quando a aba é curta, e o `sticky` o prende
           quando a aba rola por cima dele. A raiz (`min-h-full flex-col`) é a da `NfePropriaPainel`. O rodapé não passa de 60% da janela:
-          só a parte de cima (cartão, motivo, erro, "Emitir de outro jeito") encolhe e rola por dentro; o Conferi e o Emitir ficam de fora
-          dela e à vista, por maior que seja o cartão ou o erro da NG. */}
+          só a parte de cima (cartão, erro, "Emitir de outro jeito") encolhe e rola por dentro; o Conferi, o motivo de o Emitir estar
+          desligado e o Emitir ficam de fora dela e à vista, por maior que seja o cartão ou o erro da NG. */}
       <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 border-t border-border bg-popover px-4 py-3">
         <div className="min-h-0 space-y-2 overflow-y-auto empty:hidden">
           {mudancas.length > 0 && (
@@ -280,7 +280,6 @@ export function ConferenciaEmAbas(p: Props) {
               ))}
             </div>
           )}
-          {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
           {p.erro}
           {p.outrasFormas}
         </div>
@@ -291,6 +290,7 @@ export function ConferenciaEmAbas(p: Props) {
             {textoDoConferi(p.conferiComo, mudancas.length)}
           </label>
         )}
+        {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
         <div className="flex gap-2">{p.acao}</div>
       </div>
     </>

@@ -1334,7 +1334,7 @@ test('vendedor reabrindo a recusa: nenhum cartão de tributação e o reenvio va
 })
 
 // ─── #842, PR3b: o rodapé não passa de 60% da janela e o Emitir não sai da vista (revisor PR3a r3, risco) ──────────────
-test('o rodapé tem altura máxima e só a parte de cima rola (cartão, motivo, erro, "Emitir de outro jeito"); o Conferi e o Emitir não estão dentro do que rola', async () => {
+test('o rodapé tem altura máxima e só a parte de cima rola (cartão, erro, "Emitir de outro jeito"); o motivo, o Conferi e o Emitir não estão dentro do que rola', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
     transmitirNfePropriaAction: async () => ({ ok: false, error: 'A NG demorou a responder, tente de novo.' }) }
   const { container, click } = await abrirPainel(true, createElement('button', { type: 'button' }, 'Emitir de outro jeito (Bling ou nota já emitida)'))
@@ -1351,7 +1351,8 @@ test('o rodapé tem altura máxima e só a parte de cima rola (cartão, motivo, 
   const rolagem = cartao?.closest<HTMLElement>('.overflow-y-auto')
   assert.ok(rolagem && rodape.contains(rolagem) && rolagem !== rodape, 'a parte de cima do rodapé é a que rola')
   assert.ok(classesDe(rolagem).includes('min-h-0'), 'ela encolhe primeiro quando o rodapé bate no teto')
-  assert.ok(rolagem.contains(container.querySelector('#motivo-emitir')), 'o motivo rola')
+  const motivo = container.querySelector('#motivo-emitir')
+  assert.ok(motivo && rodape.contains(motivo) && !rolagem.contains(motivo), 'o motivo fica no rodapé, fora da parte que rola, para estar à vista junto do Emitir')
   assert.ok(rolagem.contains(container.querySelector('p.text-destructive')), 'o erro da NG rola')
   assert.ok([...rolagem.querySelectorAll('button')].some(b => /^Emitir de outro jeito/.test(b.textContent ?? '')), '"Emitir de outro jeito" rola')
   assert.ok(!rolagem.contains(emitir), 'o Emitir não está dentro do elemento que rola')
