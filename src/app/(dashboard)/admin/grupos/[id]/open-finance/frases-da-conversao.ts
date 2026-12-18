@@ -62,23 +62,34 @@ const FRASE_SEM_RESULTADO = 'Não deu para saber o resultado. Atualize a página
 
 const motivoConhecido = (m: unknown) => m === 'ja_convertido' || (typeof m === 'string' && Object.hasOwn(MOTIVOS, m))
 
+// As contagens valem só inteiras, com todos os campos do tipo: com um faltando, a frase sairia com "undefined" ou nem sairia (TypeError).
+const contagensValidas = (c: unknown): c is Contagens => {
+  if (typeof c !== 'object' || c === null) return false
+  const campos = c as Record<string, unknown>
+  return Object.keys(SEM_CONTAGEM).every(campo => Number.isInteger(campos[campo]) && (campos[campo] as number) >= 0)
+}
+const fraseDoServidorValida = (e: unknown): e is string => typeof e === 'string' && e.trim() !== ''
+
 /**
  * O que a tela escreve para o que a rota devolveu. A falha traz a frase do servidor (`FRASE_CONVERSAO_FALHOU`), que a tela só repassa.
  * O corpo vem da rede, e só o tipo diz que segue o contrato: situação ou motivo que a tela não conhece (um deploy do servidor na frente do navegador,
- * por exemplo) cai em `FRASE_SEM_RESULTADO`, nunca quebra a tela.
+ * por exemplo), ou campo que a situação lê e não veio (contagens, erro), cai em `FRASE_SEM_RESULTADO`, nunca quebra a tela.
  */
 export function fraseDoResultado(r: ResultadoDaConversaoNoGrupo | null): FraseDoResultado {
   switch (r?.situacao) {
     case 'convertido':
+      if (!contagensValidas(r.contagens)) return erro(FRASE_SEM_RESULTADO)
       return { tipo: 'sucesso', frase: `Convertido: ${plural(r.contagens.pix, 'conta no PIX', 'contas no PIX')} e ${r.contagens.despesa} em Despesas. Agora dá para responder cada conta.` }
     case 'descartada':
       return erro(FRASE_DESCARTADA)
     case 'desligada':
       return erro(FRASE_DESLIGADA)
     case 'falhou':
-      return erro(r.erro)
+      return fraseDoServidorValida(r.erro) ? erro(r.erro) : erro(FRASE_SEM_RESULTADO)
     case 'recusada': {
       if (!Array.isArray(r.motivos) || r.motivos.length === 0 || !r.motivos.every(motivoConhecido)) return erro(FRASE_SEM_RESULTADO)
+      // Sem contagens (`null`) é o contrato: os motivos que não contam nada. Contagens que vieram têm de estar inteiras.
+      if (r.contagens != null && !contagensValidas(r.contagens)) return erro(FRASE_SEM_RESULTADO)
       if (r.motivos.length === 1 && r.motivos[0] === 'ja_convertido') return erro(FRASE_JA_CONVERTIDO)
       const partes = r.motivos.flatMap(m => (m === 'ja_convertido' ? [] : [MOTIVOS[m](r.contagens ?? SEM_CONTAGEM)]))
       if (partes.length === 1) return erro(`Não convertido: ${partes[0].motivo} ${partes[0].fazer} ${NADA_MUDOU}`)

@@ -223,6 +223,9 @@ const OUTROS_RESULTADOS: [string, unknown, string][] = [
   ['resposta null', null, FRASE_SEM_RESULTADO],
   ['resposta {}', {}, FRASE_SEM_RESULTADO],
   ['situação desconhecida', { ok: true, situacao: 'situacao_nova' }, FRASE_SEM_RESULTADO],
+  ['convertido sem contagens', { ok: true, situacao: 'convertido' }, FRASE_SEM_RESULTADO],
+  ['convertido com contagens incompletas', { ok: true, situacao: 'convertido', contagens: { pix: 2, despesa: 2 } }, FRASE_SEM_RESULTADO],
+  ['falha sem a frase do servidor', { ok: false, situacao: 'falhou' }, FRASE_SEM_RESULTADO],
   ['corpo que não é JSON (HTML ou vazio)', new SyntaxError('Unexpected token <'), FRASE_SEM_RESULTADO],
   ['falha de rede', new Error('rede caiu'), FRASE_SEM_RESULTADO],
 ]
