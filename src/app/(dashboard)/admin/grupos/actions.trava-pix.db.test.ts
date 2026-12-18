@@ -18,8 +18,10 @@ const PREFIXO = 'OFEDT'
 const FRASE_SO_ADMIN_GERAL = 'Acesso restrito ao Admin Geral'
 
 let sessao: Record<string, unknown> = {}
-mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } })
-mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+const mocks = [
+  mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
+  mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
+]
 
 type Schema = typeof import('@/lib/db/schema')
 let db: typeof import('@/lib/db')['db']
@@ -38,6 +40,7 @@ beforeEach(() => { sessao = {} })
 const contaIds: string[] = []
 after(async () => {
   globalThis.fetch = fetchOriginal
+  for (const m of mocks) m.restore()
   if (contaIds.length > 0) await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
