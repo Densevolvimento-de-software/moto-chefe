@@ -117,6 +117,41 @@ export function conversaoConfere(antes: Liberacoes, depois: Liberacoes, custos?:
   return { confere: divergentes.size === 0, divergentes: divergentes.size }
 }
 
+/** O jeito de hoje do grupo, montado como o sync o monta: as linhas de Despesas em vigor e as liberações de PIX (ids do Editar grupo) e de Despesas (contas das linhas). */
+function jeitoDeHoje({ chavePropria, cnpjUnico, contasPixIds, linhasDespesa, despesaContaOutroCnpj }: ConfigDeHoje) {
+  const linhas = linhasEmVigor(linhasDespesa, despesaContaOutroCnpj)
+  return { cnpjUnico, linhas, pix: { chavePropria, ids: contasPixIds }, despesa: { chavePropria, ids: idsContasLiberadas(linhas) } }
+}
+type JeitoDeHoje = ReturnType<typeof jeitoDeHoje>
+
+/** A conta entra hoje no PIX (sem a lista fixa, que a casca confere à parte) e em Despesas, e o sync a lê em Despesas? A decisão é a do próprio sync. */
+function contaNoJeitoDeHoje(c: Parameters<typeof contaLidaNoSync>[0], banco: string, j: JeitoDeHoje) {
+  const daConta = { banco, contaId: c.id, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, j.cnpjUnico) }
+  const lidaEmDespesas = contaLidaNoSync(c, { origem: 'despesas', cnpjUnico: j.cnpjUnico, liberacao: j.despesa })
+  return {
+    pix: contaLidaNoSync(c, { origem: 'pix', cnpjUnico: j.cnpjUnico, liberacao: j.pix }),
+    daConta,
+    lidaEmDespesas,
+    naDespesa: lidaEmDespesas ? inicioDaContaNaDespesa(daConta, j.linhas) : { entra: false as const },
+  }
+}
+
+/** A conta como a lista guardada a tem (open_finance_contas), sem o objeto cru do mcp.ai. */
+export type ContaGuardadaParaTrava = { contaMcpai: string; itemMcpai: string | null; titularDocumento: string | null; tipo: string; banco: string }
+
+/**
+ * A conta guardada, de outro grupo, entra hoje no PIX ou em Despesas deste grupo? É a trava contra o grupo ainda não convertido: a regra de hoje
+ * é a do sync, aplicada sobre a linha guardada. Trava a mais, nunca a menos: ignora a lista fixa do PIX (a linha guarda o banco sem o marketingName,
+ * que a lista compara) e trata toda corrente como `CHECKING_ACCOUNT` (a linha não guarda o subtype), então a conexão libera todas as correntes dela.
+ * Poupança e cartão nunca entram.
+ */
+export function contaGuardadaNoJeitoDeHoje(conta: ContaGuardadaParaTrava, hoje: ConfigDeHoje): { pix: boolean; despesa: boolean } {
+  if (conta.tipo !== 'corrente') return { pix: false, despesa: false }
+  const c = { id: conta.contaMcpai, item_id: conta.itemMcpai ?? undefined, subtype: 'CHECKING_ACCOUNT', taxNumber: conta.titularDocumento ?? undefined }
+  const { pix, naDespesa } = contaNoJeitoDeHoje(c, conta.banco, jeitoDeHoje(hoje))
+  return { pix, despesa: naDespesa.entra }
+}
+
 /**
  * As respostas que dão o mesmo resultado de hoje, a partir das contas de UMA leitura da URL, ou o motivo de não converter.
  * Só conta corrente é perguntada; a que hoje fica fora responde "Não" (e a resposta existe, para não virar aviso de conta nova).
@@ -138,10 +173,8 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   // O sync só vê as contas BANK; repetida pelo id, vale a primeira, como na leitura que guarda as linhas.
   const bancarias = new Map<string, ContaDaUrl>()
   for (const c of o.contas) if (c.tipo === 'BANK' && !bancarias.has(c.id)) bancarias.set(c.id, c)
-  const linhas = linhasEmVigor(hoje.linhasDespesa, hoje.despesaContaOutroCnpj)
-  const { cnpjUnico, chavePropria } = hoje
-  const liberacaoPix = { chavePropria, ids: hoje.contasPixIds }
-  const liberacaoDespesa = { chavePropria, ids: idsContasLiberadas(linhas) }
+  const jeito = jeitoDeHoje(hoje)
+  const { cnpjUnico, linhas } = jeito
 
   const antes = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
   const guardadas: RespostaGuardada[] = []
@@ -154,11 +187,9 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     if (l.tipo !== 'corrente') continue
     const c = bancarias.get(l.contaMcpai)
     if (!c) continue
-    const pix = contaLidaNoSync(c, { origem: 'pix', cnpjUnico, liberacao: liberacaoPix }) && bancoEntraNoPix(nomeDaConta(c), cnpjUnico)
-    const lidaEmDespesas = contaLidaNoSync(c, { origem: 'despesas', cnpjUnico, liberacao: liberacaoDespesa })
-    const daConta = { banco: nomeDaConta(c), contaId: c.id, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjUnico) }
+    const { pix: lidaNoPix, daConta, lidaEmDespesas, naDespesa } = contaNoJeitoDeHoje(c, nomeDaConta(c), jeito)
+    const pix = lidaNoPix && bancoEntraNoPix(daConta.banco, cnpjUnico)
     if (lidaEmDespesas) lidasEmDespesas.push(daConta)
-    const naDespesa = lidaEmDespesas ? inicioDaContaNaDespesa(daConta, linhas) : { entra: false as const }
     const despesaDesde = naDespesa.entra && naDespesa.inicioEm ? hojeBrt(naDespesa.inicioEm) : null
 
     // Titular de outra Rede que entra hoje recusa (P3) e fica fora do antes e do depois: a mesma conta não conta também como divergente.

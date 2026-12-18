@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BANCOS_FORA_DO_PIX_POR_CNPJ, type ContaDaUrl } from './mcpai'
 import {
-  conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
+  contaGuardadaNoJeitoDeHoje, conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
   type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaGuardada, type RespostaProposta,
 } from './open-finance-conversao'
 
@@ -324,4 +324,66 @@ test('a conversão que confere devolve o que entra hoje, para a casca conferir c
   assert.deepEqual([...r.deHoje.despesas.keys()].sort(), comDespesa(r.respostas))
   const lidas = liberacoesDasRespostas(r.respostas.map(x => guardada(x.contaMcpai, { pix: x.pix, despesa: x.despesa, despesaDesde: x.despesaDesde })))
   assert.equal(conversaoConfere(r.deHoje, lidas).confere, true)
+})
+
+// ─── Trava contra grupo não convertido (4d): o jeito de hoje de um grupo, avaliado sobre a conta guardada em outro ──────────────────────
+
+const guardadaEm = (contaMcpai: string, o: Partial<Parameters<typeof contaGuardadaNoJeitoDeHoje>[0]> = {}) =>
+  ({ contaMcpai, itemMcpai: `cred-${contaMcpai}`, titularDocumento: OUTRO_CNPJ, tipo: 'corrente', banco: 'Banco A', ...o })
+const hojeDe = (o: Partial<ConfigDeHoje> = {}): ConfigDeHoje => ({ ...HOJE, ...o })
+const entraHoje = (conta: ReturnType<typeof guardadaEm>, o: Partial<ConfigDeHoje> = {}) => contaGuardadaNoJeitoDeHoje(conta, hojeDe(o))
+
+test('trava: a corrente do CNPJ único do grupo entra hoje no PIX, com ou sem URL própria; a de outro CNPJ, não', () => {
+  assert.deepEqual(entraHoje(guardadaEm('x', { titularDocumento: CNPJ })), { pix: true, despesa: false })
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ }), { chavePropria: false }).pix, true)
+  assert.equal(entraHoje(guardadaEm('x')).pix, false)
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: null })).pix, false)
+})
+
+test('trava: grupo sem CNPJ único (vazio) só alcança a conta por id', () => {
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ }), { cnpjUnico: '' }).pix, false)
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ }), { cnpjUnico: '', contasPixIds: ['x'] }).pix, true)
+})
+
+test('trava: o id do Editar grupo vale pela conta e pela conexão, e só com URL própria', () => {
+  assert.equal(entraHoje(guardadaEm('x'), { contasPixIds: ['x'] }).pix, true)
+  assert.equal(entraHoje(guardadaEm('x'), { contasPixIds: ['cred-x'] }).pix, true)
+  assert.equal(entraHoje(guardadaEm('x'), { contasPixIds: ['x', 'cred-x'], chavePropria: false }).pix, false)
+  assert.equal(entraHoje(guardadaEm('x'), { contasPixIds: ['outra'] }).pix, false)
+})
+
+test('trava: linha sem conexão guardada (nula, de antes da 0264) não casa pelo id da conexão', () => {
+  assert.equal(entraHoje(guardadaEm('x', { itemMcpai: null }), { contasPixIds: ['cred-x'] }).pix, false)
+  assert.equal(entraHoje(guardadaEm('x', { itemMcpai: null }), { contasPixIds: ['x'] }).pix, true)
+})
+
+test('trava: poupança e cartão nunca entram hoje, nem pelo id nem pelo CNPJ', () => {
+  for (const tipo of ['poupanca', 'cartao']) {
+    assert.deepEqual(entraHoje(guardadaEm('x', { tipo, titularDocumento: CNPJ }), { contasPixIds: ['x', 'cred-x'], linhasDespesa: [linhaPorConta('x', null)] }), { pix: false, despesa: false }, tipo)
+  }
+})
+
+test('trava: ignora a lista fixa do PIX (trava a mais, nunca a menos): a conta do banco da lista entra no PIX de hoje aqui, e na conversão não', () => {
+  const daLista = guardadaEm('x', { titularDocumento: CNPJ_DA_LISTA, banco: BANCO_DA_LISTA })
+  assert.equal(entraHoje(daLista, { cnpjUnico: CNPJ_DA_LISTA }).pix, true)
+  assert.equal(resposta(respostasOk([conta('x', { bank: BANCO_DA_LISTA, taxNumber: CNPJ_DA_LISTA })], { cnpjUnico: CNPJ_DA_LISTA }), 'x').pix, false)
+})
+
+test('trava: Despesas pela linha por banco alcança só a conta do CNPJ do grupo naquele banco', () => {
+  const linhasDespesa = [linhaPorBanco('Banco A', null)]
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ }), { linhasDespesa }).despesa, true)
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ, banco: 'Banco C' }), { linhasDespesa }).despesa, false)
+  assert.equal(entraHoje(guardadaEm('x'), { linhasDespesa }).despesa, false)
+})
+
+test('trava: Despesas pela linha por conta alcança a conta de outro CNPJ com a chave ligada e com URL própria; desligada ou sem URL própria, não', () => {
+  const linhasDespesa = [linhaPorConta('x', new Date('2026-09-02T03:00:00.000Z'))]
+  assert.equal(entraHoje(guardadaEm('x'), { linhasDespesa }).despesa, true)
+  assert.equal(entraHoje(guardadaEm('x'), { linhasDespesa, despesaContaOutroCnpj: false }).despesa, false)
+  assert.equal(entraHoje(guardadaEm('x'), { linhasDespesa, chavePropria: false }).despesa, false)
+  assert.equal(entraHoje(guardadaEm('y'), { linhasDespesa }).despesa, false)
+})
+
+test('trava: a conexão do Editar grupo não leva a conta a Despesas (só o id da conta vale lá)', () => {
+  assert.equal(entraHoje(guardadaEm('x'), { contasPixIds: ['cred-x'], linhasDespesa: [linhaPorConta('cred-x', null)] }).despesa, false)
 })
