@@ -67,6 +67,8 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
     despesaDesde: r.despesaDesde,
     pix: r.pix,
     pixCustoTaxa: r.pixCustoTaxa ?? linha.pixCustoTaxa,
+    // A conta que volta a entrar no PIX lê o histórico dela de novo (L4): o "Não" de antes deixou buraco na marca. "Sim" que continua "Sim" (só o custo mudou) mantém a marca.
+    ...(r.pix && !linha.pix ? { pixLidoEm: null } : {}),
     respondidoEm: sql`now()`,
     respondidoPor: usuarioId,
   }).where(and(eq(openFinanceContas.id, linha.id), eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
@@ -100,9 +102,9 @@ export async function grupoConvertido(exec: Pick<typeof db, 'select'>, grupoId: 
 
 // Titular que é CNPJ de loja de outra Rede (ativo ou não): a conta é de outra empresa e não recebe resposta aqui. CPF e CNPJ fora do
 // MOVA não casam com nenhum CNPJ guardado.
-export async function titularDeOutraRede(tx: Tx, contaId: string, documento: string | null): Promise<boolean> {
+export async function titularDeOutraRede(leitor: Leitor, contaId: string, documento: string | null): Promise<boolean> {
   if (!documento) return false
-  const [achado] = await tx.select({ id: cnpjsGrupo.id }).from(cnpjsGrupo)
+  const [achado] = await leitor.select({ id: cnpjsGrupo.id }).from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(cnpjsGrupo.cnpj, documento), ne(grupos.contaId, contaId)))
     .limit(1)

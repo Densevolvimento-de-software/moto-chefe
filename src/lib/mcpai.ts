@@ -377,16 +377,23 @@ const MAX_PAGINAS = 60
 // filtro por data exata (mais abaixo) fazer o corte certo.
 const dataIso = (d: Date, dias = 0) => new Date(d.getTime() + dias * 86_400_000).toISOString().slice(0, 10)
 
+// `lidas`: ids das contas lidas inteiras, sem pulo. Só o servidor os usa (a marca por conta do PIX); nunca saem na resposta nem no log.
 type ResultadoTransacoesBrutas =
-  | { ok: true; transacoes: TransacaoBruta[]; contasPuladas: string[] }
+  | { ok: true; transacoes: TransacaoBruta[]; contasPuladas: string[]; lidas: string[] }
   | { ok: false; erro: string }
+
+/**
+ * PIX pelas respostas por conta (#634, PR5a): quem chama vê a lista ao vivo e devolve as contas a ler, cada uma com o início da sua janela (a chave é o
+ * id da conta no mcp.ai). A escolha vem de fora porque depende do banco do MOVA; aqui as contas são lidas uma por vez e o filtro por CNPJ e ids não vale.
+ */
+export type EscolherContasDoPix = (contas: readonly ContaDaUrl[]) => Promise<ReadonlyMap<string, Date>>
 
 // Busca TODAS as transações (crédito e débito) das contas do grupo no
 // período — usada tanto por buscarPixRecebidos (filtra crédito/PIX) quanto
 // por buscarSaidasOpenFinance (filtra débito), pra não bater duas vezes na
 // API do mcp.ai pra cada sincronização.
 // `idsDespesa`: contas de outro CNPJ liberadas por id em Despesas (#400); só valem na origem 'despesas'.
-async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
+async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = [], escolherContas?: EscolherContasDoPix): Promise<ResultadoTransacoesBrutas> {
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
@@ -407,22 +414,26 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`), não a lista de `titularDoGrupo` (#634).
+    const janelas = escolherContas ? await escolherContas(lista.contas) : null
     const contas = lista.contas
-      .filter(c => contaLidaNoSync(c, { origem, cnpjUnico: grupo.cnpj, liberacao }))
+      .filter(c => janelas ? janelas.has(c.id) : contaLidaNoSync(c, { origem, cnpjUnico: grupo.cnpj, liberacao }))
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
 
-    const inicioMs = dataInicio.getTime()
     const fimMs = dataFim.getTime()
     const transacoes: TransacaoBruta[] = []
     // Contas que o mcp.ai não respondeu na página 1. O chamador decide o que fazer: o sync de Despesas
     // não avança a data do último sync e avisa na tela, para a lacuna não virar perda silenciosa.
     const contasPuladas: string[] = []
+    const lidas: string[] = []
 
     logTempo({ origem, etapa: 'contas_do_grupo', contas: contas.length })
     // Contas em paralelo: o tempo do sync passa a ser o da conta mais lenta, não a soma. Cada conta faz
     // force_sync + leitura em sequência (a leitura precisa do sync anterior). Falha em qualquer conta
     // depois da página 1 derruba o sync inteiro (ver lerTodasAsPaginas). O resultado volta na ordem das contas.
     const processarConta = async (conta: (typeof contas)[number]): Promise<TransacaoBruta[]> => {
+      // Cada conta tem a sua janela quando a escolha vem de fora; a de hoje vale para todas.
+      const inicio = janelas?.get(conta.id) ?? dataInicio
+      const inicioMs = inicio.getTime()
       const tForce = agora()
       // O mcp.ai não atualiza a conta em tempo real sozinho — sem forçar o
       // sync, transações recebidas/enviadas nas últimas horas não aparecem ainda.
@@ -448,7 +459,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
           method: 'tools/call',
           params: {
             name: 'openfinance_list_transactions',
-            arguments: { account_id: conta.id, from: dataIso(dataInicio, -1), to: dataIso(dataFim, 1), page_size: PAGE_SIZE, page: pagina },
+            arguments: { account_id: conta.id, from: dataIso(inicio, -1), to: dataIso(dataFim, 1), page_size: PAGE_SIZE, page: pagina },
           },
         })
         bytesTotais += chamada.bytes
@@ -510,19 +521,26 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
         baixadas: leitura.linhas.length, no_periodo: daConta.length,
         mais_antiga: leitura.linhas.reduce((min, t) => (t.date < min ? t.date : min), '9999').slice(0, 10),
       })
+      lidas.push(conta.id)
       return daConta
     }
 
-    // allSettled, não all: com all, a primeira falha encerra a função enquanto as outras contas seguem em
-    // segundo plano, e a instância pode ser suspensa com chamadas ao mcp.ai ainda em voo.
-    const porConta = await Promise.allSettled(contas.map(processarConta))
-    for (const r of porConta) {
-      if (r.status === 'rejected') throw r.reason
-      transacoes.push(...r.value)
+    if (janelas) {
+      // Uma conta por vez: leituras simultâneas na mesma sessão chegam com o extrato trocado de conta (ver buscarFaturasCartao), e com a marca
+      // por conta o extrato trocado deixaria de ser relido, perdendo o que for mais velho que a margem.
+      for (const conta of contas) transacoes.push(...await processarConta(conta))
+    } else {
+      // allSettled, não all: com all, a primeira falha encerra a função enquanto as outras contas seguem em
+      // segundo plano, e a instância pode ser suspensa com chamadas ao mcp.ai ainda em voo.
+      const porConta = await Promise.allSettled(contas.map(processarConta))
+      for (const r of porConta) {
+        if (r.status === 'rejected') throw r.reason
+        transacoes.push(...r.value)
+      }
     }
 
     logTempo({ origem, etapa: 'fim', total_ms: decorrido(t0), transacoes: transacoes.length, contas_puladas: contasPuladas.length })
-    return { ok: true, transacoes, contasPuladas }
+    return { ok: true, transacoes, contasPuladas, lidas }
   } catch (e) {
     logTempo({ origem, etapa: 'falhou', total_ms: decorrido(t0), erro: e instanceof Error ? e.message.slice(0, 120) : 'desconhecido' })
     return { ok: false, erro: e instanceof Error ? e.message : 'Erro ao conectar com o mcp.ai' }
@@ -558,7 +576,7 @@ type TransacaoPix = {
 }
 
 type ResultadoPix =
-  | { ok: true; transacoes: TransacaoPix[]; contasPuladas: string[] }
+  | { ok: true; transacoes: TransacaoPix[]; contasPuladas: string[]; lidas: string[] }
   | { ok: false; erro: string }
 
 // Créditos que entram na conciliação de /pix-mcp. TED entrou em 29/08/2026 a
@@ -611,8 +629,10 @@ export function nomeDaConta(c: { bank?: string | null; marketingName?: string | 
   return c.bank || c.name || c.marketingName || BANCO_NAO_INFORMADO
 }
 
-export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }): Promise<ResultadoPix> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix')
+// `escolherContas` liga o caminho do PIX pelas respostas por conta (#634, PR5a): o `cnpj` do grupo vai vazio, porque a lista fixa de bancos fora do PIX é do jeito de hoje
+// (a conversão já a virou "Não" na resposta da conta).
+export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, escolherContas?: EscolherContasDoPix): Promise<ResultadoPix> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix', [], escolherContas)
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes.flatMap(t => {
@@ -631,7 +651,7 @@ export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo:
   })
 
   // Só interessa a conta pulada que a PIX usaria: banco fora do filtro não muda o que ela mostra.
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)) }
+  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)), lidas: bruto.lidas }
 }
 
 export type TransacaoSaida = {

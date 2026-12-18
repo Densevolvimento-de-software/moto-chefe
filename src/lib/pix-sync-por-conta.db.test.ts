@@ -1,0 +1,537 @@
+// Teste de banco (#634, PR5a): o PIX de um grupo convertido lê as respostas por conta. Só o mcp.ai é falso (fetch); a chave, a conversão, as respostas,
+// as marcas por conta, o Salvar e a gravação do PIX rodam no Postgres descartável. A janela de cada conta se prova pelo que fica gravado: o sync
+// corta o extrato por data, e o falso devolve o extrato inteiro.
+import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { instalarMcpaiFalso } from '@/test/mcpai-falso'
+
+const urlDoBanco = process.env.TEST_DATABASE_URL
+if (!urlDoBanco || !['localhost', '127.0.0.1'].includes(new URL(urlDoBanco).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = urlDoBanco
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
+const GLOBAL = 'https://mcp.invalido.test/global/token-global-ficticio'
+const envOriginal = process.env.MCPAI_ENDPOINT_URL
+
+const PREFIXO = 'PXCONTA'
+const CHAVE = 'open_finance_por_conta'
+const DIA = 86_400_000
+const haDias = (n: number) => new Date(Date.now() - n * DIA)
+
+type Schema = typeof import('@/lib/db/schema')
+let db: typeof import('@/lib/db')['db']
+let execRows: typeof import('@/lib/db')['execRows']
+let schema: Schema
+let cifrar: typeof import('@/lib/cripto')['cifrar']
+let mcpai: typeof import('./mcpai')
+let sincronizarPix: typeof import('./pix-sync')['sincronizarPix']
+let salvarResposta: typeof import('./open-finance-respostas')['salvarResposta']
+let converterGrupo: typeof import('./open-finance-conversao-gravacao')['converterGrupo']
+let sync: typeof import('./sync-incremental')
+let soltarTrava: () => Promise<void>
+before(async () => {
+  ;({ db, execRows } = await import('@/lib/db'))
+  schema = await import('@/lib/db/schema')
+  ;({ cifrar } = await import('@/lib/cripto'))
+  mcpai = await import('./mcpai')
+  ;({ sincronizarPix } = await import('./pix-sync'))
+  ;({ salvarResposta } = await import('./open-finance-respostas'))
+  ;({ converterGrupo } = await import('./open-finance-conversao-gravacao'))
+  sync = await import('./sync-incremental')
+  soltarTrava = await travarChaveDeTeste()
+})
+
+const contaIds: string[] = []
+let falso: ReturnType<typeof instalarMcpaiFalso> | undefined
+let logs: ReturnType<typeof mock.method>[] = []
+let emVoo = 0
+let maxEmVoo = 0
+beforeEach(async () => {
+  logs = [mock.method(console, 'log', () => {}), mock.method(console, 'error', () => {}), mock.method(console, 'warn', () => {})]
+  emVoo = 0
+  maxEmVoo = 0
+  await ligarLiberacao(db, CHAVE, 'todos')
+})
+afterEach(async () => {
+  falso?.restaurar()
+  falso = undefined
+  mock.restoreAll()
+  delete process.env.MCPAI_ENDPOINT_URL
+  await desligarLiberacao(db, CHAVE)
+})
+after(async () => {
+  if (envOriginal !== undefined) process.env.MCPAI_ENDPOINT_URL = envOriginal
+  if (contaIds.length > 0) {
+    const grupos = sql`(select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`
+    // O PIX, a marca do grupo e o log apontam para o grupo sem cascata.
+    for (const tabela of ['pix_recebimentos_mcp', 'pix_mcp_sync_status', 'log_acoes']) await db.execute(sql`delete from ${sql.identifier(tabela)} where grupo_id in ${grupos}`)
+    await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
+  }
+  await soltarTrava()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+// ─── Fixtures ────────────────────────────────────────────────────────────────
+
+const novoId = (rotulo: string) => `${rotulo}-${randomUUID()}`
+type Rede = Base & { cnpj: string; usuario: string }
+type Grupo = Pick<Rede, 'grupoId' | 'contaId' | 'cnpj' | 'usuario'> & { url: string | null }
+
+/** Uma Rede nova (Conta, grupo de uma loja e um Admin Geral), com a URL própria cifrada no grupo (null = sem chave própria) e os ids do Editar grupo. */
+async function rede(rotulo: string, o: { url?: string | null; ids?: string[] } = {}): Promise<Rede & { url: string | null }> {
+  const cnpj = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: PREFIXO, nome: `${rotulo} ${randomUUID().slice(0, 8)}`, cnpj })
+  contaIds.push(base.contaId)
+  const url = o.url === undefined ? `https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}` : o.url
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${url ? cifrar(url) : null}, mcpai_contas_pix_ids = ${sql.param(o.ids ?? [])}::text[] where id = ${base.grupoId}`)
+  return { ...base, cnpj, usuario: await semearUsuario(db, base, { papel: 'admin_geral', comConta: true }), url }
+}
+
+/** Outro grupo na mesma Rede, com URL própria. */
+async function outroGrupo(r: Rede, rotulo: string): Promise<Grupo> {
+  const cnpj = cnpjDeTeste()
+  const { grupoId } = await semearGrupo(db, r.contaId, { prefixo: PREFIXO, nome: `${rotulo} ${randomUUID().slice(0, 8)}`, cnpj })
+  const url = `https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(url)} where id = ${grupoId}`)
+  return { grupoId, contaId: r.contaId, cnpj, usuario: r.usuario, url }
+}
+
+const converter = (g: Pick<Grupo, 'grupoId'>) => db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+const marcarGrupo = (g: Pick<Grupo, 'grupoId'>, quando: Date) => db.insert(schema.pixMcpSyncStatus).values({ grupoId: g.grupoId, ultimaSincronizacao: quando })
+
+type Semente = Partial<typeof schema.openFinanceContas.$inferInsert>
+const VISTA = new Date('2026-12-01T12:00:00Z')
+/** Linha de open_finance_contas; sem `o`, a conta corrente respondida com "Não". */
+async function linha(g: Pick<Grupo, 'grupoId' | 'contaId'>, contaMcpai: string, o: Semente = {}) {
+  await db.insert(schema.openFinanceContas).values({
+    contaId: g.contaId, grupoId: g.grupoId, contaMcpai, banco: 'Banco A', tipo: 'corrente', final: '1234', vistaEm: VISTA,
+    respondidoEm: new Date('2026-12-02T12:00:00Z'), ...o,
+  })
+}
+const sim = (o: Semente = {}): Semente => ({ pix: true, ...o })
+
+const conta = (id: string, o: { titular?: string; bank?: string; subtype?: string } = {}) =>
+  ({ id, item_id: `cx-${id}`, subtype: o.subtype ?? 'CHECKING_ACCOUNT', bank: o.bank ?? 'Banco A', number: '987654321-0', taxNumber: o.titular })
+/** Um crédito PIX da conta, `dias` dias atrás: o id do lançamento sai do da conta (único no teste) e dos dias. */
+const pix = (contaId: string, dias: number) => ({ id: `${contaId}-d${dias}`, date: haDias(dias).toISOString(), amount: '10.00', type: 'CREDIT', operationType: 'PIX', description: 'recebido' })
+const ids = (contaId: string, ...dias: number[]) => dias.map(d => `${contaId}-d${d}`)
+
+/** Instala o mcp.ai falso com as contas e os extratos. `puladas`: contas cujo extrato volta vazio e suspeito na página 1. `aoLerExtrato` roda uma vez, antes do 1º extrato. */
+function instalar(contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: { puladas?: string[]; aoLerExtrato?: () => Promise<unknown> } = {}) {
+  falso = instalarMcpaiFalso({ contas: { BANK: contas }, extratos })
+  const doFalso = globalThis.fetch
+  let gancho = o.aoLerExtrato
+  globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
+    const corpo = JSON.parse(String(req?.body ?? '{}')) as { id: number; params?: { name?: string; arguments?: { account_id?: string } } }
+    if (corpo.params?.name === 'openfinance_list_transactions') {
+      if (o.puladas?.includes(corpo.params.arguments?.account_id ?? '')) {
+        const payload = { total: 0, totalPages: 1, results: [], warning: 'incidente do provedor' }
+        return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: JSON.stringify(payload) }] } })}\n\n`)
+      }
+      if (gancho) { const g = gancho; gancho = undefined; await g() }
+    }
+    // Conta quantas chamadas estão abertas ao mesmo tempo: a leitura de uma conta por vez nunca passa de 1.
+    emVoo++
+    maxEmVoo = Math.max(maxEmVoo, emVoo)
+    try {
+      await new Promise(r => setTimeout(r, 3))
+      return await doFalso(alvo, req)
+    } finally { emVoo-- }
+  }) as typeof fetch
+}
+const instalarContas = (contas: ReturnType<typeof conta>[], dias: number[] = [1]) =>
+  instalar(contas, Object.fromEntries(contas.map(c => [c.id, dias.map(d => pix(c.id, d))])))
+
+/** Contas cujo extrato o sync pediu, e as URLs que abriu. */
+const lidas = () => (falso?.chamadas ?? []).filter(c => c.ferramenta === 'openfinance_list_transactions').flatMap(c => c.contaIds ?? []).sort()
+const urlsAbertas = () => [...new Set((falso?.chamadas ?? []).map(c => c.url))]
+
+const sincronizar = (g: Pick<Grupo, 'grupoId' | 'contaId'>) => sincronizarPix({ id: g.grupoId, contaId: g.contaId })
+const gravados = async (g: Pick<Grupo, 'grupoId'>) =>
+  (await execRows(sql`select transacao_id from pix_recebimentos_mcp where grupo_id = ${g.grupoId} order by transacao_id`)).map(l => l.transacao_id as string)
+// O execRows devolve a data como texto: vira Date aqui, num ponto só.
+const comoData = (v: unknown) => (v == null ? null : new Date(v as string))
+const marca = async (g: Pick<Grupo, 'grupoId'>, contaMcpai: string) =>
+  comoData((await execRows(sql`select pix_lido_em from open_finance_contas where grupo_id = ${g.grupoId} and conta_mcpai = ${contaMcpai}`))[0].pix_lido_em)
+const marcaDoGrupo = async (g: Pick<Grupo, 'grupoId'>) =>
+  comoData((await execRows(sql`select ultima_sincronizacao from pix_mcp_sync_status where grupo_id = ${g.grupoId}`))[0]?.ultima_sincronizacao)
+const PEDE_SIM = { despesa: false, pix: true, custo: '0' }
+const salvar = (g: Pick<Grupo, 'grupoId' | 'usuario'>, contaMcpai: string, pedido: Record<string, unknown>) =>
+  execRows(sql`select id from open_finance_contas where grupo_id = ${g.grupoId} and conta_mcpai = ${contaMcpai}`)
+    .then(([l]) => salvarResposta({ grupoId: g.grupoId, linhaId: l.id as string, pedido, usuarioId: g.usuario }))
+const recente = (d: Date | null | undefined) => !!d && Math.abs(Date.now() - d.getTime()) < 60_000
+
+// ─── As contas que o PIX lê ──────────────────────────────────────────────────
+
+test('E1 e E2: conta de titular fora do MOVA e conta sem titular, com "Sim" e sem id no Editar grupo, têm o PIX gravado no grupo', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [fora, semTitular] = [novoId('fora'), novoId('sem')]
+  await linha(g, fora, sim())
+  await linha(g, semTitular, sim())
+  instalarContas([conta(fora, { titular: cnpjDeTeste() }), conta(semTitular)])
+
+  const r = await sincronizar(g)
+  assert.deepEqual(r, { ok: true, contasPuladas: [] })
+  assert.deepEqual(await gravados(g), [...ids(fora, 1), ...ids(semTitular, 1)].sort())
+  assert.ok(recente(await marca(g, fora)) && recente(await marca(g, semTitular)))
+})
+
+test('conta de reserva do CNPJ do grupo com "Não" deixa de trazer PIX novo, e os que já entraram ficam', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [reserva, recebe] = [novoId('reserva'), novoId('recebe')]
+  await linha(g, reserva)
+  await linha(g, recebe, sim())
+  const antigo = `${reserva}-antigo`
+  await db.insert(schema.pixRecebimentosMcp).values({ grupoId: g.grupoId, contaId: reserva, banco: 'Banco A', transacaoId: antigo, data: haDias(40), valor: '5.00' })
+  instalarContas([conta(reserva, { titular: g.cnpj }), conta(recebe, { titular: g.cnpj })])
+
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [recebe])
+  assert.deepEqual(await gravados(g), [antigo, ...ids(recebe, 1)].sort())
+})
+
+test('conta nova (sem resposta) e conta que a página ainda não leu (sem linha) ficam fora, mesmo com o CNPJ do grupo', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [nova, semLinha, recebe] = [novoId('nova'), novoId('semlinha'), novoId('recebe')]
+  await linha(g, nova, { respondidoEm: null })
+  await linha(g, recebe, sim())
+  instalarContas([conta(nova, { titular: g.cnpj }), conta(semLinha, { titular: g.cnpj }), conta(recebe)])
+
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [recebe])
+  assert.deepEqual(await gravados(g), ids(recebe, 1))
+})
+
+test('poupança (na linha ou na leitura ao vivo) e cartão com "Sim" forjado ficam fora', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [poupancaGuardada, poupancaAoVivo, cartao, recebe] = [novoId('p1'), novoId('p2'), novoId('c'), novoId('recebe')]
+  await linha(g, poupancaGuardada, sim({ tipo: 'poupanca' }))
+  await linha(g, poupancaAoVivo, sim())
+  await linha(g, cartao, sim({ tipo: 'cartao' }))
+  await linha(g, recebe, sim())
+  instalarContas([conta(poupancaGuardada), conta(poupancaAoVivo, { subtype: 'SAVINGS_ACCOUNT' }), conta(cartao), conta(recebe)])
+
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [recebe])
+  assert.deepEqual(await gravados(g), ids(recebe, 1))
+})
+
+test('E10: conta de titular de loja de outra Rede fica fora com "Sim" forjado no banco e id no Editar grupo, e nada dela sai na resposta nem no log', async () => {
+  const outra = await rede('outra')
+  const g = await rede('g')
+  await converter(g)
+  const [guardado, aoVivo, legitima] = [novoId('guardado'), novoId('aovivo'), novoId('legitima')]
+  await db.execute(sql`update grupos set mcpai_contas_pix_ids = ${sql.param([guardado, aoVivo])}::text[] where id = ${g.grupoId}`)
+  await linha(g, guardado, sim({ titularDocumento: outra.cnpj }))
+  // O banco não informou o titular na última leitura da página; ao vivo ele vem.
+  await linha(g, aoVivo, sim())
+  await linha(g, legitima, sim())
+  instalarContas([conta(guardado, { titular: outra.cnpj }), conta(aoVivo, { titular: outra.cnpj }), conta(legitima)])
+
+  const r = await sincronizar(g)
+  assert.deepEqual(lidas(), [legitima])
+  assert.deepEqual(await gravados(g), ids(legitima, 1))
+  const visto = JSON.stringify([r, logs.map(m => m.mock.calls.map(c => c.arguments))])
+  for (const segredo of [outra.cnpj, guardado, aoVivo, g.url!]) assert.equal(visto.includes(segredo), false, 'a resposta e o log não levam id, titular nem URL')
+})
+
+test('conta que sumiu da URL (ausente_desde) com "Sim" fica fora, e a marca dela não anda', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const sumida = novoId('sumida')
+  const antes = haDias(5)
+  await linha(g, sumida, sim({ ausenteDesde: haDias(2), pixLidoEm: antes }))
+  instalarContas([conta(sumida)])
+
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [])
+  assert.deepEqual(await gravados(g), [])
+  assert.equal((await marca(g, sumida))?.getTime(), antes.getTime())
+})
+
+test('banco da lista fixa de "fora do PIX" respondido "Sim" entra: no caminho novo a lista fixa não vale', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const lista = mcpai.BANCOS_FORA_DO_PIX_POR_CNPJ
+  lista[g.cnpj] = ['Banco da Lista']
+  try {
+    const x = novoId('x')
+    await linha(g, x, sim({ banco: 'Banco da Lista' }))
+    instalarContas([conta(x, { bank: 'Banco da Lista', titular: g.cnpj })])
+
+    await sincronizar(g)
+    assert.deepEqual(await gravados(g), ids(x, 1))
+  } finally {
+    delete lista[g.cnpj]
+  }
+})
+
+// ─── A janela de cada conta ──────────────────────────────────────────────────
+
+test('conta que volta de "Não" para "Sim" pelo Salvar lê o histórico dela, mesmo com PIX mais velho que o último sync do grupo', async () => {
+  const g = await rede('g')
+  await converter(g)
+  await marcarGrupo(g, haDias(3))
+  const x = novoId('x')
+  await linha(g, x, { pixLidoEm: haDias(3) })
+  await salvar(g, x, PEDE_SIM)
+  assert.equal(await marca(g, x), null)
+  instalarContas([conta(x)], [90, 40, 1])
+
+  await sincronizar(g)
+  assert.deepEqual(await gravados(g), ids(x, 1, 40, 90).sort())
+  assert.ok(recente(await marca(g, x)))
+})
+
+test('conta já marcada lê a janela da marca: o PIX anterior à marca menos 30 dias não é gravado', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const x = novoId('x')
+  await linha(g, x, sim({ pixLidoEm: haDias(20) }))
+  instalarContas([conta(x)], [60, 40, 1])
+
+  await sincronizar(g)
+  assert.deepEqual(await gravados(g), ids(x, 1, 40).sort())
+  assert.ok(recente(await marca(g, x)))
+})
+
+test('cada conta tem a janela da sua marca: a nova lê o histórico enquanto a marcada lê só a margem', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [marcada, nova] = [novoId('marcada'), novoId('nova')]
+  await linha(g, marcada, sim({ pixLidoEm: haDias(20) }))
+  await linha(g, nova, sim())
+  instalarContas([conta(marcada), conta(nova)], [60, 1])
+
+  await sincronizar(g)
+  assert.deepEqual(await gravados(g), [...ids(marcada, 1), ...ids(nova, 1, 60)].sort())
+})
+
+test('conversão no meio do mês: a 1ª sincronização nova grava o mesmo PIX que a de hoje gravaria, sem buraco e sem linha a mais', async () => {
+  const g = await rede('g')
+  const marcaDoGrupoAntes = haDias(15)
+  await marcarGrupo(g, marcaDoGrupoAntes)
+  const x = novoId('x')
+  instalarContas([conta(x, { titular: g.cnpj })], [60, 40, 20, 1])
+  // O que o sync de hoje leria neste grupo, antes da conversão: da marca do grupo menos a margem, pelo CNPJ do grupo.
+  const hoje = await mcpai.buscarPixRecebidos(sync.desdeDoSync(marcaDoGrupoAntes, sync.MARGEM_SYNC_DIAS, sync.HISTORICO_DESDE), new Date(), { id: g.grupoId, cnpj: g.cnpj })
+  assert.ok(hoje.ok)
+  const esperado = hoje.transacoes.map(t => t.transacaoId).sort()
+  assert.deepEqual(esperado, ids(x, 1, 20, 40).sort(), 'o PIX de 60 dias fica fora da janela de hoje')
+
+  const convertido = await converterGrupo({ grupoId: g.grupoId, usuarioId: g.usuario })
+  assert.equal(convertido.ok, true)
+  assert.equal((await marca(g, x))?.getTime(), marcaDoGrupoAntes.getTime(), 'a conta que fica "Sim" herda a marca do grupo')
+  await sincronizar(g)
+  assert.deepEqual(await gravados(g), esperado)
+})
+
+test('PIX já gravado pela regra de hoje e lido de novo continua uma linha só, com o que a conciliação gravou', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const x = novoId('x')
+  await linha(g, x, sim())
+  await db.insert(schema.pixRecebimentosMcp).values({
+    grupoId: g.grupoId, contaId: x, banco: 'Banco A', transacaoId: ids(x, 1)[0], data: haDias(1), valor: '9.90', valorBruto: '10.00', custoPix: '0.10', lancadoEm: haDias(1),
+  })
+  instalarContas([conta(x)])
+
+  await sincronizar(g)
+  const linhas = await execRows(sql`select valor::text, valor_bruto::text, custo_pix::text, lancado_em is not null as lancado from pix_recebimentos_mcp where grupo_id = ${g.grupoId}`)
+  assert.deepEqual(linhas, [{ valor: '9.90', valor_bruto: '10.00', custo_pix: '0.10', lancado: true }])
+})
+
+test('conta pulada (o mcp.ai não respondeu): sem marca nela e sem avançar a do grupo; as outras seguem marcadas', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const antigaDoGrupo = haDias(2)
+  await marcarGrupo(g, antigaDoGrupo)
+  const [boa, pulada] = [novoId('boa'), novoId('pulada')]
+  await linha(g, boa, sim())
+  await linha(g, pulada, sim({ banco: 'Banco Pulado' }))
+  instalar([conta(boa), conta(pulada, { bank: 'Banco Pulado' })], { [boa]: [pix(boa, 1)], [pulada]: [] }, { puladas: [pulada] })
+
+  const r = await sincronizar(g)
+  assert.deepEqual(r, { ok: true, contasPuladas: ['Banco Pulado'] })
+  assert.ok(recente(await marca(g, boa)))
+  assert.equal(await marca(g, pulada), null)
+  assert.equal((await marcaDoGrupo(g))?.getTime(), antigaDoGrupo.getTime())
+})
+
+test('sync completo avança a marca do grupo (o cache de 10 minutos da tela)', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const x = novoId('x')
+  await linha(g, x, sim())
+  instalarContas([conta(x)])
+  assert.equal(await marcaDoGrupo(g), null)
+
+  await sincronizar(g)
+  assert.ok(recente(await marcaDoGrupo(g)))
+})
+
+test('Salvar durante a leitura que zera a marca de uma conta que voltou a "Sim" não é desfeito pela gravação da marca', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const x = novoId('x')
+  await linha(g, x, sim({ pixLidoEm: haDias(3) }))
+  // Enquanto o extrato é lido: o admin responde "Não" e "Sim" de novo (a marca zera e a resposta ganha a hora de agora).
+  instalar([conta(x)], { [x]: [pix(x, 1)] }, {
+    aoLerExtrato: async () => {
+      await salvar(g, x, { despesa: false, pix: false })
+      await salvar(g, x, PEDE_SIM)
+    },
+  })
+
+  await sincronizar(g)
+  assert.equal(await marca(g, x), null, 'a próxima leitura da conta recomeça do histórico')
+})
+
+// ─── Uma conta por vez, e o jeito de hoje ────────────────────────────────────
+
+test('o caminho novo lê uma conta por vez; o jeito de hoje segue lendo em paralelo', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [a, b] = [novoId('a'), novoId('b')]
+  await linha(g, a, sim())
+  await linha(g, b, sim())
+  instalarContas([conta(a), conta(b)])
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [a, b].sort())
+  assert.equal(maxEmVoo, 1)
+
+  falso!.restaurar()
+  maxEmVoo = 0
+  const h = await rede('h')
+  instalarContas([conta(novoId('c'), { titular: h.cnpj }), conta(novoId('d'), { titular: h.cnpj })])
+  await sincronizar(h)
+  assert.equal(maxEmVoo, 2, 'grupo sem conversão: as contas seguem em paralelo')
+})
+
+test('E22: chave desligada, ou ligada sem conversão, o PIX é o de hoje (CNPJ do grupo, janela do grupo) e as marcas por conta não se mexem', async () => {
+  const hojeLido = async (g: Grupo, reserva: string, outra: string) => {
+    instalarContas([conta(reserva, { titular: g.cnpj }), conta(outra)], [60, 40, 1])
+    await sincronizar(g)
+    // Só a conta do CNPJ do grupo é lida, mesmo com a resposta "Não" nela e "Sim" na outra; a janela é a do grupo (nunca sincronizado: o histórico).
+    assert.deepEqual(lidas(), [reserva])
+    assert.deepEqual(await gravados(g), ids(reserva, 1, 40, 60).sort())
+    falso!.restaurar()
+  }
+  const marcaVelha = haDias(9)
+
+  const desligada = await rede('desligada')
+  await converter(desligada)
+  const [r1, o1] = [novoId('reserva'), novoId('outra')]
+  await linha(desligada, r1, { pixLidoEm: marcaVelha })
+  await linha(desligada, o1, sim({ pixLidoEm: marcaVelha }))
+  await desligarLiberacao(db, CHAVE)
+  await hojeLido(desligada, r1, o1)
+  assert.equal((await marca(desligada, r1))?.getTime(), marcaVelha.getTime())
+  assert.equal((await marca(desligada, o1))?.getTime(), marcaVelha.getTime())
+
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const semConversao = await rede('semconversao')
+  const [r2, o2] = [novoId('reserva'), novoId('outra')]
+  await linha(semConversao, r2, { pixLidoEm: marcaVelha })
+  await linha(semConversao, o2, sim({ pixLidoEm: marcaVelha }))
+  await hojeLido(semConversao, r2, o2)
+  assert.equal((await marca(semConversao, r2))?.getTime(), marcaVelha.getTime())
+  assert.equal((await marca(semConversao, o2))?.getTime(), marcaVelha.getTime())
+})
+
+test('grupo convertido sem URL própria volta ao jeito de hoje (a conexão global só vale pelo CNPJ do grupo)', async () => {
+  process.env.MCPAI_ENDPOINT_URL = GLOBAL
+  const g = await rede('g', { url: null })
+  await converter(g)
+  const [reserva, outra] = [novoId('reserva'), novoId('outra')]
+  await linha(g, reserva)
+  await linha(g, outra, sim())
+  instalarContas([conta(reserva, { titular: g.cnpj }), conta(outra)])
+
+  await sincronizar(g)
+  assert.deepEqual(urlsAbertas(), [GLOBAL])
+  assert.deepEqual(lidas(), [reserva])
+  assert.equal(await marca(g, reserva), null)
+})
+
+// ─── O Salvar e a marca ──────────────────────────────────────────────────────
+
+test('o Salvar zera a marca só quando o PIX vai de "Não" para "Sim"', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [naoParaSim, simParaSim, simParaNao] = [novoId('a'), novoId('b'), novoId('c')]
+  const antes = haDias(4)
+  await linha(g, naoParaSim, { pixLidoEm: antes })
+  await linha(g, simParaSim, sim({ pixLidoEm: antes }))
+  await linha(g, simParaNao, sim({ pixLidoEm: antes }))
+
+  await salvar(g, naoParaSim, PEDE_SIM)
+  await salvar(g, simParaSim, { despesa: false, pix: true, custo: '0,20' })
+  await salvar(g, simParaNao, { despesa: false, pix: false })
+  assert.equal(await marca(g, naoParaSim), null)
+  assert.equal((await marca(g, simParaSim))?.getTime(), antes.getTime())
+  assert.equal((await marca(g, simParaNao))?.getTime(), antes.getTime())
+})
+
+// ─── Isolamento entre grupos e Contas ────────────────────────────────────────
+
+test('a linha da mesma conta do mcp.ai em outra Conta não é lida nem muda: a marca e a resposta de cada grupo são só dele', async () => {
+  const g = await rede('g')
+  const h = await rede('h')
+  await converter(g)
+  await converter(h)
+  const [compartilhada, soDoOutro] = [novoId('comp'), novoId('so-do-outro')]
+  const marcaDoOutro = haDias(7)
+  await linha(g, compartilhada, sim())
+  await linha(h, compartilhada, { pixLidoEm: marcaDoOutro })
+  // `soDoOutro` só tem "Sim" na linha de H: G a vê ao vivo (CNPJ do grupo), mas não tem resposta dela.
+  await linha(h, soDoOutro, sim({ pixLidoEm: marcaDoOutro }))
+  instalarContas([conta(compartilhada, { titular: g.cnpj }), conta(soDoOutro, { titular: g.cnpj })])
+
+  await sincronizar(g)
+  assert.deepEqual(lidas(), [compartilhada])
+  assert.ok(recente(await marca(g, compartilhada)))
+  assert.equal((await marca(h, compartilhada))?.getTime(), marcaDoOutro.getTime())
+  assert.equal((await marca(h, soDoOutro))?.getTime(), marcaDoOutro.getTime())
+  assert.deepEqual(await gravados(h), [])
+
+  // O sync de H lê só a conta que H respondeu "Sim" e não mexe na linha de G.
+  const marcaDeG = await marca(g, compartilhada)
+  falso!.restaurar()
+  instalarContas([conta(compartilhada), conta(soDoOutro)])
+  await sincronizar(h)
+  assert.deepEqual(lidas(), [soDoOutro])
+  assert.equal((await marca(g, compartilhada))?.getTime(), marcaDeG?.getTime())
+  assert.equal((await marca(h, compartilhada))?.getTime(), marcaDoOutro.getTime())
+  assert.deepEqual(await gravados(g), ids(compartilhada, 1))
+})
+
+test('a mesma conta com "Sim" em dois grupos é barrada pelo banco; o legado (já nos dois) lê nos dois e o PIX fica no grupo que sincronizou primeiro', async () => {
+  const g1 = await rede('g1')
+  const g2 = await outroGrupo(g1, 'g2')
+  await converter(g1)
+  await converter(g2)
+  const x = novoId('x')
+  await linha(g1, x, sim({ legadoPix: true }))
+  await linha(g2, x, sim({ legadoPix: true }))
+  instalarContas([conta(x)])
+
+  await sincronizar(g1)
+  await sincronizar(g2)
+  assert.deepEqual(urlsAbertas().length, 2, 'os dois grupos leem a conta, cada um pela sua URL')
+  assert.deepEqual(await gravados(g1), ids(x, 1))
+  assert.deepEqual(await gravados(g2), [])
+
+  // Sem o legado, o segundo "Sim" é recusado pelo índice parcial da 0249.
+  const y = novoId('y')
+  await linha(g1, y, sim())
+  await assert.rejects(linha(g2, y, sim()), (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '23505')
+})
