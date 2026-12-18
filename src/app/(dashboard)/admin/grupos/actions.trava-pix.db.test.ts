@@ -1,13 +1,15 @@
 // Teste de banco (#634, PR5b): o Editar grupo não deixa liberar no PIX, pelos IDs, uma conta (ou a conexão dela) que OUTRO grupo já tem em "Sim".
-// Fronteira simulada: quem está logado, next/cache e a rede (nenhuma chamada sai: o fetch daqui quebra). Grupo, Rede, respostas por conta,
-// cifra da URL e a transação rodam no Postgres descartável; o pedido vai pela Server Action, como o navegador o mandaria. As corridas com o
-// Salvar "Sim" de G (no fim do arquivo) usam uma segunda conexão para pôr os dois pedidos numa ordem certa, sem depender do tempo.
+// Fronteira simulada: quem está logado, next/cache e a rede (nenhuma chamada sai: o fetch daqui quebra; só as corridas com a conversão instalam o
+// mcp.ai falso, e o devolvem). Grupo, Rede, respostas por conta, cifra da URL e a transação rodam no Postgres descartável; o pedido vai pela Server
+// Action, como o navegador o mandaria. As corridas com o Salvar "Sim" de G e com a conversão de G (no fim do arquivo) usam uma segunda conexão
+// para pôr os dois pedidos numa ordem certa, sem depender do tempo.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
+import { instalarMcpaiFalso } from '@/test/mcpai-falso'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { cifrar } from '@/lib/cripto'
@@ -34,6 +36,7 @@ let execRows: typeof import('@/lib/db')['execRows']
 let schema: Schema
 let acoes: typeof import('./actions')
 let salvarResposta: typeof import('@/lib/open-finance-respostas')['salvarResposta']
+let converterGrupo: typeof import('@/lib/open-finance-conversao-gravacao')['converterGrupo']
 let CHAVE_DA_TRAVA_SIM_X_IDS: typeof import('@/lib/open-finance-respostas')['CHAVE_DA_TRAVA_SIM_X_IDS']
 const fetchOriginal = globalThis.fetch
 before(async () => {
@@ -42,6 +45,7 @@ before(async () => {
   schema = await import('@/lib/db/schema')
   acoes = await import('./actions')
   ;({ salvarResposta, CHAVE_DA_TRAVA_SIM_X_IDS } = await import('@/lib/open-finance-respostas'))
+  ;({ converterGrupo } = await import('@/lib/open-finance-conversao-gravacao'))
 })
 beforeEach(() => { sessao = {} })
 
@@ -345,4 +349,114 @@ test('a tranca só é pedida quando há o que conferir: Salvar sem "Sim" no PIX 
     }
   })
   assert.deepEqual(await idsDoGrupo(h.grupoId), [conta])
+})
+
+// ─── Corrida: o Editar grupo de H (ID novo) x a conversão de G ─────────────────────────────────────────────────────────────────
+// A conversão grava "Sim" no PIX sem passar pelo Salvar: sem a mesma tranca, o Editar de H confere antes de ela confirmar, passa, e a conta fica na
+// lista de H e em "Sim" em G. Aqui G é o grupo que converte (a leitura já guardou a conta dele, sem resposta) e H outro grupo da mesma Rede.
+
+/** G (`conv`: sem conversão, com URL própria e a conta já guardada, do CNPJ dele) e H (`outro`: mesma Rede, com URL própria). */
+async function semearParaConverter() {
+  const conv = await semearRede('conv')
+  const outro = await semearOutroGrupo(conv)
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://api.mcp.ai/ficticia/${randomUUID()}`)} where id = ${outro.grupoId}`)
+  const cnpjDoConv = await cnpjDoId(db, await cnpjIdDoGrupo(db, conv.grupoId))
+  const conta = nova()
+  await linha(conv, conta, { respondidoEm: null, titularDocumento: cnpjDoConv })
+  return { conv, outro, conta, cnpjDoConv }
+}
+/** O mcp.ai falso com uma única conta corrente, do titular dado. `restaurar` devolve o fetch que quebra. */
+const mcpaiComConta = (conta: string, titular: string) => instalarMcpaiFalso({
+  contas: { BANK: [{ id: conta, item_id: 'cx-secreta', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '987654321-0', taxNumber: titular }], CREDIT: [] },
+})
+const converter = (conv: Rede) => converterGrupo({ grupoId: conv.grupoId, usuarioId: conv.adminId })
+const pixDaConta = async (grupoId: string, conta: string) => (await execRows(sql`select pix from open_finance_contas where grupo_id = ${grupoId} and conta_mcpai = ${conta}`))[0].pix as boolean
+const conversoesDe = async (grupoId: string) => (await execRows(sql`select 1 from open_finance_conversoes where grupo_id = ${grupoId}`)).length
+const CONTAGENS_DE_UMA_CONTA = { contas: 1, pix: 1, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
+
+test('corrida: a conversão de G chega primeiro e o Editar grupo de H com o ID da conta que ela põe em "Sim" espera por ela, vê o "Sim" e recusa', async () => {
+  const { conv, outro, conta, cnpjDoConv } = await semearParaConverter()
+  const falso = mcpaiComConta(conta, cnpjDoConv)
+  comoAdmin(conv)
+  try {
+    await comAChaveLigada(async () => {
+      const segura = await sessaoQueSegura(url)
+      try {
+        // A conversão confere o grupo e fica esperando só na gravação da linha da conta, que a outra sessão trava.
+        await segura.travar('select id from open_finance_contas where grupo_id = $1 for update', [conv.grupoId])
+        const convertendo = converter(conv)
+        const pidDaConversao = await novoEsperando(segura, [segura.pid])
+        const editando = editar(outro.grupoId, { mcpaiContasPix: conta })
+        // O Editar grupo de H tem de esperar a conversão (a tranca comum): sem ela ele passaria agora, sem ver o "Sim" que ainda não foi confirmado.
+        await novoEsperando(segura, [pidDaConversao])
+        await segura.soltar()
+
+        assert.deepEqual(await convertendo, { ok: true, situacao: 'convertido', contagens: CONTAGENS_DE_UMA_CONTA })
+        assert.deepEqual(await editando, recusa(fraseDaTrava('pix', conv.grupoNome)))
+      } finally {
+        await segura.fim()
+      }
+    })
+  } finally {
+    falso.restaurar()
+  }
+  assert.equal(await pixDaConta(conv.grupoId, conta), true)
+  assert.deepEqual(await idsDoGrupo(outro.grupoId), [])
+})
+
+test('corrida: o Salvar "Sim" de H na mesma conta chega primeiro e a conversão de G espera por ele, vê o "Sim" e recusa pela trava, sem gravar nada', async () => {
+  const { conv, outro, conta, cnpjDoConv } = await semearParaConverter()
+  await db.insert(schema.openFinanceConversoes).values({ grupoId: outro.grupoId, conferencia: {} })
+  const [daOutra] = await db.insert(schema.openFinanceContas).values({ contaId: conv.contaId, grupoId: outro.grupoId, contaMcpai: conta, banco: 'Banco A', tipo: 'corrente', final: '1234', vistaEm: VISTA })
+    .returning({ id: schema.openFinanceContas.id })
+  const falso = mcpaiComConta(conta, cnpjDoConv)
+  try {
+    await comAChaveLigada(async () => {
+      const segura = await sessaoQueSegura(url)
+      try {
+        // O Salvar de H passa pela conferência e fica esperando só no update da linha, que a outra sessão trava, segurando a tranca do "Sim" no PIX.
+        await segura.travar('select id from open_finance_contas where id = $1 for update', [daOutra.id])
+        const salvando = salvarResposta({ grupoId: outro.grupoId, linhaId: daOutra.id, pedido: PEDE_SIM_NO_PIX, usuarioId: conv.adminId }).then(() => null, (e: unknown) => e)
+        const pidDoSalvar = await novoEsperando(segura, [segura.pid])
+        const convertendo = converter(conv)
+        // A conversão tem de esperar o Salvar ANTES de ler os "Sim" dos outros grupos: lendo antes ela não veria o "Sim" que ele vai confirmar, e o
+        // índice barraria a gravação com um erro que a tela mostra como "não deu para ler".
+        await novoEsperando(segura, [pidDoSalvar])
+        await segura.soltar()
+
+        assert.equal(await salvando, null)
+        assert.deepEqual(await convertendo, { ok: false, situacao: 'recusada', motivos: ['sim_em_outro_grupo'], contagens: { ...CONTAGENS_DE_UMA_CONTA, simEmOutroGrupo: 1 } })
+      } finally {
+        await segura.fim()
+      }
+    })
+  } finally {
+    falso.restaurar()
+  }
+  assert.equal(await pixDaConta(outro.grupoId, conta), true)
+  assert.equal(await pixDaConta(conv.grupoId, conta), false)
+  assert.equal(await conversoesDe(conv.grupoId), 0)
+})
+
+test('a conversão só pede a tranca quando vai gravar "Sim" no PIX: sem nenhum, converte mesmo com a tranca ocupada', async () => {
+  const { conv, conta } = await semearParaConverter()
+  const falso = mcpaiComConta(conta, cnpjDeTeste())
+  try {
+    await comAChaveLigada(async () => {
+      const segura = await sessaoQueSegura(url)
+      let esperou: ReturnType<typeof setTimeout> | undefined
+      try {
+        await segura.travar('select pg_advisory_xact_lock(hashtext($1))', [CHAVE_DA_TRAVA_SIM_X_IDS])
+        const passou = await Promise.race([converter(conv), new Promise<null>(r => { esperou = setTimeout(() => r(null), 5000) })])
+        assert.deepEqual(passou, { ok: true, situacao: 'convertido', contagens: { ...CONTAGENS_DE_UMA_CONTA, pix: 0 } })
+      } finally {
+        clearTimeout(esperou)
+        await segura.soltar().catch(() => {})
+        await segura.fim()
+      }
+    })
+  } finally {
+    falso.restaurar()
+  }
+  assert.equal(await pixDaConta(conv.grupoId, conta), false)
 })

@@ -20,7 +20,7 @@ import { ehUuid } from '@/lib/uuid'
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const FRASE_CONTA_NAO_ENCONTRADA = 'Conta não encontrada.'
-// Chave da tranca comum do Editar grupo (ID novo no PIX) e do Salvar "Sim" no PIX; ver `travarSimDoPix`. Exportada para o teste de corrida segurar a mesma.
+// Chave da tranca comum do Editar grupo (ID novo no PIX), do Salvar "Sim" no PIX e da conversão que grava "Sim" no PIX; ver `travarSimDoPix`. Exportada para o teste de corrida segurar a mesma.
 export const CHAVE_DA_TRAVA_SIM_X_IDS = 'open_finance_pix_sim_x_ids'
 // Os dois índices parciais da 0249: a mesma conta com "Sim" em dois grupos, no PIX e em Despesas.
 const INDICES_DA_TRAVA = ['open_finance_contas_conta_mcpai_pix_key', 'open_finance_contas_conta_mcpai_despesa_key']
@@ -29,8 +29,9 @@ type PedidoDoSalvar = { grupoId: string; linhaId: string; pedido: unknown; usuar
 
 /**
  * Grava a resposta de uma linha do grupo. Quem chama já conferiu login e papel (Admin Geral). Recusa vira RecusaUsuario.
- * Dois grupos que dão "Sim" na mesma conta ao mesmo tempo passam juntos pela conferência: o índice parcial barra o segundo
- * (23505) e a 2ª tentativa roda a conferência de novo, já vendo o "Sim" gravado, e devolve a frase da trava com o nome do outro.
+ * Dois grupos que dão "Sim" em Despesas (sem PIX no pedido, que não toma a tranca) na mesma conta ao mesmo tempo passam juntos pela conferência: o índice parcial barra o segundo
+ * (23505) e a 2ª tentativa roda a conferência de novo, já vendo o "Sim" gravado, e devolve a frase da trava com o nome do outro. No PIX
+ * o segundo já espera o primeiro pela tranca de `travarSimDoPix` e vê o "Sim" na 1ª conferência; a tentativa a mais fica como rede.
  */
 export async function salvarResposta(p: PedidoDoSalvar): Promise<void> {
   try {
@@ -81,7 +82,7 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
 const pedeSimNoPix = (pedido: unknown) => typeof pedido === 'object' && pedido !== null && (pedido as { pix?: unknown }).pix === true
 
 /**
- * A tranca comum entre o Editar grupo de H (ID novo no PIX) e o Salvar "Sim" no PIX de G (#634 PR5b): sem ela, cada um confere antes de o outro gravar e
+ * A tranca comum entre o Editar grupo de H (ID novo no PIX) e quem grava "Sim" no PIX de G, o Salvar e a conversão do grupo (#634 PR5b): sem ela, cada um confere antes de o outro gravar e
  * os dois passam, deixando a conta na lista de H e em "Sim" em G (o PIX dividido que a trava existe para impedir). É uma tranca de transação, solta no
  * commit; quem chega depois espera e, ao seguir, já lê o que o primeiro gravou (as leituras da transação, em READ COMMITTED, veem o que foi confirmado).
  * Sempre DEPOIS de `travarGrupo`, nos dois caminhos: tomada antes, uma gravação que segura a tranca e espera a linha do grupo travaria contra outra que segura
