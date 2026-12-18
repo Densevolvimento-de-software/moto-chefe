@@ -177,7 +177,8 @@ export function ConferenciaEmAbas(p: Props) {
       <Tabs value={atual} onValueChange={v => setAba(v as AbaId)} className="gap-0">
         {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
         <div ref={lista} className="sticky top-0 z-10 -mx-4 overflow-x-auto overflow-y-hidden border-b border-border bg-popover px-4 pb-[5px]">
-          <TabsList variant="line" aria-label="Partes da nota" className="group-data-horizontal/tabs:h-11">
+          {/* As setas ← e → trocam a aba junto com o foco (abas de ativação automática do WAI-ARIA); Home e End vão à primeira e à última. */}
+          <TabsList variant="line" aria-label="Partes da nota" activateOnFocus className="group-data-horizontal/tabs:h-11">
             {visiveis.map(a => {
               const m = marca(a.id)
               return (

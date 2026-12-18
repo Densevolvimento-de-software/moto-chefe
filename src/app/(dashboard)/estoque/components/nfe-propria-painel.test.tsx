@@ -923,6 +923,29 @@ test('o rodapé cobre o fim da área que rola: o scroll-padding dela acompanha a
   }
 })
 
+const teclar = (el: Element | null | undefined, key: string) =>
+  act(async () => { el?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true })) })
+
+test('as setas ← e → no gatilho trocam de aba e levam o foco; Home e End vão à primeira e à última (Etapa 6, achado 3)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  abaDe(container, 'Venda')!.focus()
+  await teclar(document.activeElement, 'ArrowRight')
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement, abaDe(container, 'Comprador'))
+  await teclar(document.activeElement, 'ArrowRight')
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  await teclar(document.activeElement, 'ArrowLeft')
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement, abaDe(container, 'Comprador'))
+  await teclar(document.activeElement, 'End')
+  assert.equal(abaAberta(container), 'Observação')
+  assert.equal(document.activeElement, abaDe(container, 'Observação'))
+  await teclar(document.activeElement, 'Home')
+  assert.equal(abaAberta(container), 'Venda')
+  assert.equal(document.activeElement, abaDe(container, 'Venda'))
+})
+
 test('vendedor com a chave ligada: tributação e comprador só leitura com "peça à administração"; observação e DIFAL seguem editáveis fora da recusa (cenário 29)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), exigeDifal: true }) }
