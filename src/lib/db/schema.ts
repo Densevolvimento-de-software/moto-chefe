@@ -1329,6 +1329,8 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   titularDocumento: text('titular_documento'),
   // Id da conexão da conta no mcp.ai (item_id), gravado pela leitura (0264). Nulo até a próxima leitura da linha; nulo não casa com nada.
   itemMcpai:        text('item_mcpai'),
+  // Começo da última sincronização do PIX que leu esta conta inteira, sem pulo (0265). Nulo = nunca lida pelo PIX do grupo: a próxima lê desde o histórico.
+  pixLidoEm:        timestamp('pix_lido_em', { withTimezone: true }),
   vistaEm:          timestamp('vista_em', { withTimezone: true }).notNull(),
   ausenteDesde:     timestamp('ausente_desde', { withTimezone: true }),
   despesa:          boolean('despesa').notNull().default(false),

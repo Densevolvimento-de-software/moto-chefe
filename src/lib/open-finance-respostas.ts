@@ -20,6 +20,8 @@ import { ehUuid } from '@/lib/uuid'
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const FRASE_CONTA_NAO_ENCONTRADA = 'Conta não encontrada.'
+// Chave da tranca comum do Editar grupo (ID novo no PIX), do Salvar "Sim" no PIX e da conversão que grava "Sim" no PIX; ver `travarSimDoPix`. Exportada para o teste de corrida segurar a mesma.
+export const CHAVE_DA_TRAVA_SIM_X_IDS = 'open_finance_pix_sim_x_ids'
 // Os dois índices parciais da 0249: a mesma conta com "Sim" em dois grupos, no PIX e em Despesas.
 const INDICES_DA_TRAVA = ['open_finance_contas_conta_mcpai_pix_key', 'open_finance_contas_conta_mcpai_despesa_key']
 
@@ -27,8 +29,9 @@ type PedidoDoSalvar = { grupoId: string; linhaId: string; pedido: unknown; usuar
 
 /**
  * Grava a resposta de uma linha do grupo. Quem chama já conferiu login e papel (Admin Geral). Recusa vira RecusaUsuario.
- * Dois grupos que dão "Sim" na mesma conta ao mesmo tempo passam juntos pela conferência: o índice parcial barra o segundo
- * (23505) e a 2ª tentativa roda a conferência de novo, já vendo o "Sim" gravado, e devolve a frase da trava com o nome do outro.
+ * Dois grupos que dão "Sim" em Despesas (sem PIX no pedido, que não toma a tranca) na mesma conta ao mesmo tempo passam juntos pela conferência: o índice parcial barra o segundo
+ * (23505) e a 2ª tentativa roda a conferência de novo, já vendo o "Sim" gravado, e devolve a frase da trava com o nome do outro. No PIX
+ * o segundo já espera o primeiro pela tranca de `travarSimDoPix` e vê o "Sim" na 1ª conferência; a tentativa a mais fica como rede.
  */
 export async function salvarResposta(p: PedidoDoSalvar): Promise<void> {
   try {
@@ -52,6 +55,9 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
   if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) throw new RecusaUsuario(MENSAGEM_LIBERACAO_DESLIGADA)
   if (!(await grupoConvertido(tx, grupo.id))) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
 
+  // Quem grava "Sim" no PIX confere os IDs guardados dos outros grupos (T3, `simsDeHoje`) e o Editar grupo confere os "Sim" gravados (`grupoComSimNosIds`):
+  // pela mesma tranca, um lê o que o outro confirmou. Antes de `grupoComSim`, que é quem lê.
+  if (pedeSimNoPix(pedido)) await travarSimDoPix(tx)
   const decisao = respostaDoPedido(pedido, { ...linha, titularDeOutraRede: await titularDeOutraRede(tx, grupo.contaId, linha.titularDocumento) }, await grupoComSim(tx, grupo, linha))
   if (!decisao.ok) throw new RecusaUsuario(decisao.erro)
   const r = decisao.resposta
@@ -61,6 +67,8 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
     despesaDesde: r.despesaDesde,
     pix: r.pix,
     pixCustoTaxa: r.pixCustoTaxa ?? linha.pixCustoTaxa,
+    // A conta que volta a entrar no PIX lê o histórico dela de novo (L4): o "Não" de antes deixou buraco na marca. "Sim" que continua "Sim" (só o custo mudou) mantém a marca.
+    ...(r.pix && !linha.pix ? { pixLidoEm: null } : {}),
     respondidoEm: sql`now()`,
     respondidoPor: usuarioId,
   }).where(and(eq(openFinanceContas.id, linha.id), eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
@@ -73,6 +81,19 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
   await registrarAcaoSensivel({ tipo: 'opcao_grupo_alterada', usuarioId, grupoId: grupo.id, detalhe: { opcao: 'open_finance_resposta', linhaId: linha.id, de, para: nova } }, tx)
 }
 
+const pedeSimNoPix = (pedido: unknown) => typeof pedido === 'object' && pedido !== null && (pedido as { pix?: unknown }).pix === true
+
+/**
+ * A tranca comum entre o Editar grupo de H (ID novo no PIX) e quem grava "Sim" no PIX de G, o Salvar e a conversão do grupo (#634 PR5b): sem ela, cada um confere antes de o outro gravar e
+ * os dois passam, deixando a conta na lista de H e em "Sim" em G (o PIX dividido que a trava existe para impedir). É uma tranca de transação, solta no
+ * commit; quem chega depois espera e, ao seguir, já lê o que o primeiro gravou (as leituras da transação, em READ COMMITTED, veem o que foi confirmado).
+ * Sempre DEPOIS de `travarGrupo`, nos dois caminhos: tomada antes, uma gravação que segura a tranca e espera a linha do grupo travaria contra outra que segura
+ * a linha e espera a tranca (impasse). Só quem tem o que conferir a pede (ID novo, "Sim" no PIX): o resto não espera ninguém.
+ */
+export async function travarSimDoPix(tx: Pick<typeof db, 'execute'>): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${CHAVE_DA_TRAVA_SIM_X_IDS}))`)
+}
+
 /** O grupo já foi convertido para as respostas por conta (há o marcador da 0250). Só a conversão grava o marcador. */
 export async function grupoConvertido(exec: Pick<typeof db, 'select'>, grupoId: string): Promise<boolean> {
   const [marca] = await exec.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupoId))
@@ -81,9 +102,9 @@ export async function grupoConvertido(exec: Pick<typeof db, 'select'>, grupoId: 
 
 // Titular que é CNPJ de loja de outra Rede (ativo ou não): a conta é de outra empresa e não recebe resposta aqui. CPF e CNPJ fora do
 // MOVA não casam com nenhum CNPJ guardado.
-export async function titularDeOutraRede(tx: Tx, contaId: string, documento: string | null): Promise<boolean> {
+export async function titularDeOutraRede(leitor: Leitor, contaId: string, documento: string | null): Promise<boolean> {
   if (!documento) return false
-  const [achado] = await tx.select({ id: cnpjsGrupo.id }).from(cnpjsGrupo)
+  const [achado] = await leitor.select({ id: cnpjsGrupo.id }).from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(cnpjsGrupo.cnpj, documento), ne(grupos.contaId, contaId)))
     .limit(1)
@@ -133,7 +154,7 @@ async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: 
 // T3 (4d): o grupo da MESMA Rede, ativo e ainda não convertido, segue lendo o jeito de hoje (PIX e Despesas ainda não leem as respostas dele) e
 // pode já ter a conta, sem nenhum "Sim" gravado que os índices da 0249 enxerguem. Trava pela regra de hoje, avaliada sobre a linha guardada
 // (`contaGuardadaNoJeitoDeHoje`). A configuração de cada grupo é lida por `leitor`: dentro do Salvar, pela mesma transação (os outros grupos não
-// são trancados: um Editar grupo de H que chega no meio do Salvar não é visto). Duas consultas por grupo (CNPJs e linhas de Despesas), nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
+// são trancados; o Editar grupo de H com ID novo e o Salvar "Sim" no PIX passam um depois do outro pela tranca de `travarSimDoPix`, que o Salvar toma antes de ler aqui). Duas consultas por grupo (CNPJs e linhas de Despesas), nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
 async function simsDeHoje(leitor: Leitor, grupo: GrupoDaBusca, linhas: ContaGuardadaParaTrava[]): Promise<SimsPorPergunta> {
   const achados: SimsPorPergunta = { pix: new Map(), despesa: new Map() }
   if (!linhas.some(l => l.tipo === 'corrente')) return achados
@@ -181,4 +202,25 @@ export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: 
   const sims = await travasDeOutrosGrupos(db, { id: grupoId, contaId }, minhas)
   const travas = minhas.map((l): [string, TravasDaConta] => [l.id, { pix: sims.pix.get(l.contaMcpai) ?? null, despesa: sims.despesa.get(l.contaMcpai) ?? null }])
   return new Map(travas.filter(([, t]) => t.pix !== null || t.despesa !== null))
+}
+
+/**
+ * Editar grupo (#634 PR5b, L3): dos IDs que a pessoa quer liberar no PIX do grupo (conta ou conexão do mcp.ai), o nome do outro grupo que já tem
+ * "Sim" numa conta que eles abrem, ou null. Pela mesma busca do Salvar (`buscaDoSim`, que atravessa as Contas de propósito): só o nome do grupo
+ * sai, e só para o Admin Geral, que é quem chama. Roda com o grupo trancado (`travarGrupo`), lendo aqui a lista que ele guarda, não a do começo do
+ * pedido. Só os IDs NOVOS contam: a tela manda a lista inteira a cada Salvar, e um ID que o grupo já tinha (guardado antes de o outro grupo
+ * responder "Sim") não pode impedir de mudar o nome. A conexão abre as contas correntes dela, as que a lista guardada conhece (`item_mcpai`).
+ * Com ID novo, toma a tranca de `travarSimDoPix` antes de ler os "Sim": um Salvar "Sim" de G que chegou antes é esperado e visto; um que chega depois
+ * espera este Editar e lê o ID já gravado (a trava de hoje, T3). A lista do próprio grupo é lida com ele trancado (`travarGrupo`), antes da tranca.
+ */
+export async function grupoComSimNosIds(leitor: Leitor & Pick<typeof db, 'execute'>, grupoId: string, ids: readonly string[]): Promise<string | null> {
+  const [atual] = await leitor.select({ ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
+  const novos = ids.filter(id => !atual.ids.includes(id))
+  if (novos.length === 0) return null
+  await travarSimDoPix(leitor)
+  const dasConexoes = await leitor.select({ contaMcpai: openFinanceContas.contaMcpai }).from(openFinanceContas)
+    .where(and(inArray(openFinanceContas.itemMcpai, novos), eq(openFinanceContas.tipo, 'corrente')))
+  const achados = await buscaDoSim(leitor, 'pix', grupoId, [...new Set([...novos, ...dasConexoes.map(l => l.contaMcpai)])])
+  // Mais de uma conta travada: o 1º nome em ordem alfabética, para a frase não variar de um Salvar para o outro.
+  return achados.map(a => a.grupo).sort()[0] ?? null
 }

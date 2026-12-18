@@ -106,6 +106,19 @@ export async function trocarUrlDoGrupo({ grupoId, url, usuarioId }: { grupoId: s
   }
 }
 
+/** A linha lida como entra em open_finance_contas: a Conta e o grupo vêm do servidor, nunca da leitura. Sem respostas: a conta nasce fora do PIX e de Despesas. */
+export const linhaParaGuardar = (grupo: { id: string; contaId: string }, l: LinhaLida, vistaEm: Date) => ({
+  contaId: grupo.contaId,
+  grupoId: grupo.id,
+  contaMcpai: l.contaMcpai,
+  banco: l.banco,
+  tipo: l.tipo,
+  final: l.final,
+  titularDocumento: l.titularDocumento,
+  itemMcpai: l.itemMcpai,
+  vistaEm,
+})
+
 type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
   // Leitura da URL gravada: ela tem de seguir sendo esta.
   | { url: string; troca?: undefined }
@@ -139,17 +152,7 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
     const sumidas = contasSumidas(guardadas, linhas)
 
     await tx.insert(openFinanceContas)
-      .values(linhas.map(l => ({
-        contaId: grupo.contaId,
-        grupoId: grupo.id,
-        contaMcpai: l.contaMcpai,
-        banco: l.banco,
-        tipo: l.tipo,
-        final: l.final,
-        titularDocumento: l.titularDocumento,
-        itemMcpai: l.itemMcpai,
-        vistaEm: leituraEm,
-      })))
+      .values(linhas.map(l => linhaParaGuardar(grupo, l, leituraEm)))
       .onConflictDoUpdate({
         target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai],
         set: {
