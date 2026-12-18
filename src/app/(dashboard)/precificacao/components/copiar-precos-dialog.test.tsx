@@ -81,6 +81,36 @@ test('Conferir manda a origem e só as lojas marcadas, e o passo 2 mostra por lo
   assert.equal(api.copiar.mock.callCount(), 0, 'conferir não copia')
 })
 
+// Prévia lenta: quem marcasse outra loja nessa espera veria a conferência de uma escolha e copiaria outra.
+const SO_LESTE: PreviaDaCopia = { ...PREVIA, lojas: [PREVIA.lojas[0]] }
+async function conferirDevagar(t: Awaited<ReturnType<typeof montar>>) {
+  let liberar: () => void = () => {}
+  api.previa.mock.mockImplementation(() => new Promise(r => { liberar = () => r(ok(SO_LESTE)) }))
+  await t.marcar('Loja Leste')
+  await t.act(async () => { clicar(botao('Conferir 1 loja')); await esperar(20) })
+  assert.ok(botao('Conferindo...')!.disabled)
+  return () => t.act(async () => { liberar(); await esperar(20) })
+}
+
+test('enquanto confere, as caixas de escolha das lojas e a "Marcar todas" ficam travadas', async () => {
+  const t = await montar()
+  const terminar = await conferirDevagar(t)
+  for (const rotulo of ['Marcar todas (4)', ...DESTINOS.map(l => l.nome)]) assert.ok(caixa(rotulo)!.disabled, `${rotulo} trava enquanto confere`)
+  await terminar()
+})
+
+// O clique sintético do jsdom passa pela caixa travada; o navegador nem o entregaria. Aqui só prova que, se a marcação mudar na espera,
+// a cópia ainda leva as lojas que a prévia mostrou.
+test('a cópia leva as lojas que foram conferidas, não a marcação de depois', async () => {
+  const t = await montar()
+  const terminar = await conferirDevagar(t)
+  await t.marcar('Loja Norte')
+  await terminar()
+  assert.match(textoDaTela(), /9 preços mudam em 1 loja/)
+  await t.clique('Copiar para 1 loja')
+  assert.deepEqual(api.copiar.mock.calls.map(c => c.arguments), [['o', ['l']]])
+})
+
 test('Copiar manda as mesmas lojas, termina em "N preços copiados" por loja e Fechar fecha', async () => {
   const t = await montar()
   await t.ateConferir()

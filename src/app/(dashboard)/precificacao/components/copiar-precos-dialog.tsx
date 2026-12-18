@@ -33,12 +33,17 @@ export function CopiarPrecos({ origem, destinos }: { origem: Loja; destinos: Loj
 export function CopiarPrecosDialog({ aberto, onFechar, origem, destinos }: { aberto: boolean; onFechar: () => void; origem: Loja; destinos: Loja[] }) {
   const [passo, setPasso] = useState(0)
   const [marcadas, setMarcadas] = useState<ReadonlySet<string>>(new Set())
+  // As lojas que a prévia mostrou: a cópia leva estas, não a escolha de agora.
+  const [conferidas, setConferidas] = useState<string[]>([])
   const conferencia = useEnvioDoLote<PreviaDaCopia>(SEM_RESPOSTA)
   const copia = useEnvioDoLote<PreviaDaCopia>(SEM_RESPOSTA)
   const ids = destinos.map(l => l.id)
   const n = marcadas.size
-  const conferir = () => conferencia.enviar(() => previaCopiaPrecosAction(origem.id, [...marcadas]), () => setPasso(1))
-  const copiar = () => copia.enviar(() => copiarPrecosAction(origem.id, [...marcadas]))
+  const conferir = () => {
+    const dessas = [...marcadas]
+    return conferencia.enviar(() => previaCopiaPrecosAction(origem.id, dessas), () => { setConferidas(dessas); setPasso(1) })
+  }
+  const copiar = () => copia.enviar(() => copiarPrecosAction(origem.id, conferidas))
   const irPara = (p: number) => { conferencia.setErro(null); copia.setErro(null); setPasso(p) }
   const alternar = (quais: string[], marcar: boolean) => setMarcadas(antes => marcarVarias(antes, quais, marcar))
 
@@ -69,7 +74,7 @@ export function CopiarPrecosDialog({ aberto, onFechar, origem, destinos }: { abe
     </>,
     <>
       <Button onClick={copiar} disabled={copia.enviando || total === 0} className="h-12 w-full text-base">
-        {copia.enviando ? <><Loader2 className="size-4 animate-spin" />Copiando...</> : `Copiar para ${lojas(n)}`}
+        {copia.enviando ? <><Loader2 className="size-4 animate-spin" />Copiando...</> : `Copiar para ${lojas(conferidas.length)}`}
       </Button>
       <Button variant="ghost" onClick={() => irPara(0)} disabled={copia.enviando} className="h-10 w-full text-muted-foreground">Voltar e mudar as lojas</Button>
       <Button variant="ghost" onClick={onFechar} disabled={copia.enviando} className="h-10 w-full text-muted-foreground">Cancelar</Button>
@@ -78,7 +83,7 @@ export function CopiarPrecosDialog({ aberto, onFechar, origem, destinos }: { abe
 
   return (
     <DialogoPassoAPasso aberto={aberto} onFechar={onFechar} titulo="Copiar preços para outras lojas" passos={PASSOS} atual={passo} enviando={copia.enviando}
-      descricao={n > 0 ? `De ${origem.nome} para ${lojas(n)}` : `De ${origem.nome}`} rodape={rodapes[passo]}>
+      descricao={n > 0 ? `De ${origem.nome} para ${lojas(passo === 1 ? conferidas.length : n)}` : `De ${origem.nome}`} rodape={rodapes[passo]}>
       {passo === 0 && (
         <>
           <p className="rounded-md bg-info/10 px-3 py-2 text-sm text-info">
@@ -87,14 +92,14 @@ export function CopiarPrecosDialog({ aberto, onFechar, origem, destinos }: { abe
           <ul className="divide-y divide-border rounded-md border border-border">
             <li className="bg-muted">
               <label className="flex min-h-12 items-center gap-3 px-3 text-sm font-medium">
-                <input type="checkbox" className="size-4 accent-primary" checked={estadoDaSelecao(ids, marcadas) === 'todas'} onChange={e => alternar(ids, e.target.checked)} aria-label={`Marcar todas (${ids.length})`} />
+                <input type="checkbox" className="size-4 accent-primary" checked={estadoDaSelecao(ids, marcadas) === 'todas'} disabled={conferencia.enviando} onChange={e => alternar(ids, e.target.checked)} aria-label={`Marcar todas (${ids.length})`} />
                 Marcar todas ({ids.length})
               </label>
             </li>
             {destinos.map(l => (
               <li key={l.id}>
                 <label className="flex min-h-12 items-center gap-3 px-3 text-sm">
-                  <input type="checkbox" className="size-4 accent-primary" checked={marcadas.has(l.id)} onChange={e => alternar([l.id], e.target.checked)} aria-label={l.nome} />
+                  <input type="checkbox" className="size-4 accent-primary" checked={marcadas.has(l.id)} disabled={conferencia.enviando} onChange={e => alternar([l.id], e.target.checked)} aria-label={l.nome} />
                   {l.nome}
                 </label>
               </li>
