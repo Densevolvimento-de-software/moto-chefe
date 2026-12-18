@@ -27,10 +27,10 @@ export type ConfigDeHoje = {
 
 /** O que a casca lê fora do grupo. */
 export type ForaDoGrupo = {
-  /** Documentos (só dígitos) de titulares que são CNPJ de loja de outra Rede. */
-  titularesDeOutraRede: ReadonlySet<string>
-  /** Contas do mcp.ai que já têm "Sim" em grupo de outra Rede, por pergunta. */
-  simEmOutraRede: { pix: ReadonlySet<string>; despesa: ReadonlySet<string> }
+  /** Contas do mcp.ai cujo titular GUARDADO (o da leitura ou, se o banco não o informa, o de antes) é CNPJ de loja de outra Rede. */
+  contasDeOutraRede: ReadonlySet<string>
+  /** Contas do mcp.ai que já têm "Sim" em outro grupo (de qualquer Rede; o legado da mesma Rede fica para o 4b-2), por pergunta. */
+  simEmOutroGrupo: { pix: ReadonlySet<string>; despesa: ReadonlySet<string> }
 }
 
 /** Quem entra: contas do PIX e, em Despesas, cada conta com o dia de início em Brasília (nulo = desde o começo). */
@@ -53,7 +53,7 @@ export type MotivoDaRecusa =
   | 'leitura_invalida' // conta da URL sem id, ou com espaço no id: o banco recusaria (0249), a leitura inteira conta como falha
   | 'sobra' // id do Editar grupo ou linha de Despesas (por conta ou por banco) que não acha conta na URL
   | 'titular_de_outra_rede' // conta de loja de outra Rede liberada hoje: a regra nova nunca a deixa entrar
-  | 'sim_em_outra_rede' // a conta já tem "Sim" em grupo de outra Rede, e os índices do banco recusariam o segundo
+  | 'sim_em_outro_grupo' // a conta já tem "Sim" em outro grupo, de qualquer Rede, e os índices do banco recusariam o segundo
   | 'diverge'
 
 /** Só números: é o que a tela mostra. Nunca id, número ou nome de conta. */
@@ -64,27 +64,55 @@ export type Contagens = {
   sobrasPix: number
   sobrasDespesa: number
   outraRede: number
-  simEmOutraRede: number
+  simEmOutroGrupo: number
   divergentes: number
 }
 
 export type ResultadoDaConversao =
-  | { ok: true; respostas: RespostaProposta[]; contagens: Contagens }
+  // `deHoje`: quem entra hoje, o "antes" que a casca confere contra o que releu depois de gravar.
+  | { ok: true; respostas: RespostaProposta[]; contagens: Contagens; deHoje: Liberacoes }
   | { ok: false; motivos: MotivoDaRecusa[]; contagens: Contagens }
 
-const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutraRede: 0, divergentes: 0 }
+const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
 
 // Qualquer dia de início vale até este: serve para perguntar a `contaEntraEmDespesas` só "a conta entra?", sem escolher uma data.
 const DIA_DEPOIS_DE_TODOS = '9999-12-31'
 
-/** PIX e Despesas ficam iguais? Conta que entra de um lado só, ou com dia de início diferente, diverge; conta se conta uma vez. */
-export function conversaoConfere(antes: Liberacoes, depois: Liberacoes): { confere: boolean; divergentes: number } {
+/** A resposta guardada de uma conta, como as telas da loja a leem (inclusive o titular de outra Rede, que tira a conta de tudo). */
+export type RespostaGuardada = Pick<ContaDoGrupo, 'banco' | 'final' | 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde' | 'titularDeOutraRede'> & { contaMcpai: string }
+
+/** Quem entra no PIX e em Despesas pelas regras do Open Finance por conta, sem a trava de outro grupo: o "depois" da conferência. */
+export function liberacoesDasRespostas(contas: readonly RespostaGuardada[]): Liberacoes {
+  const pix = new Set<string>()
+  const despesas = new Map<string, string | null>()
+  for (const { contaMcpai, ...c } of contas) {
+    const conta: ContaDoGrupo = { ...c, travadaPix: false, travadaDespesa: false }
+    if (contaEntraNoPix(conta)) pix.add(contaMcpai)
+    if (contaEntraEmDespesas(conta, DIA_DEPOIS_DE_TODOS)) despesas.set(contaMcpai, conta.despesaDesde)
+  }
+  return { pix, despesas }
+}
+
+/** O custo do PIX que o grupo tem hoje e o que ficou gravado em cada conta (como o banco devolve, ex. "0.002500"). */
+export type CustosDoPix = { esperado: number; gravados: ReadonlyMap<string, string> }
+
+/**
+ * PIX e Despesas ficam iguais? Conta que entra de um lado só, ou com dia de início diferente, diverge; conta se conta uma vez.
+ * Com `custos`, a conta que entra no PIX com custo diferente do de hoje do grupo também diverge: é o que o PIX desconta de cada
+ * recebimento. Só a casca passa `custos`, com o que releu depois de gravar; a proposta traz o custo do grupo por construção.
+ */
+export function conversaoConfere(antes: Liberacoes, depois: Liberacoes, custos?: CustosDoPix): { confere: boolean; divergentes: number } {
   const divergentes = new Set<string>()
   for (const id of new Set([...antes.pix, ...depois.pix])) {
     if (antes.pix.has(id) !== depois.pix.has(id)) divergentes.add(id)
   }
   for (const id of new Set([...antes.despesas.keys(), ...depois.despesas.keys()])) {
     if (!antes.despesas.has(id) || !depois.despesas.has(id) || antes.despesas.get(id) !== depois.despesas.get(id)) divergentes.add(id)
+  }
+  if (custos) {
+    for (const id of depois.pix) {
+      if (Number(custos.gravados.get(id)) !== custos.esperado) divergentes.add(id)
+    }
   }
   return { confere: divergentes.size === 0, divergentes: divergentes.size }
 }
@@ -116,11 +144,11 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   const liberacaoDespesa = { chavePropria, ids: idsContasLiberadas(linhas) }
 
   const antes = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
-  const depois = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
+  const guardadas: RespostaGuardada[] = []
   const respostas: RespostaProposta[] = []
   const lidasEmDespesas: Omit<SaidaDaConta, 'data'>[] = []
   let outraRede = 0
-  let simEmOutraRede = 0
+  let simEmOutroGrupo = 0
 
   for (const l of leitura.linhas) {
     if (l.tipo !== 'corrente') continue
@@ -134,23 +162,17 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     const despesaDesde = naDespesa.entra && naDespesa.inicioEm ? hojeBrt(naDespesa.inicioEm) : null
 
     // Titular de outra Rede que entra hoje recusa (P3) e fica fora do antes e do depois: a mesma conta não conta também como divergente.
-    if (l.titularDocumento !== null && fora.titularesDeOutraRede.has(l.titularDocumento)) {
+    if (fora.contasDeOutraRede.has(l.contaMcpai)) {
       if (pix || naDespesa.entra) outraRede++
       continue
     }
     if (pix) antes.pix.add(l.contaMcpai)
     if (naDespesa.entra) antes.despesas.set(l.contaMcpai, despesaDesde)
-    if ((pix && fora.simEmOutraRede.pix.has(l.contaMcpai)) || (naDespesa.entra && fora.simEmOutraRede.despesa.has(l.contaMcpai))) simEmOutraRede++
+    if ((pix && fora.simEmOutroGrupo.pix.has(l.contaMcpai)) || (naDespesa.entra && fora.simEmOutroGrupo.despesa.has(l.contaMcpai))) simEmOutroGrupo++
 
     respostas.push({ contaMcpai: l.contaMcpai, pix, pixCustoTaxa: pix ? String(hoje.custoPixTaxa) : null, despesa: naDespesa.entra, despesaDesde })
 
-    // O depois: as telas da loja lerão a resposta pelas regras do Open Finance por conta, sem travas de outro grupo.
-    const nova: ContaDoGrupo = {
-      banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde,
-      respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede: false, travadaPix: false, travadaDespesa: false,
-    }
-    if (contaEntraNoPix(nova)) depois.pix.add(l.contaMcpai)
-    if (contaEntraEmDespesas(nova, DIA_DEPOIS_DE_TODOS)) depois.despesas.set(l.contaMcpai, nova.despesaDesde)
+    guardadas.push({ contaMcpai: l.contaMcpai, banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde, respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede: false })
   }
 
   // Sobra: o id do Editar grupo, ou a linha de Despesas, que não acha conta na URL; converter a perderia calada. A linha por banco
@@ -162,17 +184,18 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     l.contaId === null ? !lidasEmDespesas.some(conta => inicioDaContaNaDespesa(conta, [l]).entra) : !idsDaUrl.has(l.contaId),
   ).length
 
-  const { confere, divergentes } = conversaoConfere(antes, depois)
+  // O depois: as telas da loja lerão a resposta pelas regras do Open Finance por conta.
+  const { confere, divergentes } = conversaoConfere(antes, liberacoesDasRespostas(guardadas))
   const contagens: Contagens = {
     contas: respostas.length,
     pix: respostas.filter(r => r.pix).length,
     despesa: respostas.filter(r => r.despesa).length,
-    sobrasPix, sobrasDespesa, outraRede, simEmOutraRede, divergentes,
+    sobrasPix, sobrasDespesa, outraRede, simEmOutroGrupo, divergentes,
   }
   const motivos: MotivoDaRecusa[] = []
   if (sobrasPix + sobrasDespesa > 0) motivos.push('sobra')
   if (outraRede > 0) motivos.push('titular_de_outra_rede')
-  if (simEmOutraRede > 0) motivos.push('sim_em_outra_rede')
+  if (simEmOutroGrupo > 0) motivos.push('sim_em_outro_grupo')
   if (!confere) motivos.push('diverge')
-  return motivos.length > 0 ? { ok: false, motivos, contagens } : { ok: true, respostas, contagens }
+  return motivos.length > 0 ? { ok: false, motivos, contagens } : { ok: true, respostas, contagens, deHoje: antes }
 }

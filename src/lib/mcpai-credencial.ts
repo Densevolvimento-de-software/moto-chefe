@@ -113,8 +113,8 @@ export async function credencialMcpPeloGrupoId(grupoId: string): Promise<Credenc
  * empresa e não vale aqui), ou `null` quando o grupo não existe. Pelo id, não pelo CNPJ: o CNPJ não é único em
  * `grupos`, e por ele a chave de outro grupo de mesmo CNPJ poderia ser a usada.
  */
-export async function credencialMcpDoGrupoPorId(grupoId: string): Promise<{ url: string | null } | null> {
-  const [grupo] = await db
+export async function credencialMcpDoGrupoPorId(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<{ url: string | null } | null> {
+  const [grupo] = await exec
     .select({ nome: grupos.nome, url: grupos.mcpaiEndpointUrl })
     .from(grupos)
     .where(eq(grupos.id, grupoId))

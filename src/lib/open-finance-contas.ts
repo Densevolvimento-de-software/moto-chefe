@@ -10,7 +10,7 @@ import { cifrarUrlMcp } from '@/lib/chave-mcp'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
-import { listarContasDaUrl } from '@/lib/mcpai'
+import { listarContasDaUrl, type ContaDaUrl } from '@/lib/mcpai'
 import { ehUuid } from '@/lib/uuid'
 import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida, type TipoDaConta } from './open-finance-leitura'
 
@@ -41,8 +41,9 @@ function falhou(motivo: string, frase = FRASE_FALHOU): ResultadoLeituraOpenFinan
   return { ok: false, situacao: 'falhou', erro: frase }
 }
 
-// Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo.
-async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date } | { motivo: string }> {
+// Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo. `contas` são as
+// contas cruas, com a conexão e o titular inteiros: só a conversão do grupo as usa, no servidor, e nada disso sai na resposta.
+export async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date; contas: ContaDaUrl[] } | { motivo: string }> {
   try {
     // A hora é a do começo, antes de chamar o mcp.ai. Com a da resposta, a leitura lenta que começou antes terminaria "mais
     // nova" e riscaria a conta que uma leitura mais nova acabou de trazer. Assim a lista guardada nunca é anterior ao início da
@@ -50,7 +51,7 @@ async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leitu
     const leituraEm = new Date()
     const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'], { tempo: TEMPO_LEITURA })
     if (!lista.ok) return { motivo: lista.motivo }
-    return { leitura: linhasDaLeitura(lista.contas), leituraEm }
+    return { leitura: linhasDaLeitura(lista.contas), leituraEm, contas: lista.contas }
   } catch (e) {
     return { motivo: e instanceof Error ? e.name : 'desconhecido' }
   }
@@ -111,9 +112,15 @@ type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
   // Troca: a URL gravada tem de ser a do começo do pedido, e a nova entra junto com a lista.
   | { troca: { urlAntes: string | null; urlNovaCifrada: string; usuarioId: string }; url?: undefined })
 
-/** false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. */
-async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao): Promise<boolean> {
-  return db.transaction(async tx => {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/**
+ * false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. Com `daConversao`, roda na
+ * transação de quem chama (a conversão do grupo, que já trancou o grupo); sem ele, abre a própria.
+ */
+export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao, daConversao?: Tx): Promise<boolean> {
+  const emTransacao = <T>(f: (tx: Tx) => Promise<T>) => (daConversao ? f(daConversao) : db.transaction(f))
+  return emTransacao(async tx => {
     // A Conta da linha sai do grupo trancado, nunca do pedido.
     const grupo = await travarGrupo(tx, grupoId)
 

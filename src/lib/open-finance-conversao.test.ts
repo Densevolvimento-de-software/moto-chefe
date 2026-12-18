@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BANCOS_FORA_DO_PIX_POR_CNPJ, type ContaDaUrl } from './mcpai'
 import {
-  conversaoConfere, respostasDaConversao,
-  type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaProposta,
+  conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
+  type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaGuardada, type RespostaProposta,
 } from './open-finance-conversao'
 
 const CNPJ = '00000000000191'
@@ -32,7 +32,9 @@ const CONTAS: ContaDaUrl[] = [
 const HOJE: ConfigDeHoje = {
   ativo: true, chavePropria: true, cnpjUnico: CNPJ, contasPixIds: [], linhasDespesa: [], despesaContaOutroCnpj: true, custoPixTaxa: 0.002,
 }
-const FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutraRede: { pix: new Set(), despesa: new Set() } }
+// As contas de CONTAS cujo titular é o OUTRO_CNPJ, que a casca marca como de outra Rede.
+const DE_OUTRA_REDE = new Set(['c-outro-id', 'c-outro-solta', 'c-cred-corrente', 'c-cred-poupanca'])
+const FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 function converter(contas: ContaDaUrl[], hoje: Partial<ConfigDeHoje> = {}, fora: Partial<ForaDoGrupo> = {}) {
   return respostasDaConversao({ contas, hoje: { ...HOJE, ...hoje }, fora: { ...FORA, ...fora }, agora: AGORA })
@@ -195,22 +197,22 @@ test('sobra (P2): id que é só a conexão de uma conta da URL, ou a poupança, 
 })
 
 test('titular de outra Rede liberado hoje por id recusa (P3) e diz quantas contas', () => {
-  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
+  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'] }, { contasDeOutraRede: DE_OUTRA_REDE })
   assert.equal(r.ok, false)
   assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
   assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
 })
 
 test('titular de outra Rede liberado hoje em Despesas e no PIX conta uma conta só, sem divergência', () => {
-  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'], linhasDespesa: [linhaPorConta('c-outro-id', null)] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
+  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'], linhasDespesa: [linhaPorConta('c-outro-id', null)] }, { contasDeOutraRede: DE_OUTRA_REDE })
   assert.equal(r.ok, false)
   assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
   assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
 })
 
 test('titular de outra Rede que não entra hoje não recusa e fica sem resposta', () => {
-  const respostas = respostasOk(CONTAS, {}, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
-  assert.equal(respostas.some(r => ['c-outro-id', 'c-outro-solta', 'c-cred-corrente'].includes(r.contaMcpai)), false)
+  const respostas = respostasOk(CONTAS, {}, { contasDeOutraRede: DE_OUTRA_REDE })
+  assert.equal(respostas.some(r => DE_OUTRA_REDE.has(r.contaMcpai)), false)
 })
 
 test('grupo inativo, sem URL própria ou com custo acima de 10% recusa (P4), sem número de conta', () => {
@@ -230,14 +232,14 @@ test('custo de exatamente 10% e custo zero convertem', () => {
   assert.equal(converter(CONTAS, { custoPixTaxa: 0 }).ok, true)
 })
 
-test('"Sim" em grupo de outra Rede recusa (P7) só na pergunta em que a conta responderia Sim', () => {
+test('"Sim" em outro grupo recusa (P7) só na pergunta em que a conta responderia Sim', () => {
   const simNoPix = { pix: new Set(['c-cnpj']), despesa: new Set<string>() }
-  const r = converter(CONTAS, {}, { simEmOutraRede: simNoPix })
+  const r = converter(CONTAS, {}, { simEmOutroGrupo: simNoPix })
   assert.equal(r.ok, false)
-  assert.deepEqual(!r.ok && r.motivos, ['sim_em_outra_rede'])
-  assert.equal(r.contagens.simEmOutraRede, 1)
+  assert.deepEqual(!r.ok && r.motivos, ['sim_em_outro_grupo'])
+  assert.equal(r.contagens.simEmOutroGrupo, 1)
   // A conta responde Não em Despesas: o "Sim" de Despesas lá fora não atrapalha.
-  assert.equal(converter(CONTAS, {}, { simEmOutraRede: { pix: new Set(), despesa: new Set(['c-cnpj']) } }).ok, true)
+  assert.equal(converter(CONTAS, {}, { simEmOutroGrupo: { pix: new Set(), despesa: new Set(['c-cnpj']) } }).ok, true)
 })
 
 test('sem nenhuma conta bancária na leitura recusa com o próprio motivo', () => {
@@ -285,4 +287,41 @@ test('conversaoConfere: Despesas com dia diferente, ou entrando de um lado só, 
 
 test('conversaoConfere: a conta que diverge no PIX e em Despesas conta uma vez', () => {
   assert.deepEqual(conversaoConfere(liberacoes(['a'], [['a', null]]), liberacoes([], [])), { confere: false, divergentes: 1 })
+})
+
+test('conversaoConfere: com os custos, a conta no PIX com custo diferente do de hoje do grupo diverge; custo igual escrito de outro jeito confere', () => {
+  const pix = liberacoes(['a', 'b'], [])
+  const custos = (a: string, b: string) => ({ esperado: 0.0025, gravados: new Map([['a', a], ['b', b]]) })
+  assert.deepEqual(conversaoConfere(pix, pix, custos('0.002500', '0.0025')), { confere: true, divergentes: 0 })
+  assert.deepEqual(conversaoConfere(pix, pix, custos('0.002500', '0.050000')), { confere: false, divergentes: 1 })
+  assert.deepEqual(conversaoConfere(pix, pix, { esperado: 0.0025, gravados: new Map([['a', '0.002500']]) }), { confere: false, divergentes: 1 }, 'sem custo gravado')
+  // O custo só importa para quem entra no PIX; e a conta que já diverge no PIX conta uma vez.
+  assert.equal(conversaoConfere(liberacoes([], []), liberacoes([], []), custos('0', '0')).confere, true)
+  assert.deepEqual(conversaoConfere(pix, liberacoes(['a'], []), custos('0.050000', '0.002500')), { confere: false, divergentes: 2 })
+})
+
+const guardada = (contaMcpai: string, o: Partial<RespostaGuardada> = {}): RespostaGuardada =>
+  ({ contaMcpai, banco: 'Banco A', final: '1234', tipo: 'corrente', pix: false, despesa: false, despesaDesde: null, respondidoEm: AGORA, ausenteDesde: null, titularDeOutraRede: false, ...o })
+
+test('liberacoesDasRespostas: lê as respostas guardadas como as telas da loja, e só entra a conta corrente respondida e presente', () => {
+  const { pix, despesas } = liberacoesDasRespostas([
+    guardada('sim', { pix: true, despesa: true, despesaDesde: '2026-09-01' }),
+    guardada('desde-o-comeco', { despesa: true }),
+    guardada('nao'),
+    guardada('sem-resposta', { pix: true, respondidoEm: null }),
+    guardada('sumiu', { pix: true, ausenteDesde: AGORA }),
+    guardada('poupanca', { pix: true, tipo: 'poupanca' }),
+    guardada('outra-rede', { pix: true, despesa: true, titularDeOutraRede: true }),
+  ])
+  assert.deepEqual([...pix], ['sim'])
+  assert.deepEqual([...despesas], [['sim', '2026-09-01'], ['desde-o-comeco', null]])
+})
+
+test('a conversão que confere devolve o que entra hoje, para a casca conferir contra o que leu depois de gravar', () => {
+  const r = converter(CONTAS)
+  assert.ok(r.ok)
+  assert.deepEqual([...r.deHoje.pix].sort(), comPix(r.respostas))
+  assert.deepEqual([...r.deHoje.despesas.keys()].sort(), comDespesa(r.respostas))
+  const lidas = liberacoesDasRespostas(r.respostas.map(x => guardada(x.contaMcpai, { pix: x.pix, despesa: x.despesa, despesaDesde: x.despesaDesde })))
+  assert.equal(conversaoConfere(r.deHoje, lidas).confere, true)
 })

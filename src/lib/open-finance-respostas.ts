@@ -48,8 +48,7 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
 
   // O grupo da linha, não o ativo do menu: ação sobre um registro decide pelo grupo dele (ADR-0022).
   if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) throw new RecusaUsuario(MENSAGEM_LIBERACAO_DESLIGADA)
-  const [convertido] = await tx.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupo.id))
-  if (!convertido) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
+  if (!(await grupoConvertido(tx, grupo.id))) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
 
   const decisao = respostaDoPedido(pedido, { ...linha, titularDeOutraRede: await titularDeOutraRede(tx, grupo.contaId, linha.titularDocumento) }, await grupoComSim(tx, grupo.id, linha.contaMcpai))
   if (!decisao.ok) throw new RecusaUsuario(decisao.erro)
@@ -72,9 +71,15 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
   await registrarAcaoSensivel({ tipo: 'opcao_grupo_alterada', usuarioId, grupoId: grupo.id, detalhe: { opcao: 'open_finance_resposta', linhaId: linha.id, de, para: nova } }, tx)
 }
 
+/** O grupo já foi convertido para as respostas por conta (há o marcador da 0250). Só a conversão grava o marcador. */
+export async function grupoConvertido(exec: Pick<typeof db, 'select'>, grupoId: string): Promise<boolean> {
+  const [marca] = await exec.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupoId))
+  return !!marca
+}
+
 // Titular que é CNPJ de loja de outra Rede (ativo ou não): a conta é de outra empresa e não recebe resposta aqui. CPF e CNPJ fora do
 // MOVA não casam com nenhum CNPJ guardado.
-async function titularDeOutraRede(tx: Tx, contaId: string, documento: string | null): Promise<boolean> {
+export async function titularDeOutraRede(tx: Tx, contaId: string, documento: string | null): Promise<boolean> {
   if (!documento) return false
   const [achado] = await tx.select({ id: cnpjsGrupo.id }).from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
@@ -99,7 +104,7 @@ const TEM_SIM = {
   despesa: sql`${openFinanceContas.despesa} and not ${openFinanceContas.legadoDespesa}`,
 }
 
-// Exportada só para o teste de plano ler o SQL real que o Salvar monta, não uma cópia dele.
+// Exportada para o teste de plano ler o SQL real que o Salvar monta, e para a conversão do grupo usar a mesma busca.
 export function buscaDoSim(tx: Tx, pergunta: keyof typeof TEM_SIM, grupoId: string, contaMcpai: string) {
   return tx.select({ nome: grupos.nome }).from(openFinanceContas)
     .innerJoin(grupos, eq(grupos.id, openFinanceContas.grupoId))
