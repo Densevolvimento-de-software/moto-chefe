@@ -187,7 +187,8 @@ export const ITENS: ItemNav[] = [
   // o admin_rede também; a sessão o traduz para admin_socio antes de chegar aqui.
   { id: 'cargos',         href: '/admin/usuarios#cargos', label: 'Gerenciar cargos', icon: BadgeCheck, categoria: 'configuracao', secao: 'Acesso', papeis: SUPER, liberavelPara: ['admin_socio', 'admin_rede'], oculto: true, semTela: true, soAdminGeralLibera: true },
   // Só pelo papel: a tela troca o PIX dos colegas, para onde vai o pagamento (#680).
-  { id: 'dados-funcionarios', href: '/admin/dados-funcionarios', label: 'Dados de Funcionários', icon: IdCard, categoria: 'configuracao', secao: 'Acesso', papeis: ADMINS, soPeloPapel: true },
+  // Aba de Usuários: o menu monta a entrada em itensDoUsuario (navegacao-servidor.ts); a rota segue liberada.
+  { id: 'dados-funcionarios', href: '/admin/dados-funcionarios', label: 'Dados de Funcionários', icon: IdCard, categoria: 'configuracao', secao: 'Acesso', papeis: ADMINS, soPeloPapel: true, oculto: true },
   { id: 'notas-fiscais',  href: '/admin/notas-fiscais', label: 'Notas Fiscais', icon: ReceiptText,   categoria: 'configuracao', secao: 'Fiscal e documentos', papeis: ADMINS },
   { id: 'bling',          href: '/admin/bling',    label: 'Bling',             icon: Settings2,     categoria: 'configuracao', secao: 'Fiscal e documentos', papeis: SUPER, soAdminGeral: true, oculto: true },
   // aux_adm vê o contrato do grupo para orientar a loja; só sócio e admin_geral editam.
@@ -293,6 +294,11 @@ export function acessaModulo(usuario: UsuarioNav, id: string): boolean {
  * junto com a rota irmã "/admin/motochefe/chave". Subrota de detalhe (ex.: /estoque/<id>) continua no item pai.
  */
 export function rotaAtivaDoMenu(caminho: string, rotas: string[]): string | null {
+  // Dados dos funcionários é aba de Usuários e não tem item próprio no menu: a rota acende Usuários.
+  const usuarios = '/admin/usuarios'
+  const dados = '/admin/dados-funcionarios'
+  const naAbaDados = caminho === dados || caminho.startsWith(`${dados}/`)
+  if (naAbaDados && !rotas.includes(dados) && rotas.includes(usuarios)) caminho = usuarios
   let melhor: string | null = null
   for (const rota of rotas) {
     const casa = caminho === rota || caminho.startsWith(`${rota}/`)

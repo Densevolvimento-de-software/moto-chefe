@@ -20,7 +20,7 @@ import { cobrarAdesao } from '@/lib/mensalidade/link'
 import { veFaixaDaMensalidade } from '@/lib/mensalidade/regras'
 import { hojeBrt } from '@/lib/data-venda'
 import { AvisoMensalidade } from '@/components/layout/aviso-mensalidade'
-import { itensDoUsuario } from '@/lib/navegacao-servidor'
+import { itensDoUsuario, podeVerContas, podeVerDados } from '@/lib/navegacao-servidor'
 import { AvisosDoAcesso } from './components/avisos-do-acesso'
 import { buscarComunicadosNaoLidosAction } from './admin/comunicados/actions'
 import { BotaoTema } from '@/components/theme-provider'
@@ -117,15 +117,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
   })()
   const itensIds = (await itensDoUsuario(usuario)).map(i => i.id)
+  // Direção do item Usuários, calculada no servidor (string serializável); o ID autorizado em itensIds não muda.
+  const hrefUsuarios = podeVerContas(usuario)
+    ? '/admin/usuarios'
+    : podeVerDados(usuario)
+      ? '/admin/dados-funcionarios'
+      : null
   // Só o rótulo do rodapé: o papel gravado (admin_rede), não o que governa as permissões.
   const usuarioMenu = { nome: usuario.nome, email: usuario.email, papel: usuario.papelReal, cargoNome: usuario.cargoNome }
 
   return (
     <Providers>
       <div className="flex min-h-screen bg-background">
-        <Sidebar itensIds={itensIds} conecta={usuario.conecta} usuario={usuarioMenu} recolhidaInicial={recolhida} />
+        <Sidebar itensIds={itensIds} hrefUsuarios={hrefUsuarios} conecta={usuario.conecta} usuario={usuarioMenu} recolhidaInicial={recolhida} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <MenuMobile itensIds={itensIds} conecta={usuario.conecta} usuario={usuarioMenu} />
+          <MenuMobile itensIds={itensIds} hrefUsuarios={hrefUsuarios} conecta={usuario.conecta} usuario={usuarioMenu} />
           <GroupSelector usuario={usuario} />
           <BotaoTema local="canto" />
           {faixa && grupoAtivo && <AvisoMensalidade situacao={mensalidade} grupoAtivo={grupoAtivo.nome} hoje={hojeBrt()} />}

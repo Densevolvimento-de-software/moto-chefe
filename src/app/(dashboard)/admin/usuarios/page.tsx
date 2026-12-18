@@ -12,6 +12,7 @@ import { contaDoGrupoAtivo } from '@/lib/grupo'
 import { acessosDeFora, gruposLiberaveis, liberacoesPorUsuario } from '@/lib/grupos-liberados-admin'
 import { nomesDasContas } from '@/lib/conta'
 import { lojasComNfLiberada } from '@/lib/nf-saida-vendedor-lista'
+import { UsuariosAbas } from '../components/usuarios-abas'
 
 export default async function UsuariosPage() {
   await exigirAcessoPagina('/admin/usuarios')
@@ -48,6 +49,7 @@ export default async function UsuariosPage() {
   return (
     <SuperAdminGuard href="/admin/usuarios">
       <div className="space-y-2">
+        <UsuariosAbas ativa="contas" usuario={usuario} />
         <div>
           <h1 className="text-2xl font-bold">Usuários</h1>
           <p className="text-muted-foreground text-sm">Quem acessa o MOVA e o que cada um pode fazer.</p>

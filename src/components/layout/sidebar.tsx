@@ -14,6 +14,7 @@ import { PesquisaTelas } from './pesquisa-telas'
 
 type Props = {
   itensIds: string[]
+  hrefUsuarios: string | null
   conecta: string | null
   usuario: UsuarioMenu
   recolhidaInicial: boolean
@@ -37,9 +38,11 @@ function Icone() {
   )
 }
 
-function usarItens(itensIds: string[]) {
+function usarItens(itensIds: string[], hrefUsuarios: string | null) {
   const permitidos = new Set(itensIds)
-  return ITENS.filter(i => permitidos.has(i.id))
+  return ITENS.filter(i => permitidos.has(i.id)).map(i =>
+    i.id === 'usuarios' && hrefUsuarios ? { ...i, href: hrefUsuarios } : i,
+  )
 }
 
 function linkCls(on: boolean) {
@@ -109,10 +112,10 @@ function ListaNav({ itens, conecta, onNavegar }: { itens: ItemNav[]; conecta: st
 }
 
 /** Barra lateral do desktop (lg+). Recolher fica num cookie para o servidor já renderizar certo. */
-export function Sidebar({ itensIds, conecta, usuario, recolhidaInicial }: Props) {
+export function Sidebar({ itensIds, hrefUsuarios, conecta, usuario, recolhidaInicial }: Props) {
   const pathname = usePathname()
   const [recolhida, setRecolhida] = useState(recolhidaInicial)
-  const itens = usarItens(itensIds)
+  const itens = usarItens(itensIds, hrefUsuarios)
   const rotaAtiva = rotaAtivaDoMenu(pathname, itens.map(i => i.href))
   // Só abre/renderiza o Conecta se for http(s): evita esquemas perigosos (javascript: etc.).
   const conectaSeguro = conecta && /^https?:\/\//i.test(conecta) ? conecta : null
@@ -176,9 +179,9 @@ export function Sidebar({ itensIds, conecta, usuario, recolhidaInicial }: Props)
 }
 
 /** Topo do celular/tablet (< lg): botão do menu, que abre a gaveta com a mesma lista. */
-export function MenuMobile({ itensIds, conecta, usuario }: Omit<Props, 'recolhidaInicial'>) {
+export function MenuMobile({ itensIds, hrefUsuarios, conecta, usuario }: Omit<Props, 'recolhidaInicial'>) {
   const [aberto, setAberto] = useState(false)
-  const itens = usarItens(itensIds)
+  const itens = usarItens(itensIds, hrefUsuarios)
   const conectaSeguro = conecta && /^https?:\/\//i.test(conecta) ? conecta : null
   return (
     <>
