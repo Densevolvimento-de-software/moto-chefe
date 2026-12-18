@@ -132,8 +132,8 @@ async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: 
 
 // T3 (4d): o grupo da MESMA Rede, ativo e ainda não convertido, segue lendo o jeito de hoje (PIX e Despesas ainda não leem as respostas dele) e
 // pode já ter a conta, sem nenhum "Sim" gravado que os índices da 0249 enxerguem. Trava pela regra de hoje, avaliada sobre a linha guardada
-// (`contaGuardadaNoJeitoDeHoje`). A configuração de cada grupo é lida por `leitor`: dentro do Salvar, pela mesma transação. Uma consulta por grupo,
-// nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
+// (`contaGuardadaNoJeitoDeHoje`). A configuração de cada grupo é lida por `leitor`: dentro do Salvar, pela mesma transação (os outros grupos não
+// são trancados: um Editar grupo de H que chega no meio do Salvar não é visto). Uma consulta por grupo, nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
 async function simsDeHoje(leitor: Leitor, grupo: GrupoDaBusca, linhas: ContaGuardadaParaTrava[]): Promise<SimsPorPergunta> {
   const achados: SimsPorPergunta = { pix: new Map(), despesa: new Map() }
   if (!linhas.some(l => l.tipo === 'corrente')) return achados
@@ -164,8 +164,8 @@ async function travasDeOutrosGrupos(leitor: Leitor, grupo: GrupoDaBusca, linhas:
 }
 
 /**
- * Para as linhas pedidas deste grupo, o outro grupo (e a Rede dele) que já tem "Sim" no PIX e em Despesas, por pergunta; só entram as linhas com
- * alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Só a página do Admin Geral chama, depois de conferir o papel:
+ * Para as linhas pedidas deste grupo, o outro grupo (e a Rede dele) que já tem "Sim" no PIX e em Despesas, ou que ainda não foi convertido e já tem a
+ * conta pelo jeito de hoje (T3), por pergunta; só entram as linhas com alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Só a página do Admin Geral chama, depois de conferir o papel:
  * o nome de outro grupo e de outra Rede não sai para mais ninguém. A linha tem de ser deste grupo e desta Conta.
  */
 export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: readonly string[]): Promise<Map<string, TravasDaConta>> {
