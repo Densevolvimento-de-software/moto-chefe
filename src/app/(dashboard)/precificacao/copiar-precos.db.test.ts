@@ -8,6 +8,7 @@ import { apagarContasSemeadas, cnpjDeTeste, semearCd, semearContaBase, semearGru
 import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { ate } from '@/test/corrida'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -31,6 +32,7 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let execRows: Db['execRows']
 let acoes: typeof import('./actions')
+let travarPrecificacaoDaLoja: typeof import('@/lib/tabela-preco-padrao')['travarPrecificacaoDaLoja']
 let soltarTrava: (() => Promise<void>) | undefined
 
 const PREFIXO = 'CP932'
@@ -43,6 +45,7 @@ const DESLIGADA = { ok: false as const, erro: MENSAGEM_LIBERACAO_DESLIGADA }
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   acoes = await import('./actions')
+  ;({ travarPrecificacaoDaLoja } = await import('@/lib/tabela-preco-padrao'))
   soltarTrava = await travarChaveDeTeste()
   const a = await semearContaBase(db, { prefixo: PREFIXO, nome: 'A', cnpj: cnpjDeTeste() })
   const b = await semearContaBase(db, { prefixo: PREFIXO, nome: 'B', cnpj: cnpjDeTeste() })
@@ -284,6 +287,43 @@ test('o log registra uma linha com a origem, as lojas e as contagens, sem preço
     lojas: [{ lojaId: s.d1, nome: NOMES.d1, mudam: 3, iguais: 0, fora: 1 }, { lojaId: s.d2, nome: NOMES.d2, mudam: 2, iguais: 1, fora: 1 }],
   })
   assert.doesNotMatch(JSON.stringify(linha.detalhe), /7990|8490|4990/)
+})
+
+// Quem salva (precificacao-modelos) ou importa preço da loja segura a trava `precificacao_loja:<id>` até confirmar. Aqui "outra gravação" faz o mesmo na origem
+// e muda um preço dela. Prova: a sessão da cópia fica bloqueada por ela e, quando ela confirma, o preço novo vai para os destinos, também para o que ainda
+// tinha o preço antigo da origem (que um plano feito antes da trava daria como "igual").
+test('com outra gravação segurando a trava de preços da origem, a cópia espera e leva o preço que a outra gravou', async () => {
+  let travou!: () => void
+  const aTravaEstaComEla = new Promise<void>(r => { travou = r })
+  let soltar!: () => void
+  const podeSoltar = new Promise<void>(r => { soltar = r })
+  let pidDaOutra = 0
+  const outraGravacao = db.transaction(async tx => {
+    await travarPrecificacaoDaLoja(tx, s.origem)
+    pidDaOutra = Number(((await tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] }).rows[0].pid)
+    await tx.execute(sql`update precificacao_loja set valor_minimo = '8888.00' where loja_id = ${s.origem} and nome = ${M2.nome}`)
+    travou()
+    await podeSoltar
+  })
+  await aTravaEstaComEla
+  let copia: ReturnType<typeof copiar> | undefined
+  try {
+    copia = copiar(s.origem, [s.d1, s.d2])
+    await ate(async () => (await execRows(sql`select pid from pg_stat_activity where ${pidDaOutra} = any(pg_blocking_pids(pid))`)).length > 0, 'a cópia esperar a trava da origem')
+    const m2DaD2 = async () => camposDe(await fotografar(s.d2), s.d2).find(l => l.nome === M2.nome)?.valor_minimo
+    assert.equal(await m2DaD2(), '8490.00', 'enquanto espera, nada foi gravado')
+    assert.deepEqual(await logsDoGrupoA(), [])
+    soltar()
+    await outraGravacao
+    const r = await copia
+    assert.equal(r.ok && r.dados.lojas.find(l => l.lojaId === s.d2)?.mudam, 3, 'o M2 da D2, que era igual ao antigo da origem, conta como mudança')
+    assert.equal(await m2DaD2(), '8888.00')
+    assert.deepEqual(camposDe(await fotografar(s.d1), s.d1).find(l => l.nome === M2.nome)?.valor_minimo, '8888.00')
+  } finally {
+    soltar()
+    await outraGravacao.catch(() => {})
+    await copia?.catch(() => {})
+  }
 })
 
 test('tudo ou nada: se o insert no log falha (usuário que não é UUID), a cópia não deixa nenhum preço gravado', async () => {

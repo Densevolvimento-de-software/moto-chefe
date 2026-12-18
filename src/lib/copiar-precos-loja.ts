@@ -77,8 +77,9 @@ export async function copiarPrecos(
 ): Promise<PreviaDaCopia> {
   return exec.transaction(async tx => {
     const { origem, destinos } = await conferirLojas(tx, dados.grupo, dados.origemId, dados.pedidas)
+    // A origem também: quem salva ou importa preço dela segura a mesma trava, então o plano e o `update` leem a mesma origem.
     // Em ordem de id: duas cópias que se cruzam esperam uma pela outra em vez de travar juntas.
-    for (const id of destinos.map(d => d.id).sort()) await travarPrecificacaoDaLoja(tx, id)
+    for (const id of [origem.id, ...destinos.map(d => d.id)].sort()) await travarPrecificacaoDaLoja(tx, id)
     const { previa, trocar } = await planejar(tx, origem, destinos)
 
     if (trocar.length > 0) {
