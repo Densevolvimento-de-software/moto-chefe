@@ -1,5 +1,6 @@
 // Frases do resultado da conversão (#634, PR4c): a rota devolve só códigos e contagens (nunca nome, id ou final de conta), e o texto de cada
 // motivo mora aqui, numa tabela só. Cada recusa diz o motivo, o que fazer e que nada mudou; com 2 motivos ou mais, uma chamada e um item por motivo.
+import { FALHA_AO_FALAR_COM_O_SERVIDOR } from '@/hooks/use-acao-demorada'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import type { Contagens, MotivoDaRecusa } from '@/lib/open-finance-conversao'
 import type { ResultadoDaConversaoNoGrupo } from '@/lib/open-finance-conversao-gravacao'
@@ -54,11 +55,20 @@ const erro = (frase: string, itens: string[] = []): FraseDoResultado => ({ tipo:
 
 const FRASE_JA_CONVERTIDO = `Este grupo já foi convertido. ${NADA_MUDOU}`
 const FRASE_DESCARTADA = `A lista mudou durante a conversão. ${NADA_MUDOU} Converta de novo.`
-const FRASE_DESLIGADA = `A liberação deste grupo foi desligada durante a conversão. ${NADA_MUDOU} Atualize a página.`
+// A rota devolve o mesmo 403 com a Liberação já desligada antes do clique e desligada durante a leitura: a frase vale para os dois.
+const FRASE_DESLIGADA = `A liberação deste grupo está desligada. ${NADA_MUDOU} Atualize a página.`
+// Resposta que a rota não manda (corpo vazio, HTML, situação nova, rede caída): o pedido pode ter gravado, então não diz "Nada mudou.".
+const FRASE_SEM_RESULTADO = 'Não deu para saber o resultado. Atualize a página para ver se o grupo foi convertido.'
 
-/** O que a tela escreve para o que a rota devolveu. A falha traz a frase do servidor (`FRASE_CONVERSAO_FALHOU`), que a tela só repassa. */
-export function fraseDoResultado(r: ResultadoDaConversaoNoGrupo): FraseDoResultado {
-  switch (r.situacao) {
+const motivoConhecido = (m: unknown) => m === 'ja_convertido' || (typeof m === 'string' && Object.hasOwn(MOTIVOS, m))
+
+/**
+ * O que a tela escreve para o que a rota devolveu. A falha traz a frase do servidor (`FRASE_CONVERSAO_FALHOU`), que a tela só repassa.
+ * O corpo vem da rede, e só o tipo diz que segue o contrato: situação ou motivo que a tela não conhece (um deploy do servidor na frente do navegador,
+ * por exemplo) cai em `FRASE_SEM_RESULTADO`, nunca quebra a tela.
+ */
+export function fraseDoResultado(r: ResultadoDaConversaoNoGrupo | null): FraseDoResultado {
+  switch (r?.situacao) {
     case 'convertido':
       return { tipo: 'sucesso', frase: `Convertido: ${plural(r.contagens.pix, 'conta no PIX', 'contas no PIX')} e ${r.contagens.despesa} em Despesas. Agora dá para responder cada conta.` }
     case 'descartada':
@@ -68,18 +78,22 @@ export function fraseDoResultado(r: ResultadoDaConversaoNoGrupo): FraseDoResulta
     case 'falhou':
       return erro(r.erro)
     case 'recusada': {
+      if (!Array.isArray(r.motivos) || r.motivos.length === 0 || !r.motivos.every(motivoConhecido)) return erro(FRASE_SEM_RESULTADO)
       if (r.motivos.length === 1 && r.motivos[0] === 'ja_convertido') return erro(FRASE_JA_CONVERTIDO)
       const partes = r.motivos.flatMap(m => (m === 'ja_convertido' ? [] : [MOTIVOS[m](r.contagens ?? SEM_CONTAGEM)]))
       if (partes.length === 1) return erro(`Não convertido: ${partes[0].motivo} ${partes[0].fazer} ${NADA_MUDOU}`)
       return erro(`Não convertido, por ${partes.length} motivos. ${NADA_MUDOU}`, partes.map(p => `${comMaiuscula(p.motivo)} ${p.fazer}`))
     }
+    default:
+      return erro(FRASE_SEM_RESULTADO)
   }
 }
 
 /**
- * A recusa da rota (sessão, papel, Liberação), que vem só com `error`. A Liberação desligada tem frase própria: a rota a devolve igual
- * antes e durante a leitura (nunca como `desligada`), então é a mensagem dela que a identifica.
+ * A recusa da rota (sessão, papel, Liberação), que vem só com `error`, e a falha do hook (a rota não respondeu). A Liberação desligada tem frase
+ * própria: a rota a devolve igual antes e durante a leitura (nunca como `desligada`), então é a mensagem dela que a identifica.
  */
 export function fraseDaRecusaDaRota(mensagem: string): FraseDoResultado {
-  return mensagem === MENSAGEM_LIBERACAO_DESLIGADA ? erro(FRASE_DESLIGADA) : erro(mensagem)
+  if (mensagem === MENSAGEM_LIBERACAO_DESLIGADA) return erro(FRASE_DESLIGADA)
+  return erro(mensagem === FALHA_AO_FALAR_COM_O_SERVIDOR ? FRASE_SEM_RESULTADO : mensagem)
 }

@@ -32,6 +32,8 @@ afterEach(async () => {
 const ROTA_LEITURA = '/api/admin/open-finance'
 const ROTA_CONVERSAO = '/api/admin/open-finance/conversao'
 const FRASE_CONVERTER = 'Converta este grupo antes de responder.'
+const FRASE_DESLIGADA = 'A liberação deste grupo está desligada. Nada mudou. Atualize a página.'
+const FRASE_SEM_RESULTADO = 'Não deu para saber o resultado. Atualize a página para ver se o grupo foi convertido.'
 const AJUDA = 'Copia para as respostas das contas o jeito de hoje do PIX e das Despesas. Só grava se ficar igual.'
 const MARCA = 'Convertido em 17/12/2026 às 16h40 por Admin Exemplo'
 const LIDA = { ok: true, situacao: 'lida' }
@@ -48,12 +50,13 @@ type Props = ComponentProps<typeof import('./contas-do-grupo')['ContasDoGrupo']>
 const PROPS: Props = { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: false, marcaDaConversao: null, linhas: LINHAS, presentes: 1, ultimaLeitura: '18/12/2026 às 09h12' }
 
 type Chamada = { url: string; corpo: unknown }
-// A conversão responde `conversao`; a leitura, `leitura`. Cada resposta pode ser o corpo da rota ou um erro de rede.
+// A conversão responde `conversao`; a leitura, `leitura`. Cada resposta pode ser o corpo da rota, um erro de rede (Error) ou um corpo que não é JSON (SyntaxError).
 function rotas(conversao: unknown, leitura: unknown = LIDA) {
   const chamadas: Chamada[] = []
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     chamadas.push({ url, corpo: JSON.parse(String(init.body)) })
     const corpo = url === ROTA_CONVERSAO ? conversao : leitura
+    if (corpo instanceof SyntaxError) return { json: async () => { throw corpo } }
     if (corpo instanceof Error) throw corpo
     return { json: async () => corpo }
   }) as unknown as typeof fetch
@@ -213,10 +216,15 @@ test('dois motivos: uma chamada "Nada mudou." e um item por motivo, dentro do al
 const OUTROS_RESULTADOS: [string, unknown, string][] = [
   ['lista descartada', { ok: false, situacao: 'descartada' }, 'A lista mudou durante a conversão. Nada mudou. Converta de novo.'],
   ['falha da leitura (a frase é a do servidor)', { ok: false, situacao: 'falhou', erro: 'Não deu para ler agora. Nada mudou. Tente de novo.' }, 'Não deu para ler agora. Nada mudou. Tente de novo.'],
-  ['liberação desligada durante a conversão', { ok: false, situacao: 'desligada' }, 'A liberação deste grupo foi desligada durante a conversão. Nada mudou. Atualize a página.'],
-  ['liberação desligada, como a rota a devolve (403 com a frase da Liberação)', { error: MENSAGEM_LIBERACAO_DESLIGADA }, 'A liberação deste grupo foi desligada durante a conversão. Nada mudou. Atualize a página.'],
+  ['liberação desligada, como a rota a devolve (403 com a frase da Liberação)', { error: MENSAGEM_LIBERACAO_DESLIGADA }, FRASE_DESLIGADA],
+  ['liberação desligada durante a conversão (corpo que a rota não manda)', { ok: false, situacao: 'desligada' }, FRASE_DESLIGADA],
   ['recusa da rota (papel)', { error: 'Acesso restrito ao Admin Geral' }, 'Acesso restrito ao Admin Geral'],
-  ['falha de rede', new Error('rede caiu'), 'falha ao falar com o servidor'],
+  // Fora do contrato: nunca quebra a tela nem deixa o botão sem frase, e não afirma "Nada mudou." (o pedido pode ter gravado).
+  ['resposta null', null, FRASE_SEM_RESULTADO],
+  ['resposta {}', {}, FRASE_SEM_RESULTADO],
+  ['situação desconhecida', { ok: true, situacao: 'situacao_nova' }, FRASE_SEM_RESULTADO],
+  ['corpo que não é JSON (HTML ou vazio)', new SyntaxError('Unexpected token <'), FRASE_SEM_RESULTADO],
+  ['falha de rede', new Error('rede caiu'), FRASE_SEM_RESULTADO],
 ]
 for (const [nome, corpo, frase] of OUTROS_RESULTADOS) {
   test(`${nome}: a frase aparece em role=alert dentro do quadro, o botão volta e a lista recarrega`, async () => {

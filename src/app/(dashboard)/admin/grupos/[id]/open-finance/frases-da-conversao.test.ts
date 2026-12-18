@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import type { Contagens, MotivoDaRecusa } from '@/lib/open-finance-conversao'
 import type { ResultadoDaConversaoNoGrupo } from '@/lib/open-finance-conversao-gravacao'
+import { FALHA_AO_FALAR_COM_O_SERVIDOR } from '@/hooks/use-acao-demorada'
 import { fraseDaRecusaDaRota, fraseDoResultado } from './frases-da-conversao'
 
 const ZERO: Contagens = { contas: 6, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
@@ -76,10 +77,13 @@ test('mais de um motivo: uma chamada com "Nada mudou." uma vez e um item por mot
   assert.equal(tres.tipo === 'erro' && tres.itens[0], 'O grupo está inativo. Ative o grupo em Editar grupo e converta de novo.')
 })
 
-test('lista descartada, liberação desligada durante a conversão e falha: "Nada mudou." e o que fazer', () => {
+const FRASE_SEM_RESULTADO = 'Não deu para saber o resultado. Atualize a página para ver se o grupo foi convertido.'
+const FRASE_DESLIGADA = 'A liberação deste grupo está desligada. Nada mudou. Atualize a página.'
+
+test('lista descartada, liberação desligada e falha: "Nada mudou." e o que fazer', () => {
   assert.deepEqual(fraseDoResultado({ ok: false, situacao: 'descartada' }), { tipo: 'erro', frase: 'A lista mudou durante a conversão. Nada mudou. Converta de novo.', itens: [] })
   assert.deepEqual(fraseDoResultado({ ok: false, situacao: 'desligada' }), {
-    tipo: 'erro', frase: 'A liberação deste grupo foi desligada durante a conversão. Nada mudou. Atualize a página.', itens: [],
+    tipo: 'erro', frase: FRASE_DESLIGADA, itens: [],
   })
   // A frase da falha é a do servidor (`FRASE_CONVERSAO_FALHOU`), que já diz "Nada mudou.": a tela só a repassa.
   assert.deepEqual(fraseDoResultado({ ok: false, situacao: 'falhou', erro: 'Não deu para ler agora. Nada mudou. Tente de novo.' }), {
@@ -87,8 +91,20 @@ test('lista descartada, liberação desligada durante a conversão e falha: "Nad
   })
 })
 
-test('recusa da rota: a Liberação desligada vira a frase da liberação desligada; sessão e papel ficam com a frase da rota', () => {
-  assert.deepEqual(fraseDaRecusaDaRota(MENSAGEM_LIBERACAO_DESLIGADA), fraseDoResultado({ ok: false, situacao: 'desligada' }))
+test('recusa da rota: a Liberação desligada vira a frase neutra (vale antes e durante a conversão); sessão e papel ficam com a frase da rota', () => {
+  assert.deepEqual(fraseDaRecusaDaRota(MENSAGEM_LIBERACAO_DESLIGADA), { tipo: 'erro', frase: FRASE_DESLIGADA, itens: [] })
   assert.deepEqual(fraseDaRecusaDaRota('Acesso restrito ao Admin Geral'), { tipo: 'erro', frase: 'Acesso restrito ao Admin Geral', itens: [] })
-  assert.deepEqual(fraseDaRecusaDaRota('falha ao falar com o servidor'), { tipo: 'erro', frase: 'falha ao falar com o servidor', itens: [] })
+})
+
+// Rede caída, HTML e corpo vazio chegam pelo hook como a falha dele; a resposta que a rota não manda (null, {}, situação nova) chega como "ok".
+test('resposta fora do contrato: uma frase só, que não afirma "Nada mudou." (o pedido pode ter gravado) e nunca quebra', () => {
+  const fora = (r: unknown) => fraseDoResultado(r as ResultadoDaConversaoNoGrupo)
+  const esperada = { tipo: 'erro', frase: FRASE_SEM_RESULTADO, itens: [] }
+  assert.deepEqual(fraseDoResultado(null), esperada)
+  assert.deepEqual(fora({}), esperada)
+  assert.deepEqual(fora({ ok: true, situacao: 'situacao_nova' }), esperada)
+  assert.deepEqual(fora({ ok: false, situacao: 'recusada' }), esperada, 'recusa sem a lista de motivos')
+  assert.deepEqual(fora({ ok: false, situacao: 'recusada', motivos: [] }), esperada, 'recusa com a lista vazia')
+  assert.deepEqual(fora({ ok: false, situacao: 'recusada', motivos: ['motivo_novo'], contagens: null }), esperada, 'recusa com um motivo que a tela não conhece')
+  assert.deepEqual(fraseDaRecusaDaRota(FALHA_AO_FALAR_COM_O_SERVIDOR), esperada, 'rede caída, HTML ou corpo vazio')
 })
