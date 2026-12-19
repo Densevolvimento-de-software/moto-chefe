@@ -8,16 +8,16 @@ const HOJE = '2026-12-19'
 
 const loja = (id: string, o: Partial<LojaLida> = {}): LojaLida => ({
   id, nome: `Loja ${id}`, tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: true,
-  valor_mensal: '310.00', taxa_ficha: '650.00', em_cobranca: true, que_paga: true, ...o,
+  valor_mensal: '310.00', taxa_ficha: '650.00', primeira_competencia: '2026-10', contrato_assinado: true, que_paga: true, ...o,
 })
 // Estados que não cobram, com a ficha que cada um tem de verdade (sem ficha não há valor nem taxa).
-const SEM_FICHA = { elegivel: false, tem_ficha: false, tem_valor: false, valor_mensal: null, taxa_ficha: null, em_cobranca: false } as const
-const SEM_VALOR = { elegivel: false, tem_valor: false, valor_mensal: null, em_cobranca: false } as const
-const SEM_ACESSO = { elegivel: false, teve_primeiro_acesso: false, em_cobranca: false, que_paga: false } as const
+const SEM_FICHA = { elegivel: false, tem_ficha: false, tem_valor: false, valor_mensal: null, taxa_ficha: null, primeira_competencia: null, contrato_assinado: false } as const
+const SEM_VALOR = { elegivel: false, tem_valor: false, valor_mensal: null, primeira_competencia: null } as const
+const SEM_ACESSO = { elegivel: false, teve_primeiro_acesso: false, primeira_competencia: null, que_paga: false } as const
 // `que_paga` é o `lojaQuePaga` + `grupoQuePaga` do cron: CD e grupo isento nunca pagam, e o 1º acesso é condição do grupo.
 const ISENTA = { isento: true, que_paga: false, ...SEM_FICHA } as const
 const CD = { tipo: 'cd', que_paga: false, ...SEM_FICHA } as const
-const NUNCA_COBRADA = { em_cobranca: false } as const
+const NUNCA_COBRADA = { primeira_competencia: null } as const
 const cobranca = (lojaId: string, o: Partial<CobrancaLida> = {}): CobrancaLida => ({
   loja_id: lojaId, status: 'aberta', vencimento: '2026-12-25', valor: '499.00', taxa_implantacao: '0.00', ...o,
 })
@@ -25,7 +25,7 @@ const adesao = (lojaId: string, o: Partial<AdesaoLida> = {}): AdesaoLida => ({
   loja_id: lojaId, status: 'aberta', valor: '399.00', pago_em: null, ...o,
 })
 const resumir = (lojas: LojaLida[], cobrancas: CobrancaLida[] = [], adesoes: AdesaoLida[] = []) =>
-  resumirSaudeFinanceira({ lojas, cobrancas, adesoes }, HOJE)
+  resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas: [] }, HOJE)
 
 test('situação da loja: conta ativas (sem o CD), CD e cada pendência, cada loja numa só; a tabela tem as elegíveis', () => {
   const r = resumir([
@@ -41,7 +41,7 @@ test('situação da loja: conta ativas (sem o CD), CD e cada pendência, cada lo
 })
 
 test('loja não elegível sem motivo conhecido (o critério do cron mudou) conta em "outros" e em pendentes, sem derrubar o resumo', () => {
-  const r = resumir([loja('a'), loja('x', { elegivel: false, em_cobranca: false })])
+  const r = resumir([loja('a'), loja('x', { elegivel: false, primeira_competencia: null })])
   assert.deepEqual(r.lojas, { ativas: 2, cds: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 1 })
   assert.equal(r.visaoGeral.pendentes, 1)
   assert.deepEqual(r.tabela.map(l => l.lojaId), ['a'])
@@ -138,7 +138,7 @@ test('visão geral, classe por loja: com cobrança gerada, isentas (com o CD) e 
     loja('sem-ficha', SEM_FICHA),
     loja('sem-valor', SEM_VALOR),
     loja('sem-acesso', SEM_ACESSO),
-    loja('outro', { elegivel: false, em_cobranca: false }),
+    loja('outro', { elegivel: false, primeira_competencia: null }),
   ])
   const v = r.visaoGeral
   assert.equal(v.unidades, 8)
@@ -196,7 +196,7 @@ test('visão geral, adesões pendentes: taxa da ficha de quem ainda não tem cob
       loja('taxa-nula', { taxa_ficha: null, ...NUNCA_COBRADA }),
       loja('aberta', { taxa_ficha: '300.50', ...NUNCA_COBRADA }),
       loja('paga', { taxa_ficha: '500.00', ...NUNCA_COBRADA }),
-      loja('ja-cobrada-sem-acesso', { taxa_ficha: '420.00', em_cobranca: true, elegivel: false, teve_primeiro_acesso: false, que_paga: false }),
+      loja('ja-cobrada-sem-acesso', { taxa_ficha: '420.00', primeira_competencia: '2026-10', elegivel: false, teve_primeiro_acesso: false, que_paga: false }),
       loja('em-cobranca', { taxa_ficha: '999.00' }),
     ],
     [],

@@ -3,7 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { competencia } from '@/lib/mensalidade/regras'
-import { grupoQuePaga, lojaCobravel, lojaQuePaga } from '@/lib/mensalidade/regime'
+import { fichasNaoCobradas } from '@/lib/mensalidade/ficha-sem-loja'
+import { grupoQuePaga, lojaCobravel, lojaQuePaga, versaoAssinadaDaAdesao } from '@/lib/mensalidade/regime'
 import { linhas, type Executor } from '@/lib/sql-linhas'
 import type { AdesaoLida, CobrancaLida, LeituraSaudeFinanceira, LojaLida } from './resumo'
 
@@ -19,7 +20,8 @@ export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Pro
            a.id is not null as tem_ficha, a.valor_mensal is not null as tem_valor, ${lojaCobravel} as elegivel,
            (${lojaQuePaga} and ${grupoQuePaga}) as que_paga,
            a.valor_mensal::text as valor_mensal, a.taxa_implantacao::text as taxa_ficha,
-           exists (select 1 from mensalidades m where m.loja_id = l.id and m.tipo = 'mensalidade' and m.status <> 'cancelada') as em_cobranca
+           (select min(m.competencia) from mensalidades m where m.loja_id = l.id and m.tipo = 'mensalidade' and m.status <> 'cancelada') as primeira_competencia,
+           ${versaoAssinadaDaAdesao} is not null as contrato_assinado
     from lojas l
     join grupos g on g.id = l.grupo_id
     left join mensalidade_config c on c.grupo_id = g.id
@@ -36,5 +38,5 @@ export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Pro
     from mensalidades
     where tipo = 'adesao' and status in ('aberta', 'paga')
   `)
-  return { lojas, cobrancas, adesoes }
+  return { lojas, cobrancas, adesoes, fichas: await fichasNaoCobradas(exec) }
 }

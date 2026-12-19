@@ -3,7 +3,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearAdesao, semearCd, semearContaBase, type Executor } from '@/test/semear-conta'
+import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearLoja, type Executor } from '@/test/semear-conta'
+import { fichasSemLojaDoCron } from '@/lib/mensalidade/ficha-sem-loja'
 import { resumirSaudeFinanceira } from './resumo'
 
 const url = process.env.TEST_DATABASE_URL
@@ -29,15 +30,23 @@ async function emTransacaoDesfeita(corpo: (tx: Tx) => Promise<void>) {
   await assert.rejects(db.transaction(async tx => { await corpo(tx); throw new Desfazer() }), Desfazer)
 }
 
-type OpcoesGrupo = { acesso?: boolean; isento?: boolean; ficha?: 'com-valor' | 'sem-valor' | 'sem-ficha'; grupoAtivo?: boolean; lojaAtiva?: boolean; valorMensal?: string; taxa?: string | null }
+type OpcoesGrupo = {
+  acesso?: boolean; isento?: boolean; ficha?: 'com-valor' | 'sem-valor' | 'sem-ficha' | 'sem-loja'; contrato?: 'assinado' | 'pendente'
+  grupoAtivo?: boolean; lojaAtiva?: boolean; valorMensal?: string; taxa?: string | null
+}
 
 /** Uma Conta com um grupo e a loja dele, no estado pedido. Devolve os ids para a asserção. */
-async function grupo(tx: Executor, nome: string, { acesso = true, isento = false, ficha = 'com-valor', grupoAtivo = true, lojaAtiva = true, valorMensal = '499', taxa }: OpcoesGrupo = {}) {
+async function grupo(tx: Executor, nome: string, { acesso = true, isento = false, ficha = 'com-valor', contrato, grupoAtivo = true, lojaAtiva = true, valorMensal = '499', taxa }: OpcoesGrupo = {}) {
   const base = await semearContaBase(tx, { prefixo: P, nome, cnpj: cnpjDeTeste() })
   await tx.execute(sql`update grupos set ativo = ${grupoAtivo}, primeiro_acesso_em = ${acesso ? sql`now() - interval '60 days'` : null} where id = ${base.grupoId}`)
   await tx.execute(sql`update lojas set ativa = ${lojaAtiva} where id = ${base.lojaId}`)
   if (isento) await tx.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${base.grupoId}, true)`)
-  if (ficha !== 'sem-ficha') await semearAdesao(tx, base, { lojaId: base.lojaId, valorMensal: ficha === 'sem-valor' ? null : valorMensal, taxa })
+  if (ficha !== 'sem-ficha') {
+    await semearAdesao(tx, base, {
+      lojaId: ficha === 'sem-loja' ? undefined : base.lojaId, valorMensal: ficha === 'sem-valor' ? null : valorMensal, taxa,
+      ...(contrato && { versao: 1 as const, statusContrato: contrato }),
+    })
+  }
   return base
 }
 
@@ -81,23 +90,66 @@ test('as lojas voltam classificadas pelo critério do cron, com o motivo de cada
   assert.equal(da(elegivel.lojaId)[0].nome, nomeDeTeste(P, 'Elegivel', 'Loja'))
 }))
 
-test('cada loja volta com o valor e a taxa da ficha e com a marca de já ter entrado em cobrança (mensalidade não cancelada, de qualquer mês)', () => emTransacaoDesfeita(async tx => {
+test('cada loja volta com o valor e a taxa da ficha e com a 1ª competência cobrada (a menor mensalidade não cancelada, de qualquer mês)', () => emTransacaoDesfeita(async tx => {
   const jaCobrada = await grupo(tx, 'JaCobrada', { valorMensal: '329.90', taxa: '650' })
+  const doisMeses = await grupo(tx, 'DoisMeses')
   const soCancelada = await grupo(tx, 'SoCancelada')
   const soAdesao = await grupo(tx, 'SoAdesaoPaga', { taxa: '0' })
   const semFicha = await grupo(tx, 'SemFichaV8', { ficha: 'sem-ficha' })
   const semValor = await grupo(tx, 'SemValorV8', { ficha: 'sem-valor', taxa: '700' })
   await cobranca(tx, jaCobrada, { competencia: '2026-10', status: 'paga', vencimento: '2026-10-20' })
-  await cobranca(tx, soCancelada, { status: 'cancelada' })
+  await cobranca(tx, doisMeses, { competencia: '2026-12', vencimento: dezembro(20) })
+  await cobranca(tx, doisMeses, { competencia: '2026-11', status: 'paga', vencimento: '2026-11-20' })
+  await cobranca(tx, soCancelada, { competencia: '2026-09', status: 'cancelada', vencimento: '2026-09-20' })
+  await cobranca(tx, soCancelada, { competencia: '2026-12', vencimento: dezembro(20) })
   await cobranca(tx, soAdesao, { tipo: 'adesao', status: 'paga', pagoEm: '2026-12-03T15:00:00Z' })
 
   const { lojas } = await lerSaudeFinanceira(HOJE, tx)
-  const ficha = (id: string) => { const l = lojas.find(x => x.id === id); return l && { valor_mensal: l.valor_mensal, taxa_ficha: l.taxa_ficha, em_cobranca: l.em_cobranca } }
-  assert.deepEqual(ficha(jaCobrada.lojaId), { valor_mensal: '329.90', taxa_ficha: '650.00', em_cobranca: true }, 'a mensalidade paga de outro mês já conta')
-  assert.deepEqual(ficha(soCancelada.lojaId), { valor_mensal: '499.00', taxa_ficha: '399.00', em_cobranca: false }, 'a cancelada não conta')
-  assert.deepEqual(ficha(soAdesao.lojaId), { valor_mensal: '499.00', taxa_ficha: '0.00', em_cobranca: false }, 'a adesão paga não é mensalidade')
-  assert.deepEqual(ficha(semFicha.lojaId), { valor_mensal: null, taxa_ficha: null, em_cobranca: false }, 'sem ficha, sem valor nem taxa')
-  assert.deepEqual(ficha(semValor.lojaId), { valor_mensal: null, taxa_ficha: '700.00', em_cobranca: false })
+  const ficha = (id: string) => { const l = lojas.find(x => x.id === id); return l && { valor_mensal: l.valor_mensal, taxa_ficha: l.taxa_ficha, primeira_competencia: l.primeira_competencia } }
+  assert.deepEqual(ficha(jaCobrada.lojaId), { valor_mensal: '329.90', taxa_ficha: '650.00', primeira_competencia: '2026-10' }, 'a mensalidade paga de outro mês já conta')
+  assert.deepEqual(ficha(doisMeses.lojaId), { valor_mensal: '499.00', taxa_ficha: '399.00', primeira_competencia: '2026-11' }, 'a menor das duas')
+  assert.deepEqual(ficha(soCancelada.lojaId), { valor_mensal: '499.00', taxa_ficha: '399.00', primeira_competencia: '2026-12' }, 'a cancelada de setembro não conta')
+  assert.deepEqual(ficha(soAdesao.lojaId), { valor_mensal: '499.00', taxa_ficha: '0.00', primeira_competencia: null }, 'a adesão paga não é mensalidade')
+  assert.deepEqual(ficha(semFicha.lojaId), { valor_mensal: null, taxa_ficha: null, primeira_competencia: null }, 'sem ficha, sem valor nem taxa')
+  assert.deepEqual(ficha(semValor.lojaId), { valor_mensal: null, taxa_ficha: '700.00', primeira_competencia: null })
+}))
+
+test('o contrato da ficha volta como assinado só quando há contrato assinado; pendente e sem contrato não contam', () => emTransacaoDesfeita(async tx => {
+  const assinado = await grupo(tx, 'ContratoAssinado', { contrato: 'assinado' })
+  const pendente = await grupo(tx, 'ContratoPendente', { contrato: 'pendente' })
+  const semContrato = await grupo(tx, 'SemContrato')
+  const semFicha = await grupo(tx, 'SemFichaContrato', { ficha: 'sem-ficha' })
+
+  const { lojas } = await lerSaudeFinanceira(HOJE, tx)
+  const assinou = (id: string) => lojas.find(l => l.id === id)?.contrato_assinado
+  assert.deepEqual([assinado, pendente, semContrato, semFicha].map(g => assinou(g.lojaId)), [true, false, false, false])
+}))
+
+test('as fichas que o cron não cobra voltam como o cron as acusa: sem loja ou ligada a loja desativada; a que cobra e a de grupo isento ficam de fora', () => emTransacaoDesfeita(async tx => {
+  // Duas lojas ativas no grupo: o cron não liga a ficha sem loja sozinho, e ela segue acusada.
+  const semLoja = await grupo(tx, 'FichaSemLoja', { ficha: 'sem-loja' })
+  await semearLoja(tx, semLoja.grupoId, nomeDeTeste(P, 'FichaSemLoja', 'Outra'))
+  const desativada = await grupo(tx, 'FichaEmLojaDesativada', { lojaAtiva: false })
+  const cobra = await grupo(tx, 'FichaQueCobra')
+  const isento = await grupo(tx, 'FichaDeGrupoIsento', { ficha: 'sem-loja', isento: true })
+  await semearLoja(tx, isento.grupoId, nomeDeTeste(P, 'FichaDeGrupoIsento', 'Outra'))
+
+  const { fichas } = await lerSaudeFinanceira(HOJE, tx)
+  const nomes = [semLoja, desativada, cobra, isento].map(g => g.nome)
+  const doTeste = fichas.filter(f => nomes.includes(f.ficha))
+  // Na ordem do grupo (o nome do grupo da desativada vem antes).
+  assert.deepEqual(doTeste, [
+    { grupo: nomeDeTeste(P, desativada.nome), ficha: desativada.nome, loja: nomeDeTeste(P, desativada.nome, 'Loja') },
+    { grupo: nomeDeTeste(P, semLoja.nome), ficha: semLoja.nome, loja: null },
+  ])
+
+  // O cron, rodando agora, acusa as mesmas fichas.
+  const grupos = [semLoja, desativada].map(g => nomeDeTeste(P, g.nome))
+  const doCron = (await fichasSemLojaDoCron(tx)).filter(r => grupos.includes(r.grupo))
+  assert.deepEqual(doCron.map(r => r.erro), [
+    `adesão de ${desativada.nome} ligada à loja desativada ${nomeDeTeste(P, desativada.nome, 'Loja')}: não foi cobrada`,
+    `adesão de ${semLoja.nome} sem loja: não foi cobrada`,
+  ])
 }))
 
 test('as cobranças voltam só as mensalidades do mês e sem as canceladas, com valor e implantação', () => emTransacaoDesfeita(async tx => {
@@ -152,6 +204,7 @@ test('adesões pendentes do resumo: só a adesão aberta de loja que paga; loja 
   const leitura = await lerSaudeFinanceira(HOJE, tx)
   const ids = todas.map(g => g.lojaId)
   const doTeste = {
+    fichas: [],
     lojas: leitura.lojas.filter(l => ids.includes(l.id)),
     cobrancas: leitura.cobrancas.filter(c => ids.includes(c.loja_id)),
     adesoes: leitura.adesoes.filter(a => ids.includes(a.loja_id)),
@@ -168,7 +221,7 @@ test('nada de dado pessoal: as linhas só têm as chaves da lista fixa, sem e-ma
 
   const { lojas, cobrancas, adesoes } = await lerSaudeFinanceira(HOJE, tx)
   const chaves = (x: object) => Object.keys(x).sort()
-  assert.deepEqual(chaves(lojas.find(l => l.id === g.lojaId)!), ['elegivel', 'em_cobranca', 'id', 'isento', 'nome', 'que_paga', 'taxa_ficha', 'tem_ficha', 'tem_valor', 'teve_primeiro_acesso', 'tipo', 'valor_mensal'])
+  assert.deepEqual(chaves(lojas.find(l => l.id === g.lojaId)!), ['contrato_assinado', 'elegivel', 'id', 'isento', 'nome', 'primeira_competencia', 'que_paga', 'taxa_ficha', 'tem_ficha', 'tem_valor', 'teve_primeiro_acesso', 'tipo', 'valor_mensal'])
   assert.deepEqual(chaves(cobrancas.find(c => c.loja_id === g.lojaId)!), ['loja_id', 'status', 'taxa_implantacao', 'valor', 'vencimento'])
   assert.deepEqual(chaves(adesoes.find(a => a.loja_id === outra.lojaId)!), ['loja_id', 'pago_em', 'status', 'valor'])
 }))

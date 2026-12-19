@@ -1,6 +1,7 @@
 // Saúde financeira do MOVA (#971): conta lojas e cobranças do mês. Puro (sem banco nem relógio): a leitura
 // (`leitura.ts`) traz as linhas e a tela mostra o que sai daqui.
 import { centavos } from '@/lib/centavos'
+import type { FichaNaoCobrada } from '@/lib/mensalidade/ficha-sem-loja'
 import { competencia } from '@/lib/mensalidade/regras'
 
 type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' | 'outro'
@@ -8,8 +9,9 @@ type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | '
 /**
  * Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não.
  * `que_paga` é o mesmo critério sem exigir o valor mensal (`lojaQuePaga` + `grupoQuePaga`, o da adesão): CD, grupo isento e grupo sem o
- * 1º acesso não pagam. `valor_mensal` e `taxa_ficha` são o numeric da ficha em texto (nulos sem ficha ou sem o valor); `em_cobranca` diz se a loja já
- * teve alguma mensalidade não cancelada, de qualquer mês.
+ * 1º acesso não pagam. `valor_mensal` e `taxa_ficha` são o numeric da ficha em texto (nulos sem ficha ou sem o valor);
+ * `primeira_competencia` ('AAAA-MM') é a da menor mensalidade não cancelada da loja, de qualquer mês (nulo: nunca entrou em cobrança);
+ * `contrato_assinado`: a ficha tem contrato de adesão assinado.
  */
 export type LojaLida = {
   id: string
@@ -23,7 +25,8 @@ export type LojaLida = {
   que_paga: boolean
   valor_mensal: string | null
   taxa_ficha: string | null
-  em_cobranca: boolean
+  primeira_competencia: string | null
+  contrato_assinado: boolean
 }
 
 /** Mensalidade não cancelada do mês. `vencimento` é data pura 'AAAA-MM-DD'; os valores são o numeric do banco, em texto. */
@@ -41,7 +44,7 @@ export type CobrancaLida = {
  */
 export type AdesaoLida = { loja_id: string; status: 'aberta' | 'paga'; valor: string; pago_em: string | null }
 
-export type LeituraSaudeFinanceira = { lojas: LojaLida[]; cobrancas: CobrancaLida[]; adesoes: AdesaoLida[] }
+export type LeituraSaudeFinanceira = { lojas: LojaLida[]; cobrancas: CobrancaLida[]; adesoes: AdesaoLida[]; fichas: FichaNaoCobrada[] }
 
 type EstadoCobranca = 'paga' | 'a_vencer' | 'vencida'
 
@@ -116,8 +119,9 @@ const arredondar = (v: number, casas: number) => Math.round(v * 10 ** casas) / 1
 const percentual = (parte: number, total: number) => (total === 0 ? null : arredondar((parte / total) * 100, 1))
 
 type Classe = 'com_cobranca' | 'isenta' | 'pendente'
+const jaCobrada = (l: LojaLida) => l.primeira_competencia !== null
 const classeDaLoja = (l: LojaLida, situacao: SituacaoLoja): Classe =>
-  situacao === 'isenta' || situacao === 'cd' ? 'isenta' : situacao === 'elegivel' && l.em_cobranca ? 'com_cobranca' : 'pendente'
+  situacao === 'isenta' || situacao === 'cd' ? 'isenta' : situacao === 'elegivel' && jaCobrada(l) ? 'com_cobranca' : 'pendente'
 
 /**
  * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que já venceu. Os totais de mensalidade contam todas as
@@ -142,7 +146,7 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
   const mrrPotencial = centavos(mrrNominal + mrrAdicional)
   // A taxa da ficha ainda vai ser cobrada só de quem não tem mensalidade (a taxa vem embutida na 1ª) nem adesão (aberta ou paga).
   const comAdesao = new Set(adesoes.map(a => a.loja_id))
-  const taxasAindaSemCobranca = pendentes.filter(l => !l.em_cobranca && !comAdesao.has(l.id)).map(l => valorDe(l.taxa_ficha))
+  const taxasAindaSemCobranca = pendentes.filter(l => !jaCobrada(l) && !comAdesao.has(l.id)).map(l => valorDe(l.taxa_ficha))
   // Adesão aberta só conta de loja que paga, como o cron: a de CD, de grupo isento, de grupo sem o 1º acesso e a de loja fora da
   // leitura (desativada, grupo inativo) o cron não cobra, então não é receita a regularizar.
   const quePagam = new Set(lojas.filter(l => l.que_paga).map(l => l.id))
