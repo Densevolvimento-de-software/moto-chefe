@@ -4,7 +4,7 @@ import { centavos } from '@/lib/centavos'
 import { mesBrt } from '@/lib/data-venda'
 import { competencia } from '@/lib/mensalidade/regras'
 
-type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso'
+type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' | 'outro'
 
 /** Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não. */
 export type LojaLida = {
@@ -49,7 +49,7 @@ export type Resumo = {
   competencia: string
   lojas: {
     ativas: number; cds: number; isentas: number; elegiveis: number
-    semFicha: number; semValor: number; semPrimeiroAcesso: number; pendentes: number
+    semFicha: number; semValor: number; semPrimeiroAcesso: number; outros: number; pendentes: number
   }
   mensalidades: { cobradas: number; pagas: number; abertas: number; aVencer: number; vencidas: number; elegiveisSemCobranca: number }
   recorrente: { cobrado: number; pago: number; aberto: number; aVencer: number; vencido: number }
@@ -61,7 +61,10 @@ export type Resumo = {
   tabela: LinhaDaTabela[]
 }
 
-/** Por que a loja está onde está. Só `elegivel` decide; os outros motivos apenas nomeiam por que ela não cobra. */
+/**
+ * Por que a loja está onde está. Só `elegivel` decide; os outros motivos apenas nomeiam por que ela não cobra. Se o critério do
+ * cron (`lojaCobravel`) ganhar uma condição que não está aqui, a loja cai em `outro` e a tela segue de pé, em vez de estourar.
+ */
 function situacaoDaLoja(l: LojaLida): SituacaoLoja {
   if (l.elegivel) return 'elegivel'
   if (l.tipo === 'cd') return 'cd'
@@ -69,7 +72,7 @@ function situacaoDaLoja(l: LojaLida): SituacaoLoja {
   if (!l.tem_ficha) return 'sem_ficha'
   if (!l.tem_valor) return 'sem_valor'
   if (!l.teve_primeiro_acesso) return 'sem_primeiro_acesso'
-  throw new Error(`loja ${l.id} não é elegível e não tem motivo conhecido`)
+  return 'outro'
 }
 
 const estadoDaCobranca = (c: CobrancaLida, hoje: string): EstadoCobranca =>
@@ -102,7 +105,8 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
       semFicha: quantas('sem_ficha'),
       semValor: quantas('sem_valor'),
       semPrimeiroAcesso: quantas('sem_primeiro_acesso'),
-      pendentes: quantas('sem_ficha') + quantas('sem_valor') + quantas('sem_primeiro_acesso'),
+      outros: quantas('outro'),
+      pendentes: quantas('sem_ficha') + quantas('sem_valor') + quantas('sem_primeiro_acesso') + quantas('outro'),
     },
     mensalidades: {
       cobradas: doMes.length,

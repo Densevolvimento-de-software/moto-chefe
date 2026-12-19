@@ -27,11 +27,13 @@ test('situação da loja: conta ativas (sem o CD), CD, isentas, elegíveis e cad
     loja('sv', { elegivel: false, tem_valor: false }),
     loja('sa', { elegivel: false, teve_primeiro_acesso: false }),
   ])
-  assert.deepEqual(r.lojas, { ativas: 6, cds: 1, isentas: 1, elegiveis: 2, semFicha: 1, semValor: 1, semPrimeiroAcesso: 1, pendentes: 3 })
+  assert.deepEqual(r.lojas, { ativas: 6, cds: 1, isentas: 1, elegiveis: 2, semFicha: 1, semValor: 1, semPrimeiroAcesso: 1, outros: 0, pendentes: 3 })
 })
 
-test('loja que não é elegível e não tem motivo conhecido estoura, não vira número', () => {
-  assert.throws(() => resumir([loja('x', { elegivel: false })]), /loja x /)
+test('loja não elegível sem motivo conhecido (o critério do cron mudou) conta em "outros" e em pendentes, sem derrubar o resumo', () => {
+  const r = resumir([loja('a'), loja('x', { elegivel: false })])
+  assert.deepEqual(r.lojas, { ativas: 2, cds: 0, isentas: 0, elegiveis: 1, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 1, pendentes: 1 })
+  assert.deepEqual(r.tabela.map(l => l.lojaId), ['a'])
 })
 
 test('estado da cobrança: paga, a vencer (vence hoje ainda é a vencer) e vencida (venceu ontem)', () => {
@@ -134,7 +136,7 @@ test('tabela: só as elegíveis, por nome; cada linha com a cobrança do mês e 
 test('sem loja nem cobrança: tudo zero, sem erro', () => {
   const r = resumir([])
   assert.equal(r.competencia, '2026-12')
-  assert.deepEqual(r.lojas, { ativas: 0, cds: 0, isentas: 0, elegiveis: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, pendentes: 0 })
+  assert.deepEqual(r.lojas, { ativas: 0, cds: 0, isentas: 0, elegiveis: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 0, pendentes: 0 })
   assert.deepEqual(r.mensalidades, { cobradas: 0, pagas: 0, abertas: 0, aVencer: 0, vencidas: 0, elegiveisSemCobranca: 0 })
   assert.deepEqual(r.recorrente, { cobrado: 0, pago: 0, aberto: 0, aVencer: 0, vencido: 0 })
   assert.deepEqual(r.acrescimo, { cobrado: 0, pago: 0 })

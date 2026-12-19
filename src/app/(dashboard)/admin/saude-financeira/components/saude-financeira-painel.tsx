@@ -51,7 +51,7 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         <Cartao tom="neutro" titulo="Isentas" valor={r.lojas.isentas} />
         <Cartao tom="ok" titulo="Elegíveis" valor={r.lojas.elegiveis} nota="à mensalidade" />
         <Cartao tom={alertaSe(r.lojas.pendentes, 'aviso')} titulo="Pendentes" valor={r.lojas.pendentes}
-          nota={`${r.lojas.semFicha} sem ficha, ${r.lojas.semValor} sem valor, ${r.lojas.semPrimeiroAcesso} sem 1º acesso`} />
+          nota={`${r.lojas.semFicha} sem ficha, ${r.lojas.semValor} sem valor, ${r.lojas.semPrimeiroAcesso} sem 1º acesso${r.lojas.outros > 0 ? `, ${r.lojas.outros} outros` : ''}`} />
       </Bloco>
 
       <Bloco titulo={`Mensalidades de ${mes}`}>

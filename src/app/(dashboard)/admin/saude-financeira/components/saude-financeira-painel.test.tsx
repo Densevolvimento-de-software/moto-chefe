@@ -19,7 +19,7 @@ const LIDO_EM = new Date('2026-12-19T15:25:00Z')
 
 const resumo: Resumo = {
   competencia: '2026-12',
-  lojas: { ativas: 32, cds: 2, isentas: 7, elegiveis: 14, semFicha: 2, semValor: 5, semPrimeiroAcesso: 4, pendentes: 11 },
+  lojas: { ativas: 32, cds: 2, isentas: 7, elegiveis: 14, semFicha: 2, semValor: 5, semPrimeiroAcesso: 4, outros: 0, pendentes: 11 },
   mensalidades: { cobradas: 13, pagas: 6, abertas: 7, aVencer: 5, vencidas: 2, elegiveisSemCobranca: 4 },
   recorrente: { cobrado: 4479.65, pago: 2689.4, aberto: 1790.25, aVencer: 1150, vencido: 640.25 },
   acrescimo: { cobrado: 31.7, pago: 12.4 },
@@ -83,7 +83,7 @@ test('sem dado pessoal nem travessão: nenhum e-mail, CNPJ ou link na tela', () 
 test('sem nada no mês: zeros em reais, tabela vazia com a explicação, sem NaN', () => {
   const vazio: Resumo = {
     competencia: '2026-12',
-    lojas: { ativas: 0, cds: 0, isentas: 0, elegiveis: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, pendentes: 0 },
+    lojas: { ativas: 0, cds: 0, isentas: 0, elegiveis: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 0, pendentes: 0 },
     mensalidades: { cobradas: 0, pagas: 0, abertas: 0, aVencer: 0, vencidas: 0, elegiveisSemCobranca: 0 },
     recorrente: { cobrado: 0, pago: 0, aberto: 0, aVencer: 0, vencido: 0 },
     acrescimo: { cobrado: 0, pago: 0 },
@@ -94,4 +94,10 @@ test('sem nada no mês: zeros em reais, tabela vazia com a explicação, sem NaN
   assert.match(texto, /Cobrado R\$ 0,00/)
   assert.match(texto, /Nenhuma loja elegível à mensalidade/)
   assert.doesNotMatch(texto, /NaN|undefined/)
+})
+
+test('pendentes sem motivo nomeado aparecem na nota como "outros"; com zero a nota não os cita', () => {
+  const comOutros: Resumo = { ...resumo, lojas: { ...resumo.lojas, outros: 2, pendentes: 13 } }
+  assert.match(textoVisivel(html(comOutros)), /Pendentes 13 2 sem ficha, 5 sem valor, 4 sem 1º acesso, 2 outros/)
+  assert.doesNotMatch(textoVisivel(html(resumo)), /outros/)
 })
