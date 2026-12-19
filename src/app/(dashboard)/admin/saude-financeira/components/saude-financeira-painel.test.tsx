@@ -198,7 +198,7 @@ test('abas: Visão geral, Comercial e Simulador, na ordem; a aba aberta é a que
 
 test('Simulador: parte da posição ao vivo do resumo (unidades, lojas após regularizar e isentas) e já traz o resultado do padrão', () => {
   const texto = textoVisivel(html(resumo, 'simulador'))
-  assert.match(texto, /Parte da posição de dez\/2026: 14 unidades, 8 lojas pagantes após a regularização e 5 isentas\./)
+  assert.match(texto, /Parte da posição de dez\/2026: 14 unidades, 8 lojas pagantes após a regularização e 5 isentas \(inclui 2 CDs\)\./)
   assert.match(texto, /Resultado simulado/)
   // 8 pagantes (6 com cobrança + 2 pendentes com valor) e 14 unidades, 6,5 novas por mês, 12 meses, sem cancelamento nem isentas.
   assert.match(texto, /Total de unidades 92\b/)

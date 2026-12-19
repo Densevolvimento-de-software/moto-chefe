@@ -18,7 +18,7 @@ before(async () => {
 })
 
 // Números sintéticos: 12 unidades, 3 isentas e 7 lojas pagantes depois de regularizar.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, cds: 0, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 
 const raizes: { unmount(): void }[] = []
 afterEach(async () => {

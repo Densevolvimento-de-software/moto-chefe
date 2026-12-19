@@ -103,7 +103,7 @@ export function SimuladorAba({ partida }: { partida: Partida }) {
               {emLista([
                 plural(partida.unidades, 'unidade', 'unidades'),
                 `${plural(partida.pagantesPotenciais, 'loja pagante', 'lojas pagantes')} após a regularização`,
-                plural(partida.isentas, 'isenta', 'isentas'),
+                plural(partida.isentas, 'isenta', 'isentas') + (partida.cds > 0 ? ` (inclui ${plural(partida.cds, 'CD', 'CDs')})` : ''),
               ])}.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">

@@ -13,8 +13,8 @@ after(desmontarDom)
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
-// Números sintéticos, toda ficha no preço de tabela: 12 unidades, 3 isentas, 5 com cobrança e 7 pagantes depois de regularizar.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
+// Números sintéticos, toda ficha no preço de tabela: 12 unidades, 3 isentas (1 delas CD), 5 com cobrança e 7 pagantes depois de regularizar.
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, cds: 1, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 
 async function montar() {
   const { SimuladorAba } = await import('./simulador-aba')
@@ -30,7 +30,7 @@ const INICIAL = ['6,5', '399', '799', '0', '0', '12']
 test('T1: começa nos padrões, parte da posição de hoje e o resultado acompanha o que se digita', async () => {
   const { preencher } = await montar()
   assert.deepEqual(valores(), INICIAL)
-  assert.match(tela(), /Parte da posição de dez\/2026: 12 unidades, 7 lojas pagantes após a regularização e 3 isentas\./)
+  assert.match(tela(), /Parte da posição de dez\/2026: 12 unidades, 7 lojas pagantes após a regularização e 3 isentas \(inclui 1 CD\)\./)
   assert.match(tela(), /dez\/2026/)
   assert.match(tela(), /12 meses/)
   assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
