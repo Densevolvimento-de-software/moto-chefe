@@ -1784,6 +1784,44 @@ test('a marca da aba some quando a pessoa muda um campo do grupo apontado; a do 
   assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), 'voltando ao valor de antes, a SEFAZ ainda aponta o campo')
 })
 
+const botoesCorrigirEm = (container: Element) => [...(faixaDaRecusa(container)?.querySelectorAll('button') ?? [])].filter(b => /^Corrigir em /.test(b.textContent ?? ''))
+const PEDE_A_ADMINISTRACAO = 'Para corrigir, peça à administração.'
+
+test('vendedor sem campo para o grupo apontado (806 da moto, 841 do veículo, 237 de PF): a faixa pede à administração em vez de oferecer "Corrigir em ..." (cenário 40)', async () => {
+  const semTributacaoEditavel = { tributacao: tributacaoDoGrupo(false) }
+  const casos: [string, Extract<PreviaNfe, { ok: true }>][] = [
+    ['806', recusaEmAbas(recusa806, semTributacaoEditavel)],
+    ['841', ciclomotorEmAbas(recusa841, semTributacaoEditavel)],
+    ['237 de PF', recusaEmAbas(recusa237, semTributacaoEditavel)],
+  ]
+  for (const [codigo, previa] of casos) {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => previa }
+    const { container } = await abrirPainel(false)
+    assert.equal(botoesCorrigirEm(container).length, 0, `${codigo}: sem botão que leva a um campo que o vendedor não tem`)
+    assert.ok(faixaDaRecusa(container)?.textContent?.includes(PEDE_A_ADMINISTRACAO), `${codigo}: a faixa pede à administração`)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('quem tem campo para o grupo apontado segue com "Corrigir em ...", sem pedir à administração: admin em 806 e vendedor em 210 de PJ (cenário 40)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa806) }
+  const admin = await abrirPainel()
+  assert.deepEqual(botoesCorrigirEm(admin.container).map(b => b.textContent), ['Corrigir em Moto e tributação'])
+  assert.ok(!faixaDaRecusa(admin.container)?.textContent?.includes(PEDE_A_ADMINISTRACAO))
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa210, { tributacao: tributacaoDoGrupo(false), correcao: compradorPj('contribuinte', '123456') }) }
+  const vendedor = await abrirPainel(false)
+  assert.deepEqual(botoesCorrigirEm(vendedor.container).map(b => b.textContent), ['Corrigir em Comprador'])
+  assert.ok(!faixaDaRecusa(vendedor.container)?.textContent?.includes(PEDE_A_ADMINISTRACAO))
+  await vendedor.click(/^Corrigir em Comprador/)
+  assert.equal(document.activeElement?.id, 'corr-ind-ie', 'o foco vai ao primeiro campo que o vendedor edita: a IE')
+})
+
 test('erro da correção sem nota: a frase aparece no rodapé com role=alert e o botão volta a ligar (cenário 42)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237),
     corrigirEReenviarNfAction: async () => ({ ok: false, error: 'A venda mudou: recarregue a tela.' }) }

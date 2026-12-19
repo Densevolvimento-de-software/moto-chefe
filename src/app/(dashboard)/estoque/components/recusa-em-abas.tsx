@@ -101,10 +101,15 @@ export function RecusaEmAbas({
 
   // A IE que a SEFAZ recusou ganha a dica no campo até a pessoa mudá-la (códigos 210, 728 e 690).
   const ieDoComprador = (c: typeof comprador) => ({ indicador: c.clienteIndicadorIe, numero: c.clienteInscricaoEstadual })
-  const dicaDaIe = recusaApontaIeDoCliente(nota.motivoStatus) && !mudouAlgum(ieDoComprador(comprador), ieDoComprador(original.comprador))
-    && tipoPessoaDoDocumento(comprador.clienteCpf) === 'juridica'
+  const compradorPj = tipoPessoaDoDocumento(comprador.clienteCpf) === 'juridica'
+  const dicaDaIe = recusaApontaIeDoCliente(nota.motivoStatus) && !mudouAlgum(ieDoComprador(comprador), ieDoComprador(original.comprador)) && compradorPj
     ? 'A SEFAZ recusou esta IE. Confira com o cliente.'
     : null
+  // O vendedor só mexe na IE do comprador de PJ e responde a IE da denegada; ficha da moto e veículo são da administração (#535).
+  // Para o grupo que ele não edita a faixa não oferece "Corrigir em ...": o botão não teria campo para onde levar o foco.
+  const temCampo = (aba: AbaId) => podeAdministrar || tela.tipo === 'denegada_cliente' || (aba === 'comprador' && compradorPj)
+  const comCampo = apontadas.filter(temCampo)
+  const semCampo = apontadas.some(aba => !temCampo(aba))
 
   // Mesmos bloqueios da tela de hoje: RENAVE e ano são da administração, o DIFAL espera a alíquota, e quem não administra espera por ela.
   const faltas: Faltas = {
@@ -128,10 +133,11 @@ export function RecusaEmAbas({
       <CabecalhoDaRecusa regras={regras} vendaNumero={previa.vendaNumero} tituloRef={titulo} />
       <OQueFazerDaRecusa tela={tela} nota={nota} previa={previa} />
       {apontadas.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {apontadas.map(aba => (
+        <div className="flex flex-wrap items-center gap-2">
+          {comCampo.map(aba => (
             <Button key={aba} type="button" variant="outline" wrap className="min-h-11" onClick={() => irParaCampo(aba)}>Corrigir em {nomeDaAba(aba)}</Button>
           ))}
+          {semCampo && <p className="text-sm text-muted-foreground">Para corrigir, peça à administração.</p>}
         </div>
       )}
       <DetalhesTecnicosDaRecusa motivo={nota.motivoStatus} />
