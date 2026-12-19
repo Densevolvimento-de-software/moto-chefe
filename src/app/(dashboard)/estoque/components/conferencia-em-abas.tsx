@@ -41,7 +41,7 @@ const ABAS = [
   { id: 'difal', nome: 'DIFAL' },
   { id: 'observacao', nome: 'Observação' },
 ] as const
-type AbaId = (typeof ABAS)[number]['id']
+export type AbaId = (typeof ABAS)[number]['id']
 
 /** O que impede de emitir, por assunto. O rodapé e a marca de cada aba leem daqui, então as duas concordam. */
 export type Faltas = {
@@ -60,13 +60,16 @@ export type Faltas = {
 
 export const ID_DO_MOTIVO = 'motivo-emitir'
 
-/** A frase que o Emitir mostra quando está desligado; nula, ele liga. Na ordem em que quem emite costuma corrigir. */
-export function motivoDeNaoEmitir(f: Faltas, conferido: boolean): string | null {
-  if (f.veiculo > 0) return `${f.veiculo === 1 ? 'Falta 1 campo' : `Faltam ${f.veiculo} campos`} nos dados do veículo: volte à etapa marcada.`
+/**
+ * A frase que o Emitir mostra quando está desligado; nula, ele liga. Na ordem em que quem emite costuma corrigir.
+ * `abaDoVeiculo`: na recusa não há etapa para voltar, então as frases do veículo e do ano apontam a aba onde se preenche.
+ */
+export function motivoDeNaoEmitir(f: Faltas, conferido: boolean, abaDoVeiculo?: string): string | null {
+  if (f.veiculo > 0) return `${f.veiculo === 1 ? 'Falta 1 campo' : `Faltam ${f.veiculo} campos`} nos dados do veículo: ${abaDoVeiculo ? `preencha na aba ${abaDoVeiculo}` : 'volte à etapa marcada'}.`
   if (f.tributacao.length > 0) return `Corrija antes de emitir: ${emLista(f.tributacao)}.`
   if (f.entrega) return 'Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.'
   if (f.difal) return 'Informe a alíquota interna do estado do comprador antes de transmitir.'
-  if (f.ano) return 'Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.'
+  if (f.ano) return abaDoVeiculo ? `Informe o ano de fabricação e do modelo na aba ${abaDoVeiculo} antes de reenviar.` : 'Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.'
   if (f.administracao) return 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.'
   if (f.observacao) return f.observacao
   if (!conferido) return 'Marque o Conferi para emitir.'
@@ -88,6 +91,25 @@ type Mudanca = { chave: string; rotulo: string; de: string; para: string; desfaz
 export function DePara({ de, para }: { de: string; para: string }) {
   return <>{de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{para}</b></>
 }
+
+/** A recusa da nota nas abas (#842, PR3c): a faixa, o que corrigir em cada aba e o rodapé que reenvia. Quem monta é a `RecusaEmAbas`. */
+export type RecusaNasAbas = {
+  /** Entre a lista de abas e o conteúdo, em toda aba. Recebe a função que abre uma aba e põe o foco no primeiro campo dela. */
+  faixa: (irParaCampo: (aba: AbaId) => void) => React.ReactNode
+  abaInicial: AbaId
+  /** Abas onde a SEFAZ apontou o que corrigir: levam a marca "tem campo a corrigir". */
+  apontadas: AbaId[]
+  /** O que a recusa acrescenta ao fim da aba; na aba Comprador troca as linhas só leitura pelo formulário. */
+  extra: Partial<Record<AbaId, React.ReactNode>>
+  /** No lugar do cartão "O que mudou": na recusa a tributação não se edita, o cartão só mostra o que vai junto no reenvio. */
+  cartao: React.ReactNode
+  /** No lugar do Conferi: a SEFAZ já apontou o erro, então não há o que conferir de novo. */
+  rodape: React.ReactNode
+  /** O DIFAL se edita só onde a recusa o pede (a correção do comprador); nas outras recusas a aba só mostra. */
+  difalSomenteLeitura: boolean
+}
+
+export type PropsDaConferencia = Props
 
 type Props = {
   resumo: Resumo
@@ -133,6 +155,8 @@ type Props = {
   erro?: React.ReactNode
   /** O Emitir (ou o Voltar, quando a venda já tem NF). */
   acao: React.ReactNode
+  /** A nota foi recusada e a janela mostra a correção nas abas. */
+  recusa?: RecusaNasAbas
 }
 
 /**
@@ -141,7 +165,8 @@ type Props = {
  * os 5 campos da tributação (só para esta nota); o que difere do padrão entra no cartão "O que mudou" junto com a observação.
  */
 export function ConferenciaEmAbas(p: Props) {
-  const [aba, setAba] = useState<AbaId>('venda')
+  const [aba, setAba] = useState<AbaId>(p.recusa?.abaInicial ?? 'venda')
+  const raiz = useRef<HTMLDivElement>(null)
   const lista = useRef<HTMLDivElement>(null)
   const levarFoco = useRef(false)
   const visiveis = ABAS.filter(a => a.id !== 'difal' || p.difal)
@@ -157,6 +182,16 @@ export function ConferenciaEmAbas(p: Props) {
     lista.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
   }, [atual])
   const irPara = (id: AbaId) => { levarFoco.current = true; setAba(id) }
+
+  // O botão "Corrigir em ..." da faixa da recusa abre a aba e põe o foco no primeiro campo dela. O pedido é um contador, e não
+  // um sinal: com a aba já aberta o estado dela não muda, e o foco tem de ir ao campo mesmo assim.
+  const [pedidoDeCampo, setPedidoDeCampo] = useState(0)
+  const irParaCampo = (id: AbaId) => { setAba(id); setPedidoDeCampo(n => n + 1) }
+  useEffect(() => {
+    if (pedidoDeCampo === 0) return
+    const painel = '[role=tabpanel]:not([hidden])'
+    raiz.current?.querySelector<HTMLElement>(`${painel} input:not(:disabled), ${painel} select:not(:disabled), ${painel} textarea:not(:disabled)`)?.focus()
+  }, [pedidoDeCampo])
 
   // O rodapé cobre o fim da área que rola: sem a altura dele no scroll-padding, o campo ou o cursor focado fica atrás dele.
   // A altura muda (cartão "O que mudou", erro, "Emitir de outro jeito" aberto), então acompanha o tamanho dele.
@@ -204,6 +239,7 @@ export function ConferenciaEmAbas(p: Props) {
   // `administracao` não diz qual das três (RENAVE, ano, DIFAL) a administração tem de corrigir. Com a aba DIFAL na nota ela é a que leva
   // a marca; sem ela, o que sobra (RENAVE e ano) mora na aba Moto e tributação.
   const marca = (id: AbaId): 'erro' | 'mudanca' | null => {
+    if (p.recusa?.apontadas.includes(id)) return 'erro'
     switch (id) {
       case 'moto':
         if (p.faltas.veiculo > 0 || p.faltas.tributacao.length > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal)) return 'erro'
@@ -217,7 +253,7 @@ export function ConferenciaEmAbas(p: Props) {
 
   return (
     <>
-      <Tabs value={atual} onValueChange={v => setAba(v as AbaId)} className="gap-0">
+      <Tabs ref={raiz} value={atual} onValueChange={v => setAba(v as AbaId)} className="gap-0">
         {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
         <div ref={lista} className="sticky top-0 z-10 -mx-4 overflow-x-auto overflow-y-hidden border-b border-border bg-popover px-4 pb-[5px]">
           {/* As setas ← e → trocam a aba junto com o foco (abas de ativação automática do WAI-ARIA); Home e End vão à primeira e à última. */}
@@ -239,12 +275,14 @@ export function ConferenciaEmAbas(p: Props) {
           </TabsList>
         </div>
 
-        <TabsContent value="venda" className="space-y-1 py-4"><AbaVenda {...p} /></TabsContent>
-        <TabsContent value="comprador" className="space-y-1 py-4"><AbaComprador {...p} /></TabsContent>
-        <TabsContent value="moto" className="space-y-1 py-4"><AbaMoto {...p} /></TabsContent>
-        <TabsContent value="entrega" className="space-y-3 py-4"><AbaEntrega {...p} /></TabsContent>
-        {p.difal && <TabsContent value="difal" className="space-y-3 py-4"><AbaDifal {...p} difal={p.difal} /></TabsContent>}
-        <TabsContent value="observacao" className="space-y-2 py-4"><AbaObservacao {...p} /></TabsContent>
+        {p.recusa?.faixa(irParaCampo)}
+
+        <TabsContent value="venda" className="space-y-1 py-4"><AbaVenda {...p} />{p.recusa?.extra.venda}</TabsContent>
+        <TabsContent value="comprador" className="space-y-1 py-4">{p.recusa?.extra.comprador ?? <AbaComprador {...p} />}</TabsContent>
+        <TabsContent value="moto" className="space-y-1 py-4"><AbaMoto {...p} />{p.recusa?.extra.moto}</TabsContent>
+        <TabsContent value="entrega" className="space-y-3 py-4"><AbaEntrega {...p} />{p.recusa?.extra.entrega}</TabsContent>
+        {p.difal && <TabsContent value="difal" className="space-y-3 py-4"><AbaDifal {...p} difal={p.difal} />{p.recusa?.extra.difal}</TabsContent>}
+        <TabsContent value="observacao" className="space-y-2 py-4"><AbaObservacao {...p} />{p.recusa?.extra.observacao}</TabsContent>
       </Tabs>
 
       <div className="flex justify-between gap-2 pb-2">
@@ -260,7 +298,7 @@ export function ConferenciaEmAbas(p: Props) {
           desligado e o Emitir ficam de fora dela e à vista, por maior que seja o cartão ou o erro da NG. */}
       <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 border-t border-border bg-popover px-4 py-3">
         <div className="min-h-0 space-y-2 overflow-y-auto empty:hidden">
-          {mudancas.length > 0 && (
+          {p.recusa ? p.recusa.cartao : mudancas.length > 0 && (
             <div ref={cartao} role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-medium">O que mudou nesta nota</p>
@@ -284,12 +322,12 @@ export function ConferenciaEmAbas(p: Props) {
           {p.outrasFormas}
         </div>
 
-        {!p.somenteLeitura && (
+        {!p.somenteLeitura && (p.recusa ? p.recusa.rodape : (
           <label className="flex cursor-pointer items-start gap-3 py-1">
             <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
             {textoDoConferi(p.conferiComo, mudancas.length)}
           </label>
-        )}
+        ))}
         {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
         <div className="flex gap-2">{p.acao}</div>
       </div>
@@ -346,10 +384,12 @@ function AbaComprador({ resumo, comprador, teste, podeAdministrar }: Props) {
   )
 }
 
-function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo }: Props) {
+function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo, recusa }: Props) {
   const t = tributacao.padrao
-  const edita = tributacao.editavel && !somenteLeitura
-  const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, t.origem) : t[campo] || '—')
+  // Na recusa a tributação só se lê (a edição é da conferência, para onde o "Reenviar" volta), mas mostra o que a nota leva: o rascunho ou o padrão.
+  const edita = tributacao.editavel && !somenteLeitura && !recusa
+  const valorDoEnvio = (campo: CampoEditavel) => (recusa ? edicao.leitura.edicao?.[campo] : undefined) ?? t[campo]
+  const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, valorDoEnvio(campo)) : valorDoEnvio(campo) || '—')
   // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
   const avisos = avisosDaTributacao({ cfop: edicao.leitura.edicao?.cfop ?? t.cfop }, resumo.interestadual)
   const idsDosAvisos = avisos.map((_, i) => `tributacao-cfop-aviso-${i}`)
@@ -444,14 +484,16 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor }: { campo: 
   )
 }
 
-function AbaEntrega({ exigeEntrega, somenteLeitura, transporte, onTransporte }: Props) {
+function AbaEntrega({ exigeEntrega, somenteLeitura, transporte, onTransporte, recusa, podeAdministrar }: Props) {
   if (!exigeEntrega) return <p className="text-muted-foreground">A nota sai sem frete.</p>
   if (somenteLeitura) return <p className="text-muted-foreground">Esta venda já tem NF: a entrega não muda aqui.</p>
+  // O reenvio do vendedor não manda transporte (#535): sem formulário que pareça valer.
+  if (recusa && !podeAdministrar) return <p className="text-muted-foreground">A entrega segue como foi enviada. Para mudar, peça à administração.</p>
   return <TransporteForm dados={transporte} onChange={onTransporte} />
 }
 
-function AbaDifal({ difal, somenteLeitura, pedeAdministracao }: Props & { difal: NonNullable<Props['difal']> }) {
-  if (somenteLeitura || pedeAdministracao) {
+function AbaDifal({ difal, somenteLeitura, pedeAdministracao, recusa }: Props & { difal: NonNullable<Props['difal']> }) {
+  if (somenteLeitura || pedeAdministracao || recusa?.difalSomenteLeitura) {
     return (
       <>
         <dl>
@@ -465,9 +507,10 @@ function AbaDifal({ difal, somenteLeitura, pedeAdministracao }: Props & { difal:
   return <DifalForm dados={difal.dados} onChange={difal.onChange} />
 }
 
-function AbaObservacao({ observacao, somenteLeitura, pedeAdministracao }: Props) {
+function AbaObservacao({ observacao, somenteLeitura, pedeAdministracao, recusa }: Props) {
   const texto = observacao.editada ?? observacao.padrao
-  if (somenteLeitura || pedeAdministracao) {
+  // Na recusa a observação só se lê: o texto que vai. Editar é na conferência, para onde o "Reenviar" volta (P5).
+  if (somenteLeitura || pedeAdministracao || recusa) {
     return (
       <>
         <p className="whitespace-pre-line text-sm text-muted-foreground">{texto}</p>
