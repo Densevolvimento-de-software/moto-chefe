@@ -13,8 +13,8 @@ after(desmontarDom)
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
-// Números sintéticos, toda ficha no preço de tabela: 12 unidades, 5 com cobrança e 7 pagantes depois de regularizar.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
+// Números sintéticos, toda ficha no preço de tabela: 12 unidades, 3 isentas, 5 com cobrança e 7 pagantes depois de regularizar.
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 
 async function montar() {
   const { SimuladorAba } = await import('./simulador-aba')
@@ -30,7 +30,7 @@ const INICIAL = ['6,5', '399', '799', '0', '0', '12']
 test('T1: começa nos padrões, parte da posição de hoje e o resultado acompanha o que se digita', async () => {
   const { preencher } = await montar()
   assert.deepEqual(valores(), INICIAL)
-  assert.match(tela(), /12 unidades e 7 lojas pagantes/)
+  assert.match(tela(), /Parte da posição de dez\/2026: 12 unidades, 7 lojas pagantes após a regularização e 3 isentas\./)
   assert.match(tela(), /dez\/2026/)
   assert.match(tela(), /12 meses/)
   assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
@@ -45,9 +45,15 @@ test('T1: começa nos padrões, parte da posição de hoje e o resultado acompan
   assert.match(tela(), /Receita recorrente acumulada R\$ 782\.838,00/)
   assert.match(tela(), /Receita pontual de adesões R\$ 124\.644,00/)
 
+  // 2% de cancelamento ao mês, 24 meses (conta feita à parte, mês a mês, sem a função do app).
   await preencher('simulador-cancelamentoPct', '2')
-  assert.doesNotMatch(tela(), /Receita bruta acumulada R\$ 907\.482,00/)
-  assert.match(tela(), /Receita bruta acumulada R\$ /)
+  assert.match(tela(), /Receita bruta acumulada R\$ 785\.822,59/)
+  assert.match(tela(), /Total de unidades 132,3\b/)
+  assert.match(tela(), /Lojas pagantes no último mês 122,7\b/)
+  assert.match(tela(), /MRR final R\$ 48\.950,06/)
+  assert.match(tela(), /ARR final R\$ 587\.400,72/)
+  assert.match(tela(), /Receita recorrente acumulada R\$ 661\.178,59/)
+  assert.match(tela(), /Receita pontual de adesões R\$ 124\.644,00/)
 })
 
 test('T2: campo inválido é destacado, a frase manda revisar e o resultado some até corrigir', async () => {
@@ -76,4 +82,17 @@ test('T3: "Restaurar padrão" devolve os campos e o resultado ao começo', async
   await clique('Restaurar padrão')
   assert.deepEqual(valores(), INICIAL)
   assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
+})
+
+test('leitor de tela: só o número principal (ou o aviso de campo inválido) é anunciado a cada tecla, não os outros seis', async () => {
+  const { preencher } = await montar()
+  const vivas = () => [...document.querySelectorAll('[aria-live]')]
+  const anunciado = () => textoVisivel(vivas()[0].innerHTML)
+  assert.equal(vivas().length, 1)
+  assert.match(anunciado(), /Receita bruta acumulada R\$ 267\.009,00/)
+  assert.doesNotMatch(anunciado(), /Total de unidades|MRR final|ARR final/)
+
+  await preencher('simulador-novasPorMes', '-1')
+  assert.equal(vivas().length, 1)
+  assert.match(anunciado(), /Revise os campos destacados/)
 })

@@ -10,6 +10,8 @@ export type Partida = {
   /** 'AAAA-MM' do mês 0. */
   competencia: string
   unidades: number
+  /** Isentas, com os CDs: só aparecem na legenda do simulador, a conta não as usa. */
+  isentas: number
   /** Lojas que já têm cobrança gerada. */
   comCobranca: number
   /** Com cobrança mais as pendentes com valor na ficha: quem paga depois de regularizar. */
@@ -77,6 +79,7 @@ export function partidaDoResumo({ competencia, visaoGeral: v }: Resumo): Partida
   return {
     competencia,
     unidades: v.unidades,
+    isentas: v.isentas,
     comCobranca: v.comCobranca,
     pagantesPotenciais: v.comCobranca + v.pendentesComValor,
     mrrNominal: v.mrrNominal,

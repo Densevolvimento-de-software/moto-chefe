@@ -10,7 +10,7 @@ import { rotuloMesCurto } from '@/lib/data-venda'
 import { moeda } from '@/lib/moeda'
 import { formatarQuantidade } from '@/lib/numero-br'
 import { SIMULADOR_PADRAO, projetar, validarPremissas, type CampoPremissa, type CamposEmTexto, type Partida, type Projecao } from '@/lib/saude-financeira/projecao'
-import { plural } from '@/lib/texto'
+import { emLista, plural } from '@/lib/texto'
 import { CampoDePremissa } from './campo-de-premissa'
 import { Definicao } from './definicao'
 import { COMO_O_SIMULADOR_CALCULA, DEFINICOES_DA_PROJECAO as DEFINICOES } from './definicoes'
@@ -33,36 +33,49 @@ const CAMPOS_PADRAO: CamposEmTexto = {
   isentasPct: emTexto(padrao.isentasPct), cancelamentoPct: emTexto(padrao.cancelamentoPct), horizonte: emTexto(horizontePadrao),
 }
 
-/** A receita bruta em destaque e, embaixo, os outros números do período, cada um com o "?" da sua definição. */
-function Resultado({ final }: { final: Projecao['final'] }) {
-  const linhas = [
+/**
+ * A receita bruta em destaque (ou o aviso de campo inválido) e, embaixo, os outros números do período, cada um com o "?" da sua
+ * definição. Só o bloco do destaque é anunciado a cada tecla: ler os sete números de novo seria ruído para o leitor de tela.
+ */
+function Resultado({ final }: { final: Projecao['final'] | null }) {
+  const linhas = final && ([
     [DEFINICOES.unidades, formatarQuantidade(final.unidades)],
     [DEFINICOES.pagantes, formatarQuantidade(final.pagantes)],
     [DEFINICOES.mrr, moeda(final.mrr)],
     [DEFINICOES.arr, moeda(final.arr)],
     [DEFINICOES.recorrente, moeda(final.recorrente)],
     [DEFINICOES.adesoes, moeda(final.adesoes)],
-  ] as const
+  ] as const)
   return (
     <div className="space-y-5">
-      <div className="space-y-1">
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          {DEFINICOES.receitaBruta.nome}
-          <Definicao nome={DEFINICOES.receitaBruta.nome}>{DEFINICOES.receitaBruta.texto}</Definicao>
-        </p>
-        <p className="text-3xl font-bold tabular-nums text-primary-text sm:text-4xl">{moeda(final.bruta)}</p>
-      </div>
-      <dl className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
-        {linhas.map(([definicao, valor]) => (
-          <div key={definicao.nome} className="space-y-1">
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              {definicao.nome}
-              <Definicao nome={definicao.nome}>{definicao.texto}</Definicao>
-            </dt>
-            <dd className="text-lg font-semibold tabular-nums">{valor}</dd>
+      <div aria-live="polite" aria-atomic="true">
+        {final ? (
+          <div className="space-y-1">
+            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              {DEFINICOES.receitaBruta.nome}
+              <Definicao nome={DEFINICOES.receitaBruta.nome}>{DEFINICOES.receitaBruta.texto}</Definicao>
+            </p>
+            <p className="text-3xl font-bold tabular-nums text-primary-text sm:text-4xl">{moeda(final.bruta)}</p>
           </div>
-        ))}
-      </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Revise os campos destacados. Use valores a partir de zero, percentuais até 100%, preços com até dois decimais e horizonte inteiro entre 1 e 120 meses.
+          </p>
+        )}
+      </div>
+      {linhas && (
+        <dl className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
+          {linhas.map(([definicao, valor]) => (
+            <div key={definicao.nome} className="space-y-1">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {definicao.nome}
+                <Definicao nome={definicao.nome}>{definicao.texto}</Definicao>
+              </dt>
+              <dd className="text-lg font-semibold tabular-nums">{valor}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   )
 }
@@ -86,8 +99,12 @@ export function SimuladorAba({ partida }: { partida: Partida }) {
           </TituloDoCartao>
           <div className="space-y-4 px-6">
             <p className="text-sm text-muted-foreground">
-              Parte da posição de {rotuloMesCurto(partida.competencia)}: {plural(partida.unidades, 'unidade', 'unidades')} e{' '}
-              {plural(partida.pagantesPotenciais, 'loja pagante', 'lojas pagantes')} após a regularização.
+              Parte da posição de {rotuloMesCurto(partida.competencia)}:{' '}
+              {emLista([
+                plural(partida.unidades, 'unidade', 'unidades'),
+                `${plural(partida.pagantesPotenciais, 'loja pagante', 'lojas pagantes')} após a regularização`,
+                plural(partida.isentas, 'isenta', 'isentas'),
+              ])}.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {CAMPOS.map(c => (
@@ -114,14 +131,8 @@ export function SimuladorAba({ partida }: { partida: Partida }) {
           >
             Resultado simulado
           </TituloDoCartao>
-          <div className="px-6" aria-live="polite" aria-atomic="true">
-            {final ? (
-              <Resultado final={final} />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Revise os campos destacados. Use valores a partir de zero, percentuais até 100%, preços com até dois decimais e horizonte inteiro entre 1 e 120 meses.
-              </p>
-            )}
+          <div className="px-6">
+            <Resultado final={final} />
           </div>
         </Card>
       </div>

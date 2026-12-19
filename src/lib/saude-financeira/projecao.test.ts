@@ -5,7 +5,7 @@ import { CENARIOS_PADRAO, SIMULADOR_PADRAO, horizonteAteOAlvo, partidaDoResumo, 
 import { resumirSaudeFinanceira, type LojaLida } from './resumo'
 
 // Números sintéticos: nenhum bate com a produção. Toda ficha vale o preço de tabela (399), como no protótipo do simulador.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, isentas: 3, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 const PREMISSAS: Premissas = { novasPorMes: 6.5, mensalidade: 399, taxaAdesao: 799, isentasPct: 0, cancelamentoPct: 0 }
 const com = (o: Partial<Premissas>): Premissas => ({ ...PREMISSAS, ...o })
 
@@ -50,7 +50,7 @@ test('P1: com cancelamento e isenção, bate com a conta do protótipo', () => {
 
 test('P2: a base atual entra pelo valor da ficha de cada loja, e as novas pelo preço da premissa', () => {
   // 2 com cobrança (329,90 + 429,10) e 1 pendente com valor (329,90): a ficha não é igual ao preço de tabela.
-  const partida: Partida = { competencia: '2026-12', unidades: 5, comCobranca: 2, pagantesPotenciais: 3, mrrNominal: 759, mrrPotencial: 1088.9 }
+  const partida: Partida = { competencia: '2026-12', unidades: 5, isentas: 1, comCobranca: 2, pagantesPotenciais: 3, mrrNominal: 759, mrrPotencial: 1088.9 }
   const x = com({ novasPorMes: 2, cancelamentoPct: 10 })
   const [, mes1, mes2] = projetar(partida, x, 2).serie
   // 1º mês: toda a base regularizada, menos 10% que cancelam: 1088,90 × 0,9.
@@ -80,7 +80,7 @@ test('P3: a partida sai do resumo ao vivo, e o mês 0 da série é a posição d
     fichas: [],
   }, '2026-12-19')
   const partida = partidaDoResumo(resumo)
-  assert.deepEqual(partida, { competencia: '2026-12', unidades: 6, comCobranca: 2, pagantesPotenciais: 3, mrrNominal: 759, mrrPotencial: 1088.9 })
+  assert.deepEqual(partida, { competencia: '2026-12', unidades: 6, isentas: 2, comCobranca: 2, pagantesPotenciais: 3, mrrNominal: 759, mrrPotencial: 1088.9 })
 
   const [hoje, mes1] = projetar(partida, com({ novasPorMes: 0 }), 1).serie
   assert.deepEqual(hoje, { mes: '2026-12', unidades: 6, pagantes: 2, mrr: 759 })
@@ -138,7 +138,7 @@ test('P7: horizonte que não é inteiro a partir de 1 não é projetado', () => 
 })
 
 test('P8: partida zerada não gera NaN nem infinito e cresce só pelas lojas novas', () => {
-  const zerada: Partida = { competencia: '2026-12', unidades: 0, comCobranca: 0, pagantesPotenciais: 0, mrrNominal: 0, mrrPotencial: 0 }
+  const zerada: Partida = { competencia: '2026-12', unidades: 0, isentas: 0, comCobranca: 0, pagantesPotenciais: 0, mrrNominal: 0, mrrPotencial: 0 }
   const { serie, final } = projetar(zerada, com({ cancelamentoPct: 5, isentasPct: 20 }), 12)
   for (const ponto of serie) for (const valor of [ponto.unidades, ponto.pagantes, ponto.mrr]) assert.ok(Number.isFinite(valor))
   for (const valor of Object.values(final)) assert.ok(Number.isFinite(valor))
