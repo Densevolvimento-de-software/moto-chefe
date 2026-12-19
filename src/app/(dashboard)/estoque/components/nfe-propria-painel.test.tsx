@@ -1886,7 +1886,8 @@ test('recusa 523 (comprador e empresa): a faixa traz os passos da configuração
   assert.deepEqual([...(faixaDaRecusa(container)?.querySelectorAll('ol > li') ?? [])].map(li => li.textContent),
     ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'])
   assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
-  await digitar(container.querySelector<HTMLInputElement>('#corr-uf')!, 'MG')
+  await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
   await click(/^Salvar e reenviar nº 650/)
   assert.equal(chamadas.length, 1)
+  assert.equal((chamadas[0][1] as { comprador: { clienteCpf: string } }).comprador.clienteCpf, '52998224725', 'o reenvio leva o CPF corrigido na aba Comprador')
 })
