@@ -146,8 +146,8 @@ function DistribuicaoDaOperacao({ r }: { r: Resumo }) {
             </ul>
           </div>
           <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-            <span>Monetização atual <b className="text-foreground">{pct(v.monetizacao)}</b></span>
-            <span>Potencial <b className="text-primary-text">{pct(v.monetizacaoPotencial)}</b></span>
+            <span className="inline-flex items-center gap-1">Monetização atual <b className="text-foreground">{pct(v.monetizacao)}</b><Definicao nome={DEFINICOES.monetizacao.nome}>{DEFINICOES.monetizacao.texto}</Definicao></span>
+            <span className="inline-flex items-center gap-1">Potencial <b className="text-primary-text">{pct(v.monetizacaoPotencial)}</b><Definicao nome={DEFINICOES.monetizacaoPotencial.nome}>{DEFINICOES.monetizacaoPotencial.texto}</Definicao></span>
           </p>
           {motivos.length > 0 && <p className="text-xs text-muted-foreground">Entre as pendentes: {emLista(motivos)}.</p>}
         </div>
@@ -158,28 +158,28 @@ function DistribuicaoDaOperacao({ r }: { r: Resumo }) {
 
 function ComposicaoDaReceita({ v }: { v: Resumo['visaoGeral'] }) {
   const trechos = [
-    { rotulo: 'MRR nominal atual', valor: v.mrrNominal, ponto: 'bg-chart-1' },
-    { rotulo: 'MRR adicional potencial', valor: v.mrrAdicional, ponto: 'bg-chart-1/40' },
-    { rotulo: 'Adesões pendentes', valor: v.adesoesPendentes, ponto: 'bg-chart-5' },
+    { definicao: DEFINICOES.mrrNominal, valor: v.mrrNominal, ponto: 'bg-chart-1' },
+    { definicao: DEFINICOES.mrrAdicional, valor: v.mrrAdicional, ponto: 'bg-chart-1/40' },
+    { definicao: DEFINICOES.adesoesPendentes, valor: v.adesoesPendentes, ponto: 'bg-chart-5' },
   ]
   return (
     <Card className="gap-5 py-5">
       <TituloDoCartao icone={CircleDollarSign}>Composição da receita</TituloDoCartao>
       <div className="space-y-4 px-6">
         <div>
-          <p className="text-sm text-muted-foreground">Potencial no mês da regularização</p>
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">{DEFINICOES.potencialNoMes.nome}<Definicao nome={DEFINICOES.potencialNoMes.nome}>{DEFINICOES.potencialNoMes.texto}</Definicao></p>
           <p className="text-3xl font-bold tabular-nums">{moeda(v.potencialNoMes)}</p>
           <p className="text-xs text-muted-foreground">Mensalidades e taxas pontuais, em valores brutos.</p>
         </div>
         {v.potencialNoMes > 0 && (
           <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
-            {trechos.filter(t => t.valor > 0).map(t => <i key={t.rotulo} className={`min-w-1 ${t.ponto}`} style={{ flexGrow: t.valor, flexBasis: 0 }} />)}
+            {trechos.filter(t => t.valor > 0).map(t => <i key={t.definicao.nome} className={`min-w-1 ${t.ponto}`} style={{ flexGrow: t.valor, flexBasis: 0 }} />)}
           </div>
         )}
         <dl className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
           {trechos.map(t => (
-            <div key={t.rotulo}>
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><i className={`size-2 rounded-full ${t.ponto}`} aria-hidden />{t.rotulo}</dt>
+            <div key={t.definicao.nome}>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><i className={`size-2 rounded-full ${t.ponto}`} aria-hidden />{t.definicao.nome}<Definicao nome={t.definicao.nome}>{t.definicao.texto}</Definicao></dt>
               <dd className="font-semibold tabular-nums">{moeda(t.valor)}</dd>
             </div>
           ))}

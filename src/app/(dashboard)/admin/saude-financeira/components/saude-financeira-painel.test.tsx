@@ -21,7 +21,7 @@ const visaoGeral: Resumo['visaoGeral'] = {
   mrrNominal: 2041.8, mrrAdicional: 640.1, mrrPotencial: 2681.9, arrNominal: 24501.6, arrPotencial: 32182.8,
   adesoesPendentes: 1250.5, potencialNoMes: 3932.4,
   percentuais: { comCobranca: 42.9, isentas: 35.7, pendentes: 21.4 },
-  monetizacao: 42.9, monetizacaoPotencial: 64.3, acrescimoPct: 31.35,
+  monetizacao: 42.9, monetizacaoPotencial: 57.1, acrescimoPct: 31.35,
 }
 const resumo: Resumo = {
   competencia: '2026-12',
@@ -80,7 +80,7 @@ test('distribuição da operação: total no centro, legenda com contagem e %, i
   const texto = textoVisivel(html(resumo))
   assert.match(texto, /Distribuição da operação/)
   assert.match(texto, /14 unidades Com cobrança gerada 6 42,9% Isentas \(inclui 2 CDs\) 5 35,7% Pendentes de cobrança 3 21,4%/)
-  assert.match(texto, /Monetização atual 42,9% Potencial 64,3%/)
+  assert.match(texto, /Monetização atual 42,9% Potencial 57,1%/)
   assert.match(texto, /Entre as pendentes: 1 sem ficha, 1 sem 1º acesso e 1 aguardando a 1ª cobrança\./)
 })
 
@@ -106,9 +106,11 @@ test('observações metodológicas: recolhível, com a definição de cada núme
   assert.match(texto, /Soma do valor mensal da ficha das lojas que já entraram em cobrança/)
   assert.match(texto, /MRR potencial: .*lojas pendentes/)
   assert.match(texto, /A contagem de lojas soma as com cobrança gerada e as pendentes com valor na ficha/)
-  assert.match(texto, /Adesões pendentes: adesões abertas das lojas que pagam mensalidade/)
+  assert.match(texto, /Adesões pendentes: adesões abertas das lojas que pagam mensalidade/i)
   assert.match(texto, /multiplicado por doze/)
-  for (const nome of ['MRR nominal atual', 'MRR potencial', 'Unidades em operação', 'ARR nominal atual', 'ARR potencial']) {
+  assert.match(texto, /Monetização potencial: .*pendentes com valor na ficha, sobre as unidades/)
+  for (const nome of ['MRR nominal atual', 'MRR potencial', 'Unidades em operação', 'ARR nominal atual', 'ARR potencial',
+    'Monetização atual', 'Monetização potencial', 'MRR adicional potencial', 'Adesões pendentes', 'Potencial no mês da regularização']) {
     assert.match(marcacao, new RegExp(`aria-label="Definição de ${nome}"`), nome)
   }
 })
@@ -139,7 +141,7 @@ test('sem nenhuma unidade: estado vazio sem rosca nem percentuais, zeros em reai
   assert.match(texto, /MRR nominal atual R\$ 0,00 0 lojas com cobrança gerada/)
   assert.match(texto, /Nenhuma loja elegível à mensalidade/)
   assert.doesNotMatch(texto, /Regularizar/)
-  assert.doesNotMatch(texto, /Monetização/)
+  assert.doesNotMatch(texto, /Monetização atual [^:]/, 'a linha de monetização some; a definição segue nas Observações')
   assert.doesNotMatch(texto, /%/)
   assert.doesNotMatch(marcacao, /recharts/)
   assert.doesNotMatch(texto, /NaN|Infinity|undefined|null/)
