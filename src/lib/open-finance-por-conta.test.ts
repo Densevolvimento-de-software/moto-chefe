@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, FRASE_DESDE_QUANDO,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, podeAvisar, FRASE_DESDE_QUANDO,
   FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
@@ -248,6 +248,30 @@ test('conta sem final (nulo ou vazio): o aviso traz só o banco, em conta nova e
       ['Conta do Open Finance que não veio mais: Banco A. Os PIX dela pararam de chegar.'],
       JSON.stringify(final),
     )
+  }
+})
+
+// C4: o pré-filtro da casca (que só pede titular e travas das candidatas) e `avisosDaLoja` decidem pela mesma regra: `podeAvisar` é a parte dela que não depende do titular nem das travas.
+test('podeAvisar: a conta nova e a sumida com "Sim" nesta tela podem avisar; a respondida, a sumida sem "Sim" nesta tela, a poupança e o cartão não', () => {
+  const nova = conta({ respondidoEm: null })
+  const sumidaNoPix = conta({ ausenteDesde: SUMIU_DESDE, pix: true })
+  const sumidaEmDespesas = conta({ ausenteDesde: SUMIU_DESDE, despesa: true })
+  assert.deepEqual([podeAvisar('pix', nova), podeAvisar('despesas', nova)], [true, true])
+  assert.deepEqual([podeAvisar('pix', sumidaNoPix), podeAvisar('despesas', sumidaNoPix)], [true, false])
+  assert.deepEqual([podeAvisar('pix', sumidaEmDespesas), podeAvisar('despesas', sumidaEmDespesas)], [false, true])
+  for (const naoAvisa of [conta({ pix: true }), conta({ ausenteDesde: SUMIU_DESDE }), conta({ tipo: 'poupanca', respondidoEm: null }), conta({ tipo: 'cartao', ausenteDesde: SUMIU_DESDE, pix: true, despesa: true })]) {
+    for (const tela of ['pix', 'despesas'] as const) assert.equal(podeAvisar(tela, naoAvisa), false, `${tela} ${JSON.stringify(naoAvisa)}`)
+  }
+})
+
+test('podeAvisar nunca corta o que `avisosDaLoja` avisaria: em todas as combinações, conta que gera aviso é conta que pode avisar', () => {
+  for (const tela of ['pix', 'despesas'] as const) for (const tipo of ['corrente', 'poupanca', 'cartao'] as const) {
+    for (const ausenteDesde of [null, SUMIU_DESDE]) for (const respondidoEm of [null, RESPONDIDA]) for (const pix of [false, true]) for (const despesa of [false, true]) {
+      for (const titularDeOutraRede of [false, true]) for (const travadaPix of [false, true]) for (const travadaDespesa of [false, true]) {
+        const c = conta({ tipo, ausenteDesde, respondidoEm, pix, despesa, titularDeOutraRede, travadaPix, travadaDespesa })
+        if (avisosDaLoja(tela, [c]).length > 0) assert.equal(podeAvisar(tela, c), true, `${tela} ${JSON.stringify(c)}`)
+      }
+    }
   }
 })
 

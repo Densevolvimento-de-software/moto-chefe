@@ -184,3 +184,30 @@ test('C1: grupo convertido com a URL própria gravada que não abre: os avisos s
   assert.deepEqual(await avisos(g, 'despesas'), [NOVA_DESPESAS('Banco Exemplo', '1234')])
   await assert.rejects(urlDoSyncPorConta(g.grupoId), /não pôde ser aberta/)
 })
+
+// C4: o titular e as travas se consultam só das contas que podem avisar (`podeAvisar`), uma consulta a mais por conta; o grupo cheio de contas que não avisam custa o mesmo que o grupo sem conta.
+test('C4: contas que não podem avisar nesta tela não pedem titular nem trava ao banco: o número de consultas é o do grupo sem conta nenhuma', async () => {
+  const vazio = await rede('vazio')
+  await converterGrupoNaBase(db, vazio)
+  const cheio = await rede('cheio')
+  await converterGrupoNaBase(db, cheio)
+  await linha(cheio, novoId('poupanca'), { tipo: 'poupanca', respondidoEm: null })
+  await linha(cheio, novoId('cartao'), SUMIDA({ tipo: 'cartao', pix: true, despesa: true }))
+  await linha(cheio, novoId('respondida'), { pix: true })
+  await linha(cheio, novoId('sumida-so-despesas'), SUMIDA({ despesa: true }))
+  await linha(cheio, novoId('sumida-sem-sim'), SUMIDA())
+
+  await avisos(vazio, 'pix') // esquenta a memória das liberações, que o primeiro pedido lê do banco
+  const consultas = async (g: Pick<Rede, 'grupoId' | 'contaId'>) => {
+    const espiao = mock.method(db, 'select')
+    try {
+      assert.deepEqual(await avisos(g, 'pix'), [])
+      return espiao.mock.callCount()
+    } finally {
+      espiao.mock.restore()
+    }
+  }
+  const doVazio = await consultas(vazio)
+  assert.ok(doVazio > 0, 'o espião vê as consultas')
+  assert.equal(await consultas(cheio), doVazio)
+})

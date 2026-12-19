@@ -232,14 +232,33 @@ function bancoDoAviso(c: ContaDoGrupo): string {
   return c.final ? `${c.banco}, final ${c.final}` : c.banco
 }
 
+const SEM_SITUACAO: SituacaoDaConta = { titularDeOutraRede: false, travadaPix: false, travadaDespesa: false }
+
+/** A conta como a linha guardada a traz, antes de a casca saber o titular e as travas dela. */
+export type ContaSemSituacao = Omit<ContaDoGrupo, keyof SituacaoDaConta>
+
+// A conta nova aparece nas duas telas (está fora delas até a resposta). A que sumiu só aparece onde tinha "Sim": "pararam de chegar" seria falso na outra.
+function tipoDoAviso(tela: TelaDaLoja, c: ContaDoGrupo): 'nova' | 'sumida' | null {
+  const estado = estadoDaConta(c)
+  if (estado === 'nova_sem_resposta') return 'nova'
+  if (estado === 'sumiu' && (tela === 'pix' ? c.pix : c.despesa)) return 'sumida'
+  return null
+}
+
 /**
- * Avisos do topo da tela da loja, na ordem: contas novas e, depois, as que sumiram. A nova aparece nas duas telas
- * (está fora delas até a resposta). A que sumiu só aparece onde tinha "Sim": "pararam de chegar" seria falso na outra.
- * Titular de outra Rede e conta sem perguntas nunca geram aviso.
+ * A conta pode gerar aviso nesta tela, sem olhar o titular nem as travas: é a regra de `avisosDaLoja` até onde a linha guardada alcança. A casca filtra por aqui antes de pedir ao
+ * banco o titular e as travas, que só tiram aviso (titular de outra Rede, trava de outro grupo): nunca criam.
+ */
+export function podeAvisar(tela: TelaDaLoja, c: ContaSemSituacao): boolean {
+  return tipoDoAviso(tela, { ...c, ...SEM_SITUACAO }) !== null
+}
+
+/**
+ * Avisos do topo da tela da loja, na ordem: contas novas e, depois, as que sumiram (`tipoDoAviso`). Titular de outra Rede e conta sem perguntas nunca geram aviso.
  */
 export function avisosDaLoja(tela: TelaDaLoja, contas: ContaDoGrupo[]): string[] {
-  const novas = contas.filter((c) => estadoDaConta(c) === 'nova_sem_resposta')
-  const sumidas = contas.filter((c) => estadoDaConta(c) === 'sumiu' && (tela === 'pix' ? c.pix : c.despesa))
+  const novas = contas.filter((c) => tipoDoAviso(tela, c) === 'nova')
+  const sumidas = contas.filter((c) => tipoDoAviso(tela, c) === 'sumida')
   return [
     ...novas.map((c) => `Conta nova no Open Finance, ainda sem resposta: ${bancoDoAviso(c)}. ${FRASE_DA_NOVA[tela]}`),
     ...sumidas.map((c) => `Conta do Open Finance que não veio mais: ${bancoDoAviso(c)}. ${FRASE_DA_SUMIDA[tela]}`),

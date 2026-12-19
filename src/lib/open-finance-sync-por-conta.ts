@@ -11,7 +11,7 @@ import type { ContaDaUrl } from '@/lib/mcpai'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { guardarLeitura, listarContasDoGrupo } from '@/lib/open-finance-contas'
 import { linhasDaLeitura } from '@/lib/open-finance-leitura'
-import { avisosDaLoja, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-finance-por-conta'
+import { avisosDaLoja, podeAvisar, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-finance-por-conta'
 import { grupoConvertido, titularDeOutraRede, travasEmBoolean } from '@/lib/open-finance-respostas'
 
 /**
@@ -114,8 +114,7 @@ export async function marcarContaLida(grupo: GrupoComConta, contaMcpai: string, 
  */
 export async function avisosDaLojaDoGrupo(grupo: GrupoComConta, tela: TelaDaLoja): Promise<string[]> {
   if (!await grupoNoFluxoPorConta(grupo.id)) return []
-  const candidatas = (await listarContasDoGrupo(grupo.contaId, grupo.id)).filter(c =>
-    c.tipo === 'corrente' && (c.ausenteDesde === null ? c.respondidoEm === null : tela === 'pix' ? c.pix : c.despesa))
+  const candidatas = (await listarContasDoGrupo(grupo.contaId, grupo.id)).filter(c => podeAvisar(tela, c))
   if (candidatas.length === 0) return []
   const travas = await travasEmBoolean(grupo.contaId, grupo.id, candidatas.map(c => c.id))
   const contas = await Promise.all(candidatas.map(async c => ({
