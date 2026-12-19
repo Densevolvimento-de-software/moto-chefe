@@ -311,8 +311,9 @@ test('T6: id de conta fora do formato no mcp.ai não grava nada da lista e não 
   assert.deepEqual(await gravados(g), ids(recebe, 1))
 })
 
-// A lista do mcp.ai é quem diz o tipo da conta: o sync a regrava, então a poupança guardada com "Sim" forjado também sai da lista como poupança.
-test('poupança (na linha ou na leitura ao vivo) e cartão com "Sim" forjado ficam fora', async () => {
+// A lista do mcp.ai é quem diz o tipo da conta (o sync o regrava): a que ela traz como poupança fica fora, guardada como poupança ou como corrente. O cartão guardado com "Sim" não
+// vem na lista BANK e por isso não é lido: que a lista nunca o risca está no T6 da conta sumida.
+test('poupança que a lista traz como poupança fica fora, guardada como poupança ou como corrente; o cartão guardado com "Sim" forjado, que a lista não traz, não é lido', async () => {
   const g = await rede('g')
   await converter(g)
   const [poupancaGuardada, poupancaAoVivo, cartao, recebe] = [novoId('p1'), novoId('p2'), novoId('c'), novoId('recebe')]
@@ -325,6 +326,21 @@ test('poupança (na linha ou na leitura ao vivo) e cartão com "Sim" forjado fic
   await sincronizar(g)
   assert.deepEqual(lidas(), [recebe])
   assert.deepEqual(await gravados(g), ids(recebe, 1))
+})
+
+// T6 (revê a T5 do PR5): o tipo guardado não protege a conta da leitura de hoje. Poupança só tem "Sim" se foi forjada no banco (o servidor a recusa) ou se era corrente antes; se a lista a traz
+// como corrente, o sync a regrava como corrente (a mesma gravação da página) e lê o "Sim" dela.
+test('T6: poupança guardada com "Sim" que a lista traz como corrente vira corrente e é lida', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const voltouCorrente = novoId('poupanca-que-virou-corrente')
+  await linha(g, voltouCorrente, sim({ tipo: 'poupanca' }))
+  instalarContas([conta(voltouCorrente)])
+
+  await sincronizar(g)
+  assert.equal((await linhaDa(g, voltouCorrente)).tipo, 'corrente')
+  assert.deepEqual(lidas(), [voltouCorrente])
+  assert.deepEqual(await gravados(g), ids(voltouCorrente, 1))
 })
 
 test('E10: conta de titular de loja de outra Rede fica fora com "Sim" forjado no banco e id no Editar grupo, e nada dela sai na resposta nem no log', async () => {

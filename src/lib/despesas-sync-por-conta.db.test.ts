@@ -179,7 +179,7 @@ test('borda do fuso: o dia da saída é o de Brasília quando a data tem hora, e
   assert.deepEqual(await gravados(g), ids(x, '00h10-do-desde', 'sem-hora-do-desde'))
 })
 
-test('E18: "Não", conta nova, conta sem linha, poupança, cartão e conta que sumiu ficam fora, mesmo com o CNPJ do grupo e a linha por banco de hoje', async () => {
+test('E18: "Não", conta nova, conta sem linha, poupança da lista e conta que sumiu ficam fora, mesmo com o CNPJ do grupo e a linha por banco de hoje; o cartão guardado, que a lista não traz, não é lido nem marcado', async () => {
   const g = await rede('g')
   await converter(g)
   // A regra de hoje leria toda conta do CNPJ do grupo neste banco: a resposta é que manda.
@@ -194,7 +194,7 @@ test('E18: "Não", conta nova, conta sem linha, poupança, cartão e conta que s
   await linha(g, sumida, sim({ ausenteDesde: falta }))
   await linha(g, recebe, sim())
   const doGrupo = { titular: g.cnpj }
-  // A lista do mcp.ai é quem diz o tipo (o sync a regrava): a poupança guardada vem dela como poupança. O cartão não está na lista BANK, e a sumida segue sem vir.
+  // A lista do mcp.ai é quem diz o tipo (o sync o regrava): as duas poupanças vêm dela como poupança, a guardada como corrente também. O cartão e a sumida não vêm na lista BANK.
   const viva = [nao, nova, semLinha, recebe].map(id => conta(id, doGrupo))
   instalarContas(viva.concat([poupancaGuardada, poupancaAoVivo].map(id => conta(id, { ...doGrupo, subtype: 'SAVINGS_ACCOUNT' }))))
 
@@ -224,6 +224,20 @@ test('T6: o sync de Despesas também grava a lista do mcp.ai: anota a nova, reab
   assert.deepEqual(await gravados(g), ids(voltou, 1))
   assert.ok(recente(comoData((await linhaDa(g, sumiu)).ausente_desde)))
   assert.equal((await linhaDa(g, cartao)).ausente_desde, null)
+})
+
+// T6 (revê a T5 do PR5): o tipo guardado não protege a conta da leitura de hoje; a lista do mcp.ai o regrava, como a página já fazia (ver o mesmo teste do PIX).
+test('T6: poupança guardada com "Sim" que a lista traz como corrente vira corrente e é lida', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const voltouCorrente = novoId('poupanca-que-virou-corrente')
+  await linha(g, voltouCorrente, sim({ tipo: 'poupanca' }))
+  instalarContas([conta(voltouCorrente)])
+
+  await sincronizar(g)
+  assert.equal((await linhaDa(g, voltouCorrente)).tipo, 'corrente')
+  assert.deepEqual(lidas(), [voltouCorrente])
+  assert.deepEqual(await gravados(g), ids(voltouCorrente, 1))
 })
 
 test('E10: conta de titular de loja de outra Rede fica fora com "Sim" forjado no banco, e nada dela sai na resposta nem no log', async () => {
