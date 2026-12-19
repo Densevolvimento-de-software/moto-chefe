@@ -1,14 +1,11 @@
 // Leitura da Saúde financeira (#971): só lê, só o servidor chama, e nenhuma linha leva e-mail, CNPJ nem link de pagamento. É de todas as lojas por
 // decisão (tela do admin_geral, como Mensalidades): o acesso é travado na página, não aqui.
-import { sql, type SQL } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { competencia } from '@/lib/mensalidade/regras'
 import { lojaCobravel } from '@/lib/mensalidade/regime'
+import { linhas, type Executor } from '@/lib/sql-linhas'
 import type { AdesaoLida, CobrancaLida, LeituraSaudeFinanceira, LojaLida } from './resumo'
-
-type Executor = Pick<typeof db, 'execute'>
-
-const linhas = async <T>(exec: Executor, q: SQL) => ((await exec.execute(q)) as unknown as { rows: T[] }).rows
 
 /**
  * `hoje` ('AAAA-MM-DD', Brasília) dá a competência. Só lê, e deixa estourar se o banco falhar: a página mostra o erro, não zeros.
