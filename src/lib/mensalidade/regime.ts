@@ -19,3 +19,9 @@ export const lojaQuePaga = sql`(l.tipo = 'loja' and l.ativa)`
  * linha não é isento, 0128). Trecho único das consultas de quem cobra, com `lojaQuePaga` (#704).
  */
 export const grupoQuePaga = sql`(g.ativo and g.primeiro_acesso_em is not null and not coalesce(c.isento, false))`
+
+/**
+ * A loja `l` cobra mensalidade: `lojaQuePaga`, `grupoQuePaga` e ficha `a` (adesoes_mova, ligada a ela) com valor mensal. É o critério
+ * do cron (`lojasCobraveis`) num lugar só; a Saúde financeira (#971) o usa para dizer quem é cobrável, sem repetir o SQL.
+ */
+export const lojaCobravel = sql`(${lojaQuePaga} and ${grupoQuePaga} and a.valor_mensal is not null)`
