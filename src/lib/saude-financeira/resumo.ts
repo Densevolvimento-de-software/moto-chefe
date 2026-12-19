@@ -187,7 +187,7 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
         pendentes: percentual(pendentes.length, unidades),
       },
       monetizacao: percentual(comCobranca.length, unidades),
-      monetizacaoPotencial: percentual(comCobranca.length + pendentes.length, unidades),
+      monetizacaoPotencial: percentual(comCobranca.length + pendentesComValor.length, unidades),
       acrescimoPct: mrrNominal === 0 ? null : arredondar((mrrAdicional / mrrNominal) * 100, 2),
     },
     tabela: elegiveis

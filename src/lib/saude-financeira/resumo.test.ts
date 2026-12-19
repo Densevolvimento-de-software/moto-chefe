@@ -184,6 +184,7 @@ test('visão geral, pendente sem ficha ou sem valor: conta em pendentes e em "se
   assert.equal(v.pendentesComValor, 1)
   assert.equal(v.mrrAdicional, 150.5)
   assert.equal(v.mrrPotencial, 550.5)
+  assert.equal(v.monetizacaoPotencial, 50, 'potencial = (com cobrança + pendentes com valor) / unidades = 2/4')
 })
 
 test('visão geral, adesões pendentes: taxa da ficha de quem ainda não tem cobrança nem adesão, mais as adesões abertas; isenção, paga e já cobrada valem zero', () => {
@@ -267,7 +268,7 @@ test('visão geral, só isentas: a fatia é 100% e a monetização 0%', () => {
   assert.equal(v.monetizacao, 0)
 })
 
-test('visão geral, percentuais com 1 casa; monetização = com cobrança / unidades, potencial = (com cobrança + pendentes) / unidades; acréscimo com 2 casas', () => {
+test('visão geral, percentuais com 1 casa; monetização = com cobrança / unidades, potencial = (com cobrança + pendentes com valor) / unidades; acréscimo com 2 casas', () => {
   const r = resumir([
     loja('c1', { valor_mensal: '100.00' }), loja('c2', { valor_mensal: '100.00' }), loja('c3', { valor_mensal: '100.00' }),
     loja('i1', ISENTA), loja('i2', ISENTA), loja('cd', CD),
