@@ -42,6 +42,7 @@ const ABAS = [
   { id: 'observacao', nome: 'Observação' },
 ] as const
 export type AbaId = (typeof ABAS)[number]['id']
+export const nomeDaAba = (id: AbaId) => ABAS.find(a => a.id === id)?.nome ?? id
 
 /** O que impede de emitir, por assunto. O rodapé e a marca de cada aba leem daqui, então as duas concordam. */
 export type Faltas = {
@@ -189,8 +190,10 @@ export function ConferenciaEmAbas(p: Props) {
   const irParaCampo = (id: AbaId) => { setAba(id); setPedidoDeCampo(n => n + 1) }
   useEffect(() => {
     if (pedidoDeCampo === 0) return
-    const painel = '[role=tabpanel]:not([hidden])'
-    raiz.current?.querySelector<HTMLElement>(`${painel} input:not(:disabled), ${painel} select:not(:disabled), ${painel} textarea:not(:disabled)`)?.focus()
+    // O painel da aba escolhida, e não o primeiro da lista: na troca o da aba anterior ainda está no DOM, no fim da animação.
+    const tabId = raiz.current?.querySelector('[role=tab][aria-selected=true]')?.id
+    const painel = tabId ? raiz.current?.querySelector(`[role=tabpanel][aria-labelledby="${tabId}"]`) : null
+    painel?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')?.focus()
   }, [pedidoDeCampo])
 
   // O rodapé cobre o fim da área que rola: sem a altura dele no scroll-padding, o campo ou o cursor focado fica atrás dele.
