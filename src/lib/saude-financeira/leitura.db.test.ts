@@ -1,0 +1,137 @@
+// Teste de banco (#971): a leitura da Saúde financeira. Cada caso roda numa transação desfeita e filtra o que volta pelos ids que
+// ele mesmo semeou: a leitura é de todas as lojas do banco, e os arquivos do test:db rodam em paralelo no mesmo banco.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearAdesao, semearCd, semearContaBase, type Executor } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+
+const P = 'SFN971'
+const HOJE = '2026-12-19'
+
+type Db = typeof import('@/lib/db')['db']
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+let db: Db
+let lerSaudeFinanceira: typeof import('./leitura')['lerSaudeFinanceira']
+
+before(async () => {
+  ({ db } = await import('@/lib/db'))
+  ;({ lerSaudeFinanceira } = await import('./leitura'))
+})
+after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
+
+class Desfazer extends Error {}
+async function emTransacaoDesfeita(corpo: (tx: Tx) => Promise<void>) {
+  await assert.rejects(db.transaction(async tx => { await corpo(tx); throw new Desfazer() }), Desfazer)
+}
+
+type OpcoesGrupo = { acesso?: boolean; isento?: boolean; ficha?: 'com-valor' | 'sem-valor' | 'sem-ficha'; grupoAtivo?: boolean; lojaAtiva?: boolean }
+
+/** Uma Conta com um grupo e a loja dele, no estado pedido. Devolve os ids para a asserção. */
+async function grupo(tx: Executor, nome: string, { acesso = true, isento = false, ficha = 'com-valor', grupoAtivo = true, lojaAtiva = true }: OpcoesGrupo = {}) {
+  const base = await semearContaBase(tx, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  await tx.execute(sql`update grupos set ativo = ${grupoAtivo}, primeiro_acesso_em = ${acesso ? sql`now() - interval '60 days'` : null} where id = ${base.grupoId}`)
+  await tx.execute(sql`update lojas set ativa = ${lojaAtiva} where id = ${base.lojaId}`)
+  if (isento) await tx.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${base.grupoId}, true)`)
+  if (ficha !== 'sem-ficha') await semearAdesao(tx, base, { lojaId: base.lojaId, valorMensal: ficha === 'sem-valor' ? null : '499' })
+  return base
+}
+
+const aVencer = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
+
+/** Insere a cobrança direto: o que importa aqui é só o que a leitura devolve. */
+async function cobranca(tx: Executor, b: { grupoId: string; lojaId: string }, o: {
+  tipo?: 'mensalidade' | 'adesao'; competencia?: string | null; status?: string; vencimento?: string; valor?: string; taxa?: string; acrescimo?: string; pagoEm?: string | null
+}) {
+  const tipo = o.tipo ?? 'mensalidade'
+  return idDoInsert(tx, sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, taxa_implantacao, acrescimo, vencimento, status, pago_em, link_pagamento)
+    values (${b.grupoId}, ${b.lojaId}, ${tipo}, ${tipo === 'adesao' ? null : (o.competencia === undefined ? '2026-12' : o.competencia)}, ${o.valor ?? '499.00'}, ${o.taxa ?? '0'},
+      ${o.acrescimo ?? '0'}, ${o.vencimento ?? aVencer(25)}, ${o.status ?? 'aberta'}, ${o.pagoEm ?? null}, 'https://pagar.teste.invalid/x') returning id`)
+}
+
+test('as lojas voltam classificadas pelo critério do cron, com o motivo de cada uma que não cobra; inativa e grupo inativo ficam de fora', () => emTransacaoDesfeita(async tx => {
+  const elegivel = await grupo(tx, 'Elegivel')
+  const isenta = await grupo(tx, 'Isenta', { isento: true })
+  const semFicha = await grupo(tx, 'SemFicha', { ficha: 'sem-ficha' })
+  const semValor = await grupo(tx, 'SemValor', { ficha: 'sem-valor' })
+  const semAcesso = await grupo(tx, 'SemAcesso', { acesso: false })
+  const lojaInativa = await grupo(tx, 'LojaInativa', { lojaAtiva: false })
+  const grupoInativo = await grupo(tx, 'GrupoInativo', { grupoAtivo: false })
+  const cd = await grupo(tx, 'ComCd', { ficha: 'sem-ficha' })
+  const cdId = await semearCd(tx, cd.grupoId, nomeDeTeste(P, 'Cd', 'Loja'))
+
+  const { lojas } = await lerSaudeFinanceira(HOJE, tx)
+  const da = (id: string) => lojas.filter(l => l.id === id)
+  assert.deepEqual(da(lojaInativa.lojaId), [], 'loja inativa não volta')
+  assert.deepEqual(da(grupoInativo.lojaId), [], 'loja de grupo inativo não volta')
+
+  const flags = (id: string) => { const [l] = da(id); return l && { tipo: l.tipo, elegivel: l.elegivel, isento: l.isento, teve_primeiro_acesso: l.teve_primeiro_acesso, tem_ficha: l.tem_ficha, tem_valor: l.tem_valor } }
+  const loja = { tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: false }
+  assert.deepEqual(flags(elegivel.lojaId), { ...loja, elegivel: true })
+  assert.deepEqual(flags(isenta.lojaId), { ...loja, isento: true })
+  assert.deepEqual(flags(semFicha.lojaId), { ...loja, tem_ficha: false, tem_valor: false })
+  assert.deepEqual(flags(semValor.lojaId), { ...loja, tem_valor: false })
+  assert.deepEqual(flags(semAcesso.lojaId), { ...loja, teve_primeiro_acesso: false })
+  assert.deepEqual(flags(cdId), { ...loja, tipo: 'cd', tem_ficha: false, tem_valor: false })
+  assert.equal(da(elegivel.lojaId)[0].nome, nomeDeTeste(P, 'Elegivel', 'Loja'))
+}))
+
+test('as cobranças voltam só as mensalidades do mês e sem as canceladas, com valor, implantação e acréscimo', () => emTransacaoDesfeita(async tx => {
+  const a = await grupo(tx, 'A')
+  const b = await grupo(tx, 'B')
+  const c = await grupo(tx, 'C')
+  const d = await grupo(tx, 'D')
+  await cobranca(tx, a, { status: 'paga', vencimento: aVencer(5), valor: '898.00', taxa: '399.00', acrescimo: '10.50', pagoEm: '2026-12-05T15:00:00Z' })
+  await cobranca(tx, b, { vencimento: aVencer(10), valor: '599.90', acrescimo: '12.34' })
+  await cobranca(tx, c, { status: 'cancelada' })
+  await cobranca(tx, d, { competencia: '2026-11', vencimento: '2026-11-20' })
+  await cobranca(tx, a, { tipo: 'adesao', valor: '399.00' })
+
+  const { cobrancas } = await lerSaudeFinanceira(HOJE, tx)
+  const ids = [a, b, c, d].map(x => x.lojaId)
+  const doTeste = cobrancas.filter(x => ids.includes(x.loja_id))
+  assert.deepEqual(doTeste.map(x => x.loja_id).sort(), [a.lojaId, b.lojaId].sort(), 'só a paga e a aberta de dezembro')
+  const deA = doTeste.find(x => x.loja_id === a.lojaId)
+  assert.deepEqual(deA, { loja_id: a.lojaId, status: 'paga', vencimento: aVencer(5), valor: '898.00', taxa_implantacao: '399.00', acrescimo: '10.50' })
+  const deB = doTeste.find(x => x.loja_id === b.lojaId)
+  assert.deepEqual(deB, { loja_id: b.lojaId, status: 'aberta', vencimento: aVencer(10), valor: '599.90', taxa_implantacao: '0.00', acrescimo: '12.34' })
+}))
+
+test('as adesões voltam a paga (com o instante do pagamento) e a aberta; a cancelada fica de fora', () => emTransacaoDesfeita(async tx => {
+  const paga = await grupo(tx, 'AdesaoPaga')
+  const aberta = await grupo(tx, 'AdesaoAberta')
+  const cancelada = await grupo(tx, 'AdesaoCancelada')
+  await cobranca(tx, paga, { tipo: 'adesao', status: 'paga', valor: '399.00', pagoEm: '2026-12-03T15:00:00Z' })
+  await cobranca(tx, aberta, { tipo: 'adesao', valor: '250.50' })
+  await cobranca(tx, cancelada, { tipo: 'adesao', status: 'cancelada' })
+
+  const { adesoes } = await lerSaudeFinanceira(HOJE, tx)
+  const ids = [paga, aberta, cancelada].map(x => x.lojaId)
+  const doTeste = adesoes.filter(x => ids.includes(x.loja_id))
+  assert.deepEqual(doTeste.map(x => x.loja_id).sort(), [paga.lojaId, aberta.lojaId].sort())
+  const dePaga = doTeste.find(x => x.loja_id === paga.lojaId)!
+  assert.deepEqual({ ...dePaga, pago_em: new Date(dePaga.pago_em!).toISOString() }, { loja_id: paga.lojaId, status: 'paga', valor: '399.00', pago_em: '2026-12-03T15:00:00.000Z' })
+  assert.deepEqual(doTeste.find(x => x.loja_id === aberta.lojaId), { loja_id: aberta.lojaId, status: 'aberta', valor: '250.50', pago_em: null })
+}))
+
+test('nada de dado pessoal: as linhas só têm as chaves da lista fixa, sem e-mail, CNPJ nem link de pagamento', () => emTransacaoDesfeita(async tx => {
+  const g = await grupo(tx, 'SemDadoPessoal')
+  await cobranca(tx, g, { vencimento: aVencer(10) })
+  const outra = await grupo(tx, 'SemDadoPessoalAdesao')
+  await cobranca(tx, outra, { tipo: 'adesao' })
+
+  const { lojas, cobrancas, adesoes } = await lerSaudeFinanceira(HOJE, tx)
+  const chaves = (x: object) => Object.keys(x).sort()
+  assert.deepEqual(chaves(lojas.find(l => l.id === g.lojaId)!), ['elegivel', 'id', 'isento', 'nome', 'tem_ficha', 'tem_valor', 'teve_primeiro_acesso', 'tipo'])
+  assert.deepEqual(chaves(cobrancas.find(c => c.loja_id === g.lojaId)!), ['acrescimo', 'loja_id', 'status', 'taxa_implantacao', 'valor', 'vencimento'])
+  assert.deepEqual(chaves(adesoes.find(a => a.loja_id === outra.lojaId)!), ['loja_id', 'pago_em', 'status', 'valor'])
+}))
+
+test('banco com falha: a leitura rejeita, não devolve zero', () => emTransacaoDesfeita(async tx => {
+  // Sem as tabelas do schema no caminho, a leitura da 1ª consulta falha como falharia um banco fora do ar.
+  await tx.execute(sql`set local search_path = pg_catalog`)
+  await assert.rejects(lerSaudeFinanceira(HOJE, tx), (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '42P01')
+}))
