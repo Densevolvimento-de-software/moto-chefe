@@ -24,14 +24,15 @@ const Cartao = (props: Omit<ComponentProps<typeof Kpi>, 'faixa'>) => <Kpi faixa=
 const textoDaAdesao = (l: LinhaDaTabela) =>
   l.adesao === 'paga' ? (l.adesaoPagaEm ? `Paga em ${diaBrt(l.adesaoPagaEm)}` : 'Paga') : l.adesao === 'aberta' ? 'Aberta' : 'Sem adesão'
 
-function Bloco({ titulo, nota, children }: { titulo: string; nota?: string; children: ReactNode }) {
+/** `emReais`: no celular de 375px sobram uns 133px de conteúdo em meia largura e o valor em reais em text-2xl pede uns 150px (conta, não medido na tela), então o cartão ocupa a linha toda. */
+function Bloco({ titulo, nota, emReais, children }: { titulo: string; nota?: string; emReais?: boolean; children: ReactNode }) {
   return (
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">
         {titulo}
         {nota && <span className="ml-2 font-normal text-muted-foreground">{nota}</span>}
       </h2>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">{children}</div>
+      <div className={`grid gap-3 md:grid-cols-3 lg:grid-cols-5 ${emReais ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'}`}>{children}</div>
     </section>
   )
 }
@@ -62,7 +63,7 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         <Cartao tom={alertaSe(r.mensalidades.elegiveisSemCobranca, 'aviso')} titulo="Sem cobrança no mês" valor={r.mensalidades.elegiveisSemCobranca} nota="elegíveis, ainda não é atraso" />
       </Bloco>
 
-      <Bloco titulo={`Receita recorrente de ${mes}`} nota="sem implantação, multa e juros">
+      <Bloco titulo={`Receita recorrente de ${mes}`} nota="sem implantação, multa e juros" emReais>
         <Cartao tom="neutro" titulo="Cobrado" valor={moeda(r.recorrente.cobrado)} />
         <Cartao tom="ok" titulo="Pago" valor={moeda(r.recorrente.pago)} />
         <Cartao tom="neutro" titulo="Aberto" valor={moeda(r.recorrente.aberto)} nota={`a vencer: ${moeda(r.recorrente.aVencer)}`} />
@@ -70,7 +71,7 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         <Cartao tom="neutro" titulo="Multa e juros" valor={moeda(r.acrescimo.cobrado)} nota={`pago: ${moeda(r.acrescimo.pago)}`} />
       </Bloco>
 
-      <Bloco titulo="Adesão e implantação" nota="separadas da recorrente">
+      <Bloco titulo="Adesão e implantação" nota="separadas da recorrente" emReais>
         <Cartao tom="neutro" titulo="Implantação embutida" valor={moeda(r.implantacao.embutida)} nota={`paga: ${moeda(r.implantacao.embutidaPaga)}`} />
         <Cartao tom="ok" titulo="Adesões pagas no mês" valor={r.implantacao.adesoesPagas.qtd} nota={moeda(r.implantacao.adesoesPagas.valor)} />
         <Cartao tom={alertaSe(r.implantacao.adesoesAbertas.qtd, 'aviso')} titulo="Adesões em aberto" valor={r.implantacao.adesoesAbertas.qtd} nota={moeda(r.implantacao.adesoesAbertas.valor)} />
