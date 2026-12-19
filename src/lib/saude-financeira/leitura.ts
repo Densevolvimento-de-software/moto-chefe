@@ -24,7 +24,6 @@ export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Pro
     left join mensalidade_config c on c.grupo_id = g.id
     left join adesoes_mova a on a.loja_id = l.id
     where l.ativa and g.ativo
-    order by l.nome
   `)
   const cobrancas = await linhas<CobrancaLida>(exec, sql`
     select loja_id, status, vencimento::text as vencimento, valor::text as valor, taxa_implantacao::text as taxa_implantacao, acrescimo::text as acrescimo

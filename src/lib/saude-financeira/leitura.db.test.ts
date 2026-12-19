@@ -40,7 +40,7 @@ async function grupo(tx: Executor, nome: string, { acesso = true, isento = false
   return base
 }
 
-const aVencer = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
+const dezembro = (dia: number) => `2026-12-${String(dia).padStart(2, '0')}`
 
 /** Insere a cobrança direto: o que importa aqui é só o que a leitura devolve. */
 async function cobranca(tx: Executor, b: { grupoId: string; lojaId: string }, o: {
@@ -49,7 +49,7 @@ async function cobranca(tx: Executor, b: { grupoId: string; lojaId: string }, o:
   const tipo = o.tipo ?? 'mensalidade'
   return idDoInsert(tx, sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, taxa_implantacao, acrescimo, vencimento, status, pago_em, link_pagamento)
     values (${b.grupoId}, ${b.lojaId}, ${tipo}, ${tipo === 'adesao' ? null : (o.competencia === undefined ? '2026-12' : o.competencia)}, ${o.valor ?? '499.00'}, ${o.taxa ?? '0'},
-      ${o.acrescimo ?? '0'}, ${o.vencimento ?? aVencer(25)}, ${o.status ?? 'aberta'}, ${o.pagoEm ?? null}, 'https://pagar.teste.invalid/x') returning id`)
+      ${o.acrescimo ?? '0'}, ${o.vencimento ?? dezembro(25)}, ${o.status ?? 'aberta'}, ${o.pagoEm ?? null}, 'https://pagar.teste.invalid/x') returning id`)
 }
 
 test('as lojas voltam classificadas pelo critério do cron, com o motivo de cada uma que não cobra; inativa e grupo inativo ficam de fora', () => emTransacaoDesfeita(async tx => {
@@ -84,8 +84,8 @@ test('as cobranças voltam só as mensalidades do mês e sem as canceladas, com 
   const b = await grupo(tx, 'B')
   const c = await grupo(tx, 'C')
   const d = await grupo(tx, 'D')
-  await cobranca(tx, a, { status: 'paga', vencimento: aVencer(5), valor: '898.00', taxa: '399.00', acrescimo: '10.50', pagoEm: '2026-12-05T15:00:00Z' })
-  await cobranca(tx, b, { vencimento: aVencer(10), valor: '599.90', acrescimo: '12.34' })
+  await cobranca(tx, a, { status: 'paga', vencimento: dezembro(5), valor: '898.00', taxa: '399.00', acrescimo: '10.50', pagoEm: '2026-12-05T15:00:00Z' })
+  await cobranca(tx, b, { vencimento: dezembro(10), valor: '599.90', acrescimo: '12.34' })
   await cobranca(tx, c, { status: 'cancelada' })
   await cobranca(tx, d, { competencia: '2026-11', vencimento: '2026-11-20' })
   await cobranca(tx, a, { tipo: 'adesao', valor: '399.00' })
@@ -95,9 +95,9 @@ test('as cobranças voltam só as mensalidades do mês e sem as canceladas, com 
   const doTeste = cobrancas.filter(x => ids.includes(x.loja_id))
   assert.deepEqual(doTeste.map(x => x.loja_id).sort(), [a.lojaId, b.lojaId].sort(), 'só a paga e a aberta de dezembro')
   const deA = doTeste.find(x => x.loja_id === a.lojaId)
-  assert.deepEqual(deA, { loja_id: a.lojaId, status: 'paga', vencimento: aVencer(5), valor: '898.00', taxa_implantacao: '399.00', acrescimo: '10.50' })
+  assert.deepEqual(deA, { loja_id: a.lojaId, status: 'paga', vencimento: dezembro(5), valor: '898.00', taxa_implantacao: '399.00', acrescimo: '10.50' })
   const deB = doTeste.find(x => x.loja_id === b.lojaId)
-  assert.deepEqual(deB, { loja_id: b.lojaId, status: 'aberta', vencimento: aVencer(10), valor: '599.90', taxa_implantacao: '0.00', acrescimo: '12.34' })
+  assert.deepEqual(deB, { loja_id: b.lojaId, status: 'aberta', vencimento: dezembro(10), valor: '599.90', taxa_implantacao: '0.00', acrescimo: '12.34' })
 }))
 
 test('as adesões voltam a paga (com o instante do pagamento) e a aberta; a cancelada fica de fora', () => emTransacaoDesfeita(async tx => {
@@ -119,7 +119,7 @@ test('as adesões voltam a paga (com o instante do pagamento) e a aberta; a canc
 
 test('nada de dado pessoal: as linhas só têm as chaves da lista fixa, sem e-mail, CNPJ nem link de pagamento', () => emTransacaoDesfeita(async tx => {
   const g = await grupo(tx, 'SemDadoPessoal')
-  await cobranca(tx, g, { vencimento: aVencer(10) })
+  await cobranca(tx, g, { vencimento: dezembro(10) })
   const outra = await grupo(tx, 'SemDadoPessoalAdesao')
   await cobranca(tx, outra, { tipo: 'adesao' })
 

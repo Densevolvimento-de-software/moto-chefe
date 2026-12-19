@@ -1,5 +1,5 @@
 // Saúde financeira (#971): só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o tom do cartão e o texto.
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Kpi } from '@/components/kpi'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -17,6 +17,9 @@ const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], [classes: string, texto:
   vencida: ['border-destructive text-destructive', 'Vencida'],
   sem_cobranca: ['border-border text-muted-foreground', 'Sem cobrança no mês'],
 }
+
+/** `Kpi` em grade: a faixa que rola para o lado é das listas, aqui os cartões cabem na largura. */
+const Cartao = (props: Omit<ComponentProps<typeof Kpi>, 'faixa'>) => <Kpi faixa={false} {...props} />
 
 const textoDaAdesao = (l: LinhaDaTabela) =>
   l.adesao === 'paga' ? (l.adesaoPagaEm ? `Paga em ${diaBrt(l.adesaoPagaEm)}` : 'Paga') : l.adesao === 'aberta' ? 'Aberta' : 'Sem adesão'
@@ -43,34 +46,34 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
       </div>
 
       <Bloco titulo="Lojas">
-        <Kpi faixa={false} tom="neutro" titulo="Lojas ativas" valor={r.lojas.ativas} nota="sem o CD" />
-        <Kpi faixa={false} tom="neutro" titulo="CDs" valor={r.lojas.cds} nota="ativos, à parte" />
-        <Kpi faixa={false} tom="neutro" titulo="Isentas" valor={r.lojas.isentas} />
-        <Kpi faixa={false} tom="ok" titulo="Elegíveis" valor={r.lojas.elegiveis} nota="à mensalidade" />
-        <Kpi faixa={false} tom={alertaSe(r.lojas.pendentes, 'aviso')} titulo="Pendentes" valor={r.lojas.pendentes}
+        <Cartao tom="neutro" titulo="Lojas ativas" valor={r.lojas.ativas} nota="sem o CD" />
+        <Cartao tom="neutro" titulo="CDs" valor={r.lojas.cds} nota="ativos, à parte" />
+        <Cartao tom="neutro" titulo="Isentas" valor={r.lojas.isentas} />
+        <Cartao tom="ok" titulo="Elegíveis" valor={r.lojas.elegiveis} nota="à mensalidade" />
+        <Cartao tom={alertaSe(r.lojas.pendentes, 'aviso')} titulo="Pendentes" valor={r.lojas.pendentes}
           nota={`${r.lojas.semFicha} sem ficha, ${r.lojas.semValor} sem valor, ${r.lojas.semPrimeiroAcesso} sem 1º acesso`} />
       </Bloco>
 
       <Bloco titulo={`Mensalidades de ${mes}`}>
-        <Kpi faixa={false} tom="neutro" titulo="Cobradas" valor={r.mensalidades.cobradas} />
-        <Kpi faixa={false} tom="ok" titulo="Pagas" valor={r.mensalidades.pagas} />
-        <Kpi faixa={false} tom="neutro" titulo="Abertas" valor={r.mensalidades.abertas} nota={`${r.mensalidades.aVencer} a vencer`} />
-        <Kpi faixa={false} tom={alertaSe(r.mensalidades.vencidas, 'perigo')} titulo="Vencidas" valor={r.mensalidades.vencidas} nota="inadimplência" />
-        <Kpi faixa={false} tom={alertaSe(r.mensalidades.elegiveisSemCobranca, 'aviso')} titulo="Sem cobrança no mês" valor={r.mensalidades.elegiveisSemCobranca} nota="elegíveis, ainda não é atraso" />
+        <Cartao tom="neutro" titulo="Cobradas" valor={r.mensalidades.cobradas} />
+        <Cartao tom="ok" titulo="Pagas" valor={r.mensalidades.pagas} />
+        <Cartao tom="neutro" titulo="Abertas" valor={r.mensalidades.abertas} nota={`${r.mensalidades.aVencer} a vencer`} />
+        <Cartao tom={alertaSe(r.mensalidades.vencidas, 'perigo')} titulo="Vencidas" valor={r.mensalidades.vencidas} nota="inadimplência" />
+        <Cartao tom={alertaSe(r.mensalidades.elegiveisSemCobranca, 'aviso')} titulo="Sem cobrança no mês" valor={r.mensalidades.elegiveisSemCobranca} nota="elegíveis, ainda não é atraso" />
       </Bloco>
 
       <Bloco titulo={`Receita recorrente de ${mes}`} nota="sem implantação, multa e juros">
-        <Kpi faixa={false} tom="neutro" titulo="Cobrado" valor={moeda(r.recorrente.cobrado)} />
-        <Kpi faixa={false} tom="ok" titulo="Pago" valor={moeda(r.recorrente.pago)} />
-        <Kpi faixa={false} tom="neutro" titulo="Aberto" valor={moeda(r.recorrente.aberto)} nota={`a vencer: ${moeda(r.recorrente.aVencer)}`} />
-        <Kpi faixa={false} tom={alertaSe(r.recorrente.vencido, 'perigo')} titulo="Aberto vencido" valor={moeda(r.recorrente.vencido)} />
-        <Kpi faixa={false} tom="neutro" titulo="Multa e juros" valor={moeda(r.acrescimo.cobrado)} nota={`pago: ${moeda(r.acrescimo.pago)}`} />
+        <Cartao tom="neutro" titulo="Cobrado" valor={moeda(r.recorrente.cobrado)} />
+        <Cartao tom="ok" titulo="Pago" valor={moeda(r.recorrente.pago)} />
+        <Cartao tom="neutro" titulo="Aberto" valor={moeda(r.recorrente.aberto)} nota={`a vencer: ${moeda(r.recorrente.aVencer)}`} />
+        <Cartao tom={alertaSe(r.recorrente.vencido, 'perigo')} titulo="Aberto vencido" valor={moeda(r.recorrente.vencido)} />
+        <Cartao tom="neutro" titulo="Multa e juros" valor={moeda(r.acrescimo.cobrado)} nota={`pago: ${moeda(r.acrescimo.pago)}`} />
       </Bloco>
 
       <Bloco titulo="Adesão e implantação" nota="separadas da recorrente">
-        <Kpi faixa={false} tom="neutro" titulo="Implantação embutida" valor={moeda(r.implantacao.embutida)} nota={`paga: ${moeda(r.implantacao.embutidaPaga)}`} />
-        <Kpi faixa={false} tom="ok" titulo="Adesões pagas no mês" valor={r.implantacao.adesoesPagas.qtd} nota={moeda(r.implantacao.adesoesPagas.valor)} />
-        <Kpi faixa={false} tom={alertaSe(r.implantacao.adesoesAbertas.qtd, 'aviso')} titulo="Adesões em aberto" valor={r.implantacao.adesoesAbertas.qtd} nota={moeda(r.implantacao.adesoesAbertas.valor)} />
+        <Cartao tom="neutro" titulo="Implantação embutida" valor={moeda(r.implantacao.embutida)} nota={`paga: ${moeda(r.implantacao.embutidaPaga)}`} />
+        <Cartao tom="ok" titulo="Adesões pagas no mês" valor={r.implantacao.adesoesPagas.qtd} nota={moeda(r.implantacao.adesoesPagas.valor)} />
+        <Cartao tom={alertaSe(r.implantacao.adesoesAbertas.qtd, 'aviso')} titulo="Adesões em aberto" valor={r.implantacao.adesoesAbertas.qtd} nota={moeda(r.implantacao.adesoesAbertas.valor)} />
       </Bloco>
 
       <section className="space-y-2">

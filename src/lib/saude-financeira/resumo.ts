@@ -4,7 +4,7 @@ import { centavos } from '@/lib/centavos'
 import { mesBrt } from '@/lib/data-venda'
 import { competencia } from '@/lib/mensalidade/regras'
 
-export type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso'
+type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso'
 
 /** Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não. */
 export type LojaLida = {
@@ -33,7 +33,7 @@ export type AdesaoLida = { loja_id: string; status: 'aberta' | 'paga'; valor: st
 
 export type LeituraSaudeFinanceira = { lojas: LojaLida[]; cobrancas: CobrancaLida[]; adesoes: AdesaoLida[] }
 
-export type EstadoCobranca = 'paga' | 'a_vencer' | 'vencida'
+type EstadoCobranca = 'paga' | 'a_vencer' | 'vencida'
 
 export type LinhaDaTabela = {
   lojaId: string
@@ -84,13 +84,13 @@ const somar = (valores: number[]) => valores.reduce((total, v) => centavos(total
  */
 export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSaudeFinanceira, hoje: string): Resumo {
   const mes = competencia(hoje)
-  const situacoes = lojas.map(situacaoDaLoja)
-  const quantas = (s: SituacaoLoja) => situacoes.filter(x => x === s).length
+  const situacoes = lojas.map(loja => ({ loja, situacao: situacaoDaLoja(loja) }))
+  const quantas = (s: SituacaoLoja) => situacoes.filter(x => x.situacao === s).length
   const doMes = cobrancas.map(c => ({ ...c, estado: estadoDaCobranca(c, hoje), recorrente: recorrenteDe(c) }))
   const por = (estado: EstadoCobranca) => doMes.filter(c => c.estado === estado)
   const adesoesPagas = adesoes.filter(a => a.status === 'paga' && a.pago_em !== null && mesBrt(new Date(a.pago_em)) === mes)
   const adesoesAbertas = adesoes.filter(a => a.status === 'aberta')
-  const elegiveis = lojas.filter((_, i) => situacoes[i] === 'elegivel')
+  const elegiveis = situacoes.filter(x => x.situacao === 'elegivel').map(x => x.loja)
 
   return {
     competencia: mes,
