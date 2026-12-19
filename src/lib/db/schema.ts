@@ -1331,6 +1331,8 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   itemMcpai:        text('item_mcpai'),
   // Começo da última sincronização do PIX que leu esta conta inteira, sem pulo (0265). Nulo = nunca lida pelo PIX do grupo: a próxima lê desde o histórico.
   pixLidoEm:        timestamp('pix_lido_em', { withTimezone: true }),
+  // O mesmo para as Despesas (0267): começo da última sincronização que leu esta conta inteira. Nulo = nunca lida por Despesas: a próxima lê desde o "Desde" da conta.
+  despesaLidaEm:    timestamp('despesa_lida_em', { withTimezone: true }),
   vistaEm:          timestamp('vista_em', { withTimezone: true }).notNull(),
   ausenteDesde:     timestamp('ausente_desde', { withTimezone: true }),
   despesa:          boolean('despesa').notNull().default(false),

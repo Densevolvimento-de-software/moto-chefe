@@ -2,8 +2,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
-  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
 
@@ -433,4 +433,92 @@ test('janelas por conta: a marca e a regra de entrada vêm de quem chama, não d
   const guardadas = [guardada('sem-marca'), guardada('com-marca', { lidaEm: lida }), guardada('so-pix', { despesa: false, pix: true, lidaEm: lida })]
   const janelasDaDespesa = janelasPorConta(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, { entra: c => c.despesa, marca: c => c.lidaEm })
   assert.deepEqual([...janelasDaDespesa], [['com-marca', new Date('2026-11-18T12:00:00.000Z')], ['sem-marca', HISTORICO_DESDE]])
+})
+
+test('janelas por conta: o piso da conta só avança a janela, nunca a recua', () => {
+  type ComPiso = ContaDoSync & { lidaEm: Date | null; piso: Date | null }
+  const guardada = (id: string, o: Partial<ComPiso> = {}): ComPiso => ({ ...conta({ despesa: true }), contaMcpai: id, lidaEm: null, piso: null, ...o })
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [
+    guardada('piso-depois-da-marca', { lidaEm: lida, piso: new Date('2026-12-10T00:00:00.000Z') }),
+    guardada('piso-antes-da-marca', { lidaEm: lida, piso: new Date('2026-10-01T00:00:00.000Z') }),
+    guardada('sem-marca', { piso: new Date('2026-06-15T00:00:00.000Z') }),
+    guardada('piso-antes-do-historico', { piso: new Date('2024-06-01T00:00:00.000Z') }),
+  ]
+  const lidas = janelasPorConta(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, { entra: c => c.despesa, marca: c => c.lidaEm, piso: c => c.piso })
+  assert.deepEqual(Object.fromEntries(lidas), {
+    'piso-depois-da-marca': new Date('2026-12-10T00:00:00.000Z'),
+    'piso-antes-da-marca': new Date('2026-11-18T12:00:00.000Z'),
+    'sem-marca': new Date('2026-06-15T00:00:00.000Z'),
+    'piso-antes-do-historico': HISTORICO_DESDE,
+  })
+})
+
+// ─── Despesas pelas respostas por conta (PR6a) ───────────────────────────────
+
+const deDespesas = (id: string, o: Partial<ContaDeDespesas> = {}): ContaDeDespesas => ({ ...conta({ despesa: true }), contaMcpai: id, despesaLidaEm: null, ...o })
+const janelasDespesas = (guardadas: ContaDeDespesas[], completo = false) => [...janelasDeDespesas(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, completo)]
+
+test('janelas de Despesas: a conta "Sim" sem "Desde" nem marca lê o histórico; a marca dela (e só a de Despesas) vira a janela de 30 dias', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelasDespesas([deDespesas('x')]), [['x', HISTORICO_DESDE]])
+  // A marca do PIX da mesma conta não conta para Despesas.
+  assert.deepEqual(janelasDespesas([{ ...deDespesas('x'), pixLidoEm: lida } as ContaDeDespesas]), [['x', HISTORICO_DESDE]])
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaLidaEm: lida })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas de Despesas: o "Desde" é o piso da janela, na meia-noite UTC do dia dele (3h antes do dia de Brasília)', () => {
+  // Sem marca: lê a partir do dia do "Desde", e não do histórico.
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-10-01' })]), [['x', new Date('2026-10-01T00:00:00.000Z')]])
+  // Com marca que alcança antes do "Desde": o "Desde" segura. Com marca mais nova que o "Desde": vale a marca.
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-12-10', despesaLidaEm: lida })]), [['x', new Date('2026-12-10T00:00:00.000Z')]])
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-10-01', despesaLidaEm: lida })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas de Despesas: o modo completo ignora a marca de cada conta e mantém o "Desde"', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [deDespesas('com-desde', { despesaDesde: '2026-10-01', despesaLidaEm: lida }), deDespesas('sem-desde', { despesaLidaEm: lida })]
+  assert.deepEqual(janelasDespesas(guardadas, true), [['com-desde', new Date('2026-10-01T00:00:00.000Z')], ['sem-desde', HISTORICO_DESDE]])
+})
+
+test('janelas de Despesas: só "Sim" em Despesas numa conta respondida e presente entra (o "Sim" do PIX, a nova, a sumida, a poupança e o titular de outra Rede não)', () => {
+  const fora = [
+    deDespesas('so-pix', { despesa: false, pix: true }), deDespesas('nova', { respondidoEm: null, despesa: false }), deDespesas('sumida', { ausenteDesde: SUMIU_DESDE }),
+    deDespesas('poupanca', { tipo: 'poupanca' }), deDespesas('outra', { titularDeOutraRede: true }),
+  ]
+  assert.deepEqual(janelasDespesas(fora), [])
+})
+
+test('dia da saída: data sem hora é o próprio dia; com hora é o dia de Brasília, 21h à meia-noite inclusive', () => {
+  assert.equal(diaDaSaida('2026-12-10'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-10T01:00:00.000Z'), '2026-12-09') // 22h de Brasília do dia anterior
+  assert.equal(diaDaSaida('2026-12-10T02:59:59.999Z'), '2026-12-09')
+  assert.equal(diaDaSaida('2026-12-10T03:00:00.000Z'), '2026-12-10') // meia-noite de Brasília
+  assert.equal(diaDaSaida('2026-12-10T03:10:00.000Z'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-10T00:10:00-03:00'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-09T23:50:00-03:00'), '2026-12-09')
+})
+
+test('dia da saída: a saída do dia do "Desde" entra nos dois formatos, e a das 22h do dia anterior não', () => {
+  const c = conta({ despesa: true, despesaDesde: '2026-12-10' })
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10')), true)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10T03:10:00.000Z')), true)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10T01:00:00.000Z')), false)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-09')), false)
+})
+
+test('Salvar: a conta lê Despesas de novo quando passa a "Sim", ou quando o "Desde" fica mais cedo ou vazio', () => {
+  const lerDeNovo = (antes: [boolean, string | null], depois: [boolean, string | null]) =>
+    despesaPedeLerDeNovo({ despesa: antes[0], despesaDesde: antes[1] }, { despesa: depois[0], despesaDesde: depois[1] })
+  assert.equal(lerDeNovo([false, null], [true, '2026-12-10']), true, 'Não para Sim')
+  assert.equal(lerDeNovo([false, null], [true, null]), true, 'Não para Sim desde o começo')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-01']), true, '"Desde" mais cedo')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, null]), true, '"Desde" vazio (desde o começo)')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-10']), false, 'Sim para Sim, nada mudou (só o custo do PIX)')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-20']), false, '"Desde" mais tarde: o que já entrou fica')
+  assert.equal(lerDeNovo([true, null], [true, '2026-12-20']), false, 'de "desde o começo" para uma data: mais tarde')
+  assert.equal(lerDeNovo([true, null], [true, null]), false)
+  assert.equal(lerDeNovo([true, '2026-12-10'], [false, null]), false, 'Sim para Não')
+  assert.equal(lerDeNovo([false, null], [false, null]), false)
 })
