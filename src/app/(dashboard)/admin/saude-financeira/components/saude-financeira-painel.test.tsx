@@ -104,6 +104,7 @@ test('observações metodológicas: recolhível, com a definição de cada núme
   assert.match(texto, /Observações metodológicas/)
   assert.match(texto, /Soma do valor mensal da ficha das lojas que já entraram em cobrança/)
   assert.match(texto, /MRR potencial: .*lojas pendentes/)
+  assert.match(texto, /Adesões pendentes: adesões abertas das lojas que pagam mensalidade/)
   assert.match(texto, /multiplicado por doze/)
   for (const nome of ['MRR nominal atual', 'MRR potencial', 'Unidades em operação', 'ARR nominal atual', 'ARR potencial']) {
     assert.match(marcacao, new RegExp(`aria-label="Definição de ${nome}"`), nome)

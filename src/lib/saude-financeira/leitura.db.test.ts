@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearAdesao, semearCd, semearContaBase, type Executor } from '@/test/semear-conta'
+import { resumirSaudeFinanceira } from './resumo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -68,14 +69,15 @@ test('as lojas voltam classificadas pelo critério do cron, com o motivo de cada
   assert.deepEqual(da(lojaInativa.lojaId), [], 'loja inativa não volta')
   assert.deepEqual(da(grupoInativo.lojaId), [], 'loja de grupo inativo não volta')
 
-  const flags = (id: string) => { const [l] = da(id); return l && { tipo: l.tipo, elegivel: l.elegivel, isento: l.isento, teve_primeiro_acesso: l.teve_primeiro_acesso, tem_ficha: l.tem_ficha, tem_valor: l.tem_valor } }
-  const loja = { tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: false }
+  const flags = (id: string) => { const [l] = da(id); return l && { tipo: l.tipo, elegivel: l.elegivel, que_paga: l.que_paga, isento: l.isento, teve_primeiro_acesso: l.teve_primeiro_acesso, tem_ficha: l.tem_ficha, tem_valor: l.tem_valor } }
+  // `que_paga` é loja e grupo que pagam, como o cron, sem exigir o valor mensal: a loja sem ficha ou sem valor paga, só não é elegível.
+  const loja = { tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: false, que_paga: true }
   assert.deepEqual(flags(elegivel.lojaId), { ...loja, elegivel: true })
-  assert.deepEqual(flags(isenta.lojaId), { ...loja, isento: true })
+  assert.deepEqual(flags(isenta.lojaId), { ...loja, isento: true, que_paga: false })
   assert.deepEqual(flags(semFicha.lojaId), { ...loja, tem_ficha: false, tem_valor: false })
   assert.deepEqual(flags(semValor.lojaId), { ...loja, tem_valor: false })
-  assert.deepEqual(flags(semAcesso.lojaId), { ...loja, teve_primeiro_acesso: false })
-  assert.deepEqual(flags(cdId), { ...loja, tipo: 'cd', tem_ficha: false, tem_valor: false })
+  assert.deepEqual(flags(semAcesso.lojaId), { ...loja, teve_primeiro_acesso: false, que_paga: false })
+  assert.deepEqual(flags(cdId), { ...loja, tipo: 'cd', tem_ficha: false, tem_valor: false, que_paga: false })
   assert.equal(da(elegivel.lojaId)[0].nome, nomeDeTeste(P, 'Elegivel', 'Loja'))
 }))
 
@@ -136,6 +138,28 @@ test('as adesões voltam a paga (com o instante do pagamento) e a aberta; a canc
   assert.deepEqual(doTeste.find(x => x.loja_id === aberta.lojaId), { loja_id: aberta.lojaId, status: 'aberta', valor: '250.50', pago_em: null })
 }))
 
+test('adesões pendentes do resumo: só a adesão aberta de loja que paga; loja desativada, grupo inativo, grupo isento e grupo sem 1º acesso ficam de fora', () => emTransacaoDesfeita(async tx => {
+  const paga = await grupo(tx, 'AdesaoDaPaga')
+  const isenta = await grupo(tx, 'AdesaoDaIsenta', { isento: true })
+  const semAcesso = await grupo(tx, 'AdesaoSemAcesso', { acesso: false })
+  const lojaInativa = await grupo(tx, 'AdesaoLojaInativa', { lojaAtiva: false })
+  const grupoInativo = await grupo(tx, 'AdesaoGrupoInativo', { grupoAtivo: false })
+  // Sem CD aqui: o banco recusa mensalidade e adesão de CD (0256), então esse caso não existe na leitura.
+  const todas = [paga, isenta, semAcesso, lojaInativa, grupoInativo]
+  const valores = ['100.00', '200.00', '300.00', '400.00', '500.00']
+  for (const [i, g] of todas.entries()) await cobranca(tx, g, { tipo: 'adesao', valor: valores[i] })
+
+  const leitura = await lerSaudeFinanceira(HOJE, tx)
+  const ids = todas.map(g => g.lojaId)
+  const doTeste = {
+    lojas: leitura.lojas.filter(l => ids.includes(l.id)),
+    cobrancas: leitura.cobrancas.filter(c => ids.includes(c.loja_id)),
+    adesoes: leitura.adesoes.filter(a => ids.includes(a.loja_id)),
+  }
+  assert.equal(doTeste.adesoes.length, 5, 'a leitura traz as cinco adesões; quem decide o que soma é o resumo')
+  assert.equal(resumirSaudeFinanceira(doTeste, HOJE).visaoGeral.adesoesPendentes, 100, 'só a da loja que paga')
+}))
+
 test('nada de dado pessoal: as linhas só têm as chaves da lista fixa, sem e-mail, CNPJ nem link de pagamento', () => emTransacaoDesfeita(async tx => {
   const g = await grupo(tx, 'SemDadoPessoal')
   await cobranca(tx, g, { vencimento: dezembro(10) })
@@ -144,7 +168,7 @@ test('nada de dado pessoal: as linhas só têm as chaves da lista fixa, sem e-ma
 
   const { lojas, cobrancas, adesoes } = await lerSaudeFinanceira(HOJE, tx)
   const chaves = (x: object) => Object.keys(x).sort()
-  assert.deepEqual(chaves(lojas.find(l => l.id === g.lojaId)!), ['elegivel', 'em_cobranca', 'id', 'isento', 'nome', 'taxa_ficha', 'tem_ficha', 'tem_valor', 'teve_primeiro_acesso', 'tipo', 'valor_mensal'])
+  assert.deepEqual(chaves(lojas.find(l => l.id === g.lojaId)!), ['elegivel', 'em_cobranca', 'id', 'isento', 'nome', 'que_paga', 'taxa_ficha', 'tem_ficha', 'tem_valor', 'teve_primeiro_acesso', 'tipo', 'valor_mensal'])
   assert.deepEqual(chaves(cobrancas.find(c => c.loja_id === g.lojaId)!), ['loja_id', 'status', 'taxa_implantacao', 'valor', 'vencimento'])
   assert.deepEqual(chaves(adesoes.find(a => a.loja_id === outra.lojaId)!), ['loja_id', 'pago_em', 'status', 'valor'])
 }))

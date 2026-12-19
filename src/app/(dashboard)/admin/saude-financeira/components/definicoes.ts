@@ -26,7 +26,7 @@ export const DEFINICOES = {
 /** O que a tela não define em nenhum número só: a regra de cada classe de loja e o que ficou de fora. */
 export const NOTAS_METODOLOGICAS = [
   'Com cobrança gerada: lojas elegíveis que já tiveram alguma mensalidade não cancelada, de qualquer mês. Isentas: lojas de grupo isento e o CD. Pendentes de cobrança: as demais, ainda sem a primeira cobrança, sem ficha, sem valor na ficha ou sem o primeiro acesso.',
-  'Adesões pendentes: adesões abertas mais a taxa de implantação da ficha das lojas pendentes que ainda não têm mensalidade nem adesão. Taxa zero na ficha é isenção e não soma.',
+  'Adesões pendentes: adesões abertas das lojas que pagam mensalidade (lojas ativas, de grupo ativo, não isento e com o primeiro acesso feito) mais a taxa de implantação da ficha das lojas pendentes que ainda não têm mensalidade nem adesão. Adesão de CD, de grupo isento, de grupo sem o primeiro acesso e de loja desativada ou de grupo inativo fica de fora. Taxa zero na ficha é isenção e não soma.',
   'O valor vem da ficha de cada loja, não da cobrança do mês. Se a ficha mudou depois de a cobrança ser gerada, a tabela abaixo pode divergir.',
   'Valores brutos: mensalidades e taxas, sem multa, juros nem desconto.',
   'Esta tela mostra a situação de hoje. A evolução ao longo do tempo, com a data de entrada de cada loja, não é mostrada nesta versão.',

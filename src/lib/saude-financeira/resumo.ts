@@ -7,7 +7,8 @@ type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | '
 
 /**
  * Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não.
- * `valor_mensal` e `taxa_ficha` são o numeric da ficha em texto (nulos sem ficha ou sem o valor); `em_cobranca` diz se a loja já
+ * `que_paga` é o mesmo critério sem exigir o valor mensal (`lojaQuePaga` + `grupoQuePaga`, o da adesão): CD, grupo isento e grupo sem o
+ * 1º acesso não pagam. `valor_mensal` e `taxa_ficha` são o numeric da ficha em texto (nulos sem ficha ou sem o valor); `em_cobranca` diz se a loja já
  * teve alguma mensalidade não cancelada, de qualquer mês.
  */
 export type LojaLida = {
@@ -19,6 +20,7 @@ export type LojaLida = {
   tem_ficha: boolean
   tem_valor: boolean
   elegivel: boolean
+  que_paga: boolean
   valor_mensal: string | null
   taxa_ficha: string | null
   em_cobranca: boolean
@@ -33,7 +35,10 @@ export type CobrancaLida = {
   taxa_implantacao: string
 }
 
-/** Adesão aberta ou paga (a cancelada não vem). `pago_em` é o instante do pagamento. */
+/**
+ * Adesão aberta ou paga (a cancelada não vem), de qualquer loja, até de loja desativada ou de grupo inativo: o resumo só soma a
+ * aberta das lojas que pagam. `pago_em` é o instante do pagamento.
+ */
 export type AdesaoLida = { loja_id: string; status: 'aberta' | 'paga'; valor: string; pago_em: string | null }
 
 export type LeituraSaudeFinanceira = { lojas: LojaLida[]; cobrancas: CobrancaLida[]; adesoes: AdesaoLida[] }
@@ -138,7 +143,11 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
   // A taxa da ficha ainda vai ser cobrada só de quem não tem mensalidade (a taxa vem embutida na 1ª) nem adesão (aberta ou paga).
   const comAdesao = new Set(adesoes.map(a => a.loja_id))
   const taxasAindaSemCobranca = pendentes.filter(l => !l.em_cobranca && !comAdesao.has(l.id)).map(l => valorDe(l.taxa_ficha))
-  const adesoesPendentes = somar([...adesoes.filter(a => a.status === 'aberta').map(a => Number(a.valor)), ...taxasAindaSemCobranca])
+  // Adesão aberta só conta de loja que paga, como o cron: a de CD, de grupo isento, de grupo sem o 1º acesso e a de loja fora da
+  // leitura (desativada, grupo inativo) o cron não cobra, então não é receita a regularizar.
+  const quePagam = new Set(lojas.filter(l => l.que_paga).map(l => l.id))
+  const abertasQuePagam = adesoes.filter(a => a.status === 'aberta' && quePagam.has(a.loja_id)).map(a => Number(a.valor))
+  const adesoesPendentes = somar([...abertasQuePagam, ...taxasAindaSemCobranca])
 
   return {
     competencia: mes,

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { centavos } from '@/lib/centavos'
 import { resumirSaudeFinanceira, type AdesaoLida, type CobrancaLida, type LojaLida } from './resumo'
 
 // Dia 19/12/2026 em Brasília: competência dez/2026.
@@ -7,12 +8,15 @@ const HOJE = '2026-12-19'
 
 const loja = (id: string, o: Partial<LojaLida> = {}): LojaLida => ({
   id, nome: `Loja ${id}`, tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: true,
-  valor_mensal: '310.00', taxa_ficha: '650.00', em_cobranca: true, ...o,
+  valor_mensal: '310.00', taxa_ficha: '650.00', em_cobranca: true, que_paga: true, ...o,
 })
 // Estados que não cobram, com a ficha que cada um tem de verdade (sem ficha não há valor nem taxa).
 const SEM_FICHA = { elegivel: false, tem_ficha: false, tem_valor: false, valor_mensal: null, taxa_ficha: null, em_cobranca: false } as const
 const SEM_VALOR = { elegivel: false, tem_valor: false, valor_mensal: null, em_cobranca: false } as const
-const SEM_ACESSO = { elegivel: false, teve_primeiro_acesso: false, em_cobranca: false } as const
+const SEM_ACESSO = { elegivel: false, teve_primeiro_acesso: false, em_cobranca: false, que_paga: false } as const
+// `que_paga` é o `lojaQuePaga` + `grupoQuePaga` do cron: CD e grupo isento nunca pagam, e o 1º acesso é condição do grupo.
+const ISENTA = { isento: true, que_paga: false, ...SEM_FICHA } as const
+const CD = { tipo: 'cd', que_paga: false, ...SEM_FICHA } as const
 const NUNCA_COBRADA = { em_cobranca: false } as const
 const cobranca = (lojaId: string, o: Partial<CobrancaLida> = {}): CobrancaLida => ({
   loja_id: lojaId, status: 'aberta', vencimento: '2026-12-25', valor: '499.00', taxa_implantacao: '0.00', ...o,
@@ -26,8 +30,8 @@ const resumir = (lojas: LojaLida[], cobrancas: CobrancaLida[] = [], adesoes: Ade
 test('situação da loja: conta ativas (sem o CD), CD e cada pendência, cada loja numa só; a tabela tem as elegíveis', () => {
   const r = resumir([
     loja('e1'), loja('e2'),
-    loja('cd', { tipo: 'cd', ...SEM_FICHA }),
-    loja('isenta', { isento: true, ...SEM_FICHA }),
+    loja('cd', CD),
+    loja('isenta', ISENTA),
     loja('sf', SEM_FICHA),
     loja('sv', SEM_VALOR),
     loja('sa', SEM_ACESSO),
@@ -93,7 +97,7 @@ test('tabela: só as elegíveis, por nome; cada linha com a cobrança do mês e 
   const r = resumir(
     [
       loja('z', { nome: 'Zeta' }), loja('a', { nome: 'Alfa' }), loja('m', { nome: 'Mike' }), loja('b', { nome: 'Bravo' }),
-      loja('i', { nome: 'Isenta', elegivel: false, isento: true }),
+      loja('i', { nome: 'Isenta', elegivel: false, isento: true, que_paga: false }),
     ],
     [
       cobranca('z', { status: 'paga', vencimento: '2026-12-05', valor: '898.00', taxa_implantacao: '399.00' }),
@@ -129,8 +133,8 @@ test('visão geral, classe por loja: com cobrança gerada, isentas (com o CD) e 
   const r = resumir([
     loja('cobrada'),
     loja('nunca-cobrada', NUNCA_COBRADA),
-    loja('isenta', { isento: true, ...SEM_FICHA }),
-    loja('cd', { tipo: 'cd', ...SEM_FICHA }),
+    loja('isenta', ISENTA),
+    loja('cd', CD),
     loja('sem-ficha', SEM_FICHA),
     loja('sem-valor', SEM_VALOR),
     loja('sem-acesso', SEM_ACESSO),
@@ -191,7 +195,7 @@ test('visão geral, adesões pendentes: taxa da ficha de quem ainda não tem cob
       loja('taxa-nula', { taxa_ficha: null, ...NUNCA_COBRADA }),
       loja('aberta', { taxa_ficha: '300.50', ...NUNCA_COBRADA }),
       loja('paga', { taxa_ficha: '500.00', ...NUNCA_COBRADA }),
-      loja('ja-cobrada-sem-acesso', { taxa_ficha: '420.00', em_cobranca: true, elegivel: false, teve_primeiro_acesso: false }),
+      loja('ja-cobrada-sem-acesso', { taxa_ficha: '420.00', em_cobranca: true, elegivel: false, teve_primeiro_acesso: false, que_paga: false }),
       loja('em-cobranca', { taxa_ficha: '999.00' }),
     ],
     [],
@@ -203,6 +207,30 @@ test('visão geral, adesões pendentes: taxa da ficha de quem ainda não tem cob
   )
   // 700 + 250 (taxas das duas sem adesão) + 300,50 (a aberta, uma vez só) + 120 (aberta de loja já cobrada).
   assert.equal(r.visaoGeral.adesoesPendentes, 1370.5)
+})
+
+test('visão geral, adesões pendentes: só a adesão aberta de loja que paga (como o cron); CD, grupo isento, grupo sem 1º acesso e loja fora da leitura ficam de fora', () => {
+  const r = resumir(
+    [
+      loja('paga'),
+      loja('sem-valor', SEM_VALOR),
+      loja('isenta', ISENTA),
+      loja('cd', CD),
+      loja('sem-acesso', SEM_ACESSO),
+    ],
+    [],
+    [
+      adesao('paga', { valor: '100.00' }),
+      adesao('sem-valor', { valor: '55.55' }),
+      adesao('isenta', { valor: '111.11' }),
+      adesao('cd', { valor: '222.22' }),
+      adesao('sem-acesso', { valor: '333.33' }),
+      // Loja desativada ou de grupo inativo não está nas `lojas`: a adesão dela não é de ninguém que a tela conta.
+      adesao('desativada', { valor: '444.44' }),
+    ],
+  )
+  assert.equal(r.visaoGeral.adesoesPendentes, 155.55, '100,00 + 55,55')
+  assert.equal(r.visaoGeral.potencialNoMes, centavos(r.visaoGeral.mrrPotencial + 155.55))
 })
 
 test('visão geral, potencial no mês da regularização = MRR potencial + adesões pendentes', () => {
@@ -225,7 +253,7 @@ test('visão geral, sem unidades: percentuais e monetização nulos (nunca NaN),
 })
 
 test('visão geral, MRR nominal zero: o acréscimo percentual é nulo, mas o em reais segue', () => {
-  const r = resumir([loja('i', { isento: true, ...SEM_FICHA }), loja('p', { valor_mensal: '200.00', ...NUNCA_COBRADA })])
+  const r = resumir([loja('i', ISENTA), loja('p', { valor_mensal: '200.00', ...NUNCA_COBRADA })])
   assert.equal(r.visaoGeral.mrrNominal, 0)
   assert.equal(r.visaoGeral.mrrAdicional, 200)
   assert.equal(r.visaoGeral.acrescimoPct, null)
@@ -234,7 +262,7 @@ test('visão geral, MRR nominal zero: o acréscimo percentual é nulo, mas o em 
 })
 
 test('visão geral, só isentas: a fatia é 100% e a monetização 0%', () => {
-  const v = resumir([loja('i1', { isento: true, ...SEM_FICHA }), loja('i2', { isento: true, ...SEM_FICHA })]).visaoGeral
+  const v = resumir([loja('i1', ISENTA), loja('i2', ISENTA)]).visaoGeral
   assert.deepEqual(v.percentuais, { comCobranca: 0, isentas: 100, pendentes: 0 })
   assert.equal(v.monetizacao, 0)
 })
@@ -242,7 +270,7 @@ test('visão geral, só isentas: a fatia é 100% e a monetização 0%', () => {
 test('visão geral, percentuais com 1 casa; monetização = com cobrança / unidades, potencial = (com cobrança + pendentes) / unidades; acréscimo com 2 casas', () => {
   const r = resumir([
     loja('c1', { valor_mensal: '100.00' }), loja('c2', { valor_mensal: '100.00' }), loja('c3', { valor_mensal: '100.00' }),
-    loja('i1', { isento: true, ...SEM_FICHA }), loja('i2', { isento: true, ...SEM_FICHA }), loja('cd', { tipo: 'cd', ...SEM_FICHA }),
+    loja('i1', ISENTA), loja('i2', ISENTA), loja('cd', CD),
     loja('p', { valor_mensal: '100.00', ...NUNCA_COBRADA }),
   ])
   const v = r.visaoGeral

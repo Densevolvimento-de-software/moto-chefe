@@ -3,7 +3,7 @@
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { competencia } from '@/lib/mensalidade/regras'
-import { lojaCobravel } from '@/lib/mensalidade/regime'
+import { grupoQuePaga, lojaCobravel, lojaQuePaga } from '@/lib/mensalidade/regime'
 import { linhas, type Executor } from '@/lib/sql-linhas'
 import type { AdesaoLida, CobrancaLida, LeituraSaudeFinanceira, LojaLida } from './resumo'
 
@@ -12,10 +12,12 @@ import type { AdesaoLida, CobrancaLida, LeituraSaudeFinanceira, LojaLida } from 
  * `exec` é o banco; o teste passa uma transação.
  */
 export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Promise<LeituraSaudeFinanceira> {
-  // `elegivel` é o critério do cron (`lojaCobravel`); a ficha é única por loja (índice), então o join não repete a loja.
+  // `elegivel` é o critério do cron (`lojaCobravel`); `que_paga` é o mesmo critério sem o valor mensal (o da adesão, `adesao.ts`).
+  // A ficha é única por loja (índice), então o join não repete a loja.
   const lojas = await linhas<LojaLida>(exec, sql`
     select l.id, l.nome, l.tipo, coalesce(c.isento, false) as isento, g.primeiro_acesso_em is not null as teve_primeiro_acesso,
            a.id is not null as tem_ficha, a.valor_mensal is not null as tem_valor, ${lojaCobravel} as elegivel,
+           (${lojaQuePaga} and ${grupoQuePaga}) as que_paga,
            a.valor_mensal::text as valor_mensal, a.taxa_implantacao::text as taxa_ficha,
            exists (select 1 from mensalidades m where m.loja_id = l.id and m.tipo = 'mensalidade' and m.status <> 'cancelada') as em_cobranca
     from lojas l
