@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
-  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaGuardada, type ContaParaResponder, type GrupoComSim,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
 
@@ -427,7 +427,7 @@ test('janelas do PIX: a trava de outro grupo não tira o "Sim" do grupo (a conta
 })
 
 test('janelas por conta: a marca e a regra de entrada vêm de quem chama, não do PIX', () => {
-  type ComMarcaPropria = ContaGuardada & { lidaEm: Date | null }
+  type ComMarcaPropria = ContaDoSync & { lidaEm: Date | null }
   const guardada = (id: string, o: Partial<ComMarcaPropria> = {}): ComMarcaPropria => ({ ...conta({ despesa: true }), contaMcpai: id, lidaEm: null, ...o })
   const lida = new Date('2026-12-18T12:00:00.000Z')
   const guardadas = [guardada('sem-marca'), guardada('com-marca', { lidaEm: lida }), guardada('so-pix', { despesa: false, pix: true, lidaEm: lida })]

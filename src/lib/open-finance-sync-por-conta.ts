@@ -37,7 +37,7 @@ async function anotarContasNovas(grupo: GrupoComConta, novas: readonly ContaDaUr
 }
 
 /** A linha guardada de uma conta da lista ao vivo, com o que o sync decide a partir do titular. */
-export type ContaGuardadaDoSync = typeof openFinanceContas.$inferSelect & SituacaoDaConta
+type ContaGuardadaDoSync = typeof openFinanceContas.$inferSelect & SituacaoDaConta
 
 /**
  * As linhas guardadas das contas da lista ao vivo, para o sync de uma pergunta (`pix` ou `despesa`) decidir quais lê. Só leem-se linhas deste grupo E desta Conta

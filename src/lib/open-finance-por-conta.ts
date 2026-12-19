@@ -47,19 +47,20 @@ export function contaEntraEmDespesas(c: ContaDoGrupo, data: string): boolean {
 }
 
 /** A conta guardada do grupo mais o id dela no mcp.ai. */
-export type ContaGuardada = ContaDoGrupo & { contaMcpai: string }
+export type ContaDoSync = ContaDoGrupo & { contaMcpai: string }
 
 /** A linha guardada como o PIX a lê: a conta do grupo mais o id dela no mcp.ai e até quando o PIX já a leu (`pix_lido_em`, nulo = nunca). */
-export type ContaDoPix = ContaGuardada & { pixLidoEm: Date | null }
+export type ContaDoPix = ContaDoSync & { pixLidoEm: Date | null }
 
 /**
- * As contas que um sync por conta lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou, correntes,
- * presentes e que `entra` aceita (`contaEntraNoPix` no PIX). Conta ao vivo sem linha guardada, nova sem resposta e poupança (a guardada ou a ao vivo) ficam
- * fora; linha guardada que não veio ao vivo não tem o que ler. A janela é a da margem sobre a marca da conta (`marca`), como no sync de hoje; sem marca, o histórico.
+ * As contas que um sync por conta lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou e que
+ * `entra` aceita. Quem decide se a conta é corrente, está presente e foi respondida é o `entra` de quem chama (`contaEntraNoPix` no PIX, `contaEntraEmDespesas` em
+ * Despesas); por esta função ficam fora só a poupança ao vivo e a conta ao vivo sem linha guardada (linha guardada que não veio ao vivo não tem o que ler).
+ * A janela é a da margem sobre a marca da conta (`marca`), como no sync de hoje; sem marca, o histórico.
  * A ordem do mapa é a da leitura: da marca mais antiga para a mais nova e, por último, a sem marca, que lê o histórico e demora mais. Assim, se um corte por
  * tempo interromper o sync, as contas que só precisam da janela curta já estão gravadas e marcadas, e a próxima atualização começa pelas que ficaram para trás.
  */
-export function janelasPorConta<C extends ContaGuardada>(
+export function janelasPorConta<C extends ContaDoSync>(
   vivas: readonly { id: string; subtype?: string }[],
   guardadas: readonly C[],
   { entra, marca }: { entra: (c: C) => boolean; marca: (c: C) => Date | null },
