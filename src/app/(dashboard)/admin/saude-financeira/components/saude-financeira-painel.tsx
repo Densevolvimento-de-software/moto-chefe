@@ -1,6 +1,6 @@
 // Saúde financeira (#971), Visão geral: só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o
 // texto e a cor (sempre pelo nome do globals.css).
-import type { ComponentType, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { BookOpen, ChevronDown, CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardFooter } from '@/components/ui/card'
@@ -13,6 +13,7 @@ import { emLista, plural } from '@/lib/texto'
 import { Definicao } from './definicao'
 import { DEFINICOES, NOTAS_METODOLOGICAS } from './definicoes'
 import { DistribuicaoRosca } from './distribuicao-rosca'
+import { TituloDoCartao } from './titulo-do-cartao'
 
 const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
   paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
@@ -25,23 +26,6 @@ const textoDaAdesao = (l: LinhaDaTabela) =>
   l.adesao === 'paga' ? (l.adesaoPagaEm ? `Paga em ${diaBrt(l.adesaoPagaEm)}` : 'Paga') : l.adesao === 'aberta' ? 'Aberta' : 'Sem adesão'
 
 const pct = (v: number | null) => `${formatarNumeroBR(v, 1)}%`
-
-function TituloDoCartao({ icone: Icone, destaque, children, lado }: {
-  icone: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
-  destaque?: boolean
-  children: ReactNode
-  lado?: ReactNode
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-6">
-      <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Icone className={destaque ? 'size-5 text-primary-text' : 'size-5 text-muted-foreground'} aria-hidden />
-        {children}
-      </h2>
-      {lado}
-    </div>
-  )
-}
 
 /** Um número do resumo: rótulo com o "?" da definição, valor grande e uma linha de apoio. `grande` é a 1ª linha do resumo. */
 function Metrica({ definicao, valor, apoio, destaque, grande }: {
