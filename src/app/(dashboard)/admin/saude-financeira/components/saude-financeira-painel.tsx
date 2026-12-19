@@ -11,11 +11,11 @@ type Tom = 'neutro' | 'ok' | 'aviso' | 'perigo'
 /** O tom de alerta só quando há o que olhar; zero fica neutro. */
 const alertaSe = (n: number, tom: 'aviso' | 'perigo'): Tom => (n > 0 ? tom : 'neutro')
 
-const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], [classes: string, texto: string]> = {
-  paga: ['border-primary text-primary-text', 'Paga'],
-  a_vencer: ['border-border text-foreground', 'A vencer'],
-  vencida: ['border-destructive text-destructive', 'Vencida'],
-  sem_cobranca: ['border-border text-muted-foreground', 'Sem cobrança no mês'],
+const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
+  paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
+  a_vencer: { classes: 'border-border text-foreground', texto: 'A vencer' },
+  vencida: { classes: 'border-destructive text-destructive', texto: 'Vencida' },
+  sem_cobranca: { classes: 'border-border text-muted-foreground', texto: 'Sem cobrança no mês' },
 }
 
 /** `Kpi` em grade: a faixa que rola para o lado é das listas, aqui os cartões cabem na largura. */
@@ -43,7 +43,7 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Saúde financeira</h1>
-        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {mes}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília)</p>
+        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {mes}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
       </div>
 
       <Bloco titulo="Lojas">
@@ -97,7 +97,7 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
                 {r.tabela.map(l => (
                   <TableRow key={l.lojaId}>
                     <TableCell className="font-medium">{l.nome}</TableCell>
-                    <TableCell><Badge variant="outline" className={MENSALIDADE[l.mensalidade][0]}>{MENSALIDADE[l.mensalidade][1]}</Badge></TableCell>
+                    <TableCell><Badge variant="outline" className={MENSALIDADE[l.mensalidade].classes}>{MENSALIDADE[l.mensalidade].texto}</Badge></TableCell>
                     <TableCell>{l.vencimento && dataPuraBr(l.vencimento)}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.recorrente !== null && moeda(l.recorrente)}</TableCell>
                     <TableCell>{textoDaAdesao(l)}</TableCell>
