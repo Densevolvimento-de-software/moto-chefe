@@ -1,7 +1,7 @@
 // O que os syncs do Open Finance por conta têm em comum (#634): o do PIX e o de Despesas leem as respostas guardadas em open_finance_contas,
 // conta a conta, pela URL própria do grupo. Só banco e a liberação: a leitura do extrato e a gravação de cada sync ficam com ele.
 import { db } from '@/lib/db'
-import { openFinanceContas } from '@/lib/db/schema'
+import { grupos, openFinanceContas } from '@/lib/db/schema'
 import { and, eq, inArray, lte } from 'drizzle-orm'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { soDigitosDoc } from '@/lib/documento'
@@ -15,12 +15,22 @@ import { avisosDaLoja, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-
 import { grupoConvertido, titularDeOutraRede, travasEmBoolean } from '@/lib/open-finance-respostas'
 
 /**
- * A URL PRÓPRIA do mcp.ai se o sync deste grupo lê as respostas por conta, senão null. Só com a chave ligada para o grupo, a conversão feita e a URL própria
- * (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito de hoje, sem mudar nada (L5). A URL é lida aqui, uma vez, e vai até a leitura
- * do extrato: relê-la pelo grupo cairia na global se a do grupo fosse removida no meio.
+ * O grupo lê pelo fluxo por conta: chave ligada para ele, conversão feita e URL própria gravada (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito
+ * de hoje, sem mudar nada (L5). Não decifra a URL, de propósito: a página da loja decide o aviso por aqui e não pode cair porque a chave mestra não abre a URL gravada. Quem decifra
+ * é o sync (`urlDoSyncPorConta`), onde essa falha já aparece. As duas decisões saem desta regra só.
+ */
+export async function grupoNoFluxoPorConta(grupoId: string): Promise<boolean> {
+  if (!await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) || !await grupoConvertido(db, grupoId)) return false
+  const [grupo] = await db.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+  return !!grupo?.url
+}
+
+/**
+ * A URL PRÓPRIA do mcp.ai se o sync deste grupo lê as respostas por conta (`grupoNoFluxoPorConta`), senão null. A URL é lida aqui, uma vez, e vai até a leitura do extrato: relê-la
+ * pelo grupo cairia na global se a do grupo fosse removida no meio. URL gravada que não abre lança, sem expor a chave (`credencialMcpDoGrupoPorId`).
  */
 export async function urlDoSyncPorConta(grupoId: string): Promise<string | null> {
-  if (!await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) || !await grupoConvertido(db, grupoId)) return null
+  if (!await grupoNoFluxoPorConta(grupoId)) return null
   return (await credencialMcpDoGrupoPorId(grupoId))?.url ?? null
 }
 
@@ -98,12 +108,12 @@ export async function marcarContaLida(grupo: GrupoComConta, contaMcpai: string, 
 
 /**
  * Os avisos do topo da tela da loja (PIX ou Importar do Banco), a partir da lista guardada do grupo (#634, PR6b). Só valem no fluxo novo, pela MESMA decisão do sync
- * (`urlDoSyncPorConta`: chave, conversão e URL própria): fora dele a conta que "não veio" ou "é nova" não muda nada na tela, e o aviso seria falso. Só leem-se linhas deste
+ * (`grupoNoFluxoPorConta`: chave, conversão e URL própria, sem decifrar): fora dele a conta que "não veio" ou "é nova" não muda nada na tela, e o aviso seria falso. Só leem-se linhas deste
  * grupo E desta Conta, e só as candidatas pedem as perguntas ao banco (corrente nova, ou sumida com "Sim" nesta tela: quase sempre nenhuma). A trava de outro grupo e o titular
  * de outra Rede entram como sim ou não: nada do outro grupo, da Rede ou da conta sai daqui (D1), só banco e final da conta do grupo.
  */
 export async function avisosDaLojaDoGrupo(grupo: GrupoComConta, tela: TelaDaLoja): Promise<string[]> {
-  if (!await urlDoSyncPorConta(grupo.id)) return []
+  if (!await grupoNoFluxoPorConta(grupo.id)) return []
   const candidatas = (await listarContasDoGrupo(grupo.contaId, grupo.id)).filter(c =>
     c.tipo === 'corrente' && (c.ausenteDesde === null ? c.respondidoEm === null : tela === 'pix' ? c.pix : c.despesa))
   if (candidatas.length === 0) return []

@@ -21,12 +21,13 @@ const haDias = (n: number) => new Date(Date.now() - n * 86_400_000)
 let db: typeof import('@/lib/db')['db']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let avisosDaLojaDoGrupo: typeof import('./open-finance-sync-por-conta')['avisosDaLojaDoGrupo']
+let urlDoSyncPorConta: typeof import('./open-finance-sync-por-conta')['urlDoSyncPorConta']
 let salvarResposta: typeof import('./open-finance-respostas')['salvarResposta']
 let soltarTrava: () => Promise<void>
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ cifrar } = await import('@/lib/cripto'))
-  ;({ avisosDaLojaDoGrupo } = await import('./open-finance-sync-por-conta'))
+  ;({ avisosDaLojaDoGrupo, urlDoSyncPorConta } = await import('./open-finance-sync-por-conta'))
   ;({ salvarResposta } = await import('./open-finance-respostas'))
   soltarTrava = await travarChaveDeTeste()
 })
@@ -161,4 +162,25 @@ test('E22: fora do fluxo novo (chave desligada, grupo sem conversão, sem URL pr
   }
   await desligarLiberacao(db, CHAVE)
   for (const tela of ['pix', 'despesas'] as const) assert.deepEqual(await avisos(convertido, tela), [], `chave desligada ${tela}`)
+})
+
+// C1: a página da loja não decifra nada. A URL gravada que não abre (chave mestra trocada, valor corrompido) derrubaria a PIX e a aba Lançamentos de Despesas por causa de um aviso; o
+// aviso só precisa saber que o grupo está no fluxo novo, e a falha da chave continua aparecendo onde já aparecia: no sync, que decifra.
+test('C1: grupo convertido com a URL própria gravada que não abre: os avisos saem sem lançar, e o sync segue falhando com a mensagem da chave', async () => {
+  const g = await rede('g')
+  await converterGrupoNaBase(db, g)
+  await linha(g, novoId('nova'), { respondidoEm: null, banco: 'Banco Exemplo', final: '1234' })
+  await linha(g, novoId('sumida'), SUMIDA({ pix: true, banco: 'Banco Exemplo', final: '5678' }))
+  const chaveCerta = process.env.CERT_MASTER_KEY
+  process.env.CERT_MASTER_KEY = 'd'.repeat(64)
+  const cifradaComOutraChave = cifrar('https://mcp.invalido.test/mcp/segredo-ficticio-outra-chave')
+  process.env.CERT_MASTER_KEY = chaveCerta
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifradaComOutraChave} where id = ${g.grupoId}`)
+
+  assert.deepEqual(await avisos(g, 'pix'), [
+    NOVA_PIX('Banco Exemplo', '1234'),
+    'Conta do Open Finance que não veio mais: Banco Exemplo, final 5678. Os PIX dela pararam de chegar.',
+  ])
+  assert.deepEqual(await avisos(g, 'despesas'), [NOVA_DESPESAS('Banco Exemplo', '1234')])
+  await assert.rejects(urlDoSyncPorConta(g.grupoId), /não pôde ser aberta/)
 })
