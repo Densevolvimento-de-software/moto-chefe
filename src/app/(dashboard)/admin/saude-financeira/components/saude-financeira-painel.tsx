@@ -1,5 +1,5 @@
-// Saúde financeira (#971), Visão geral: só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o
-// texto e a cor (sempre pelo nome do globals.css).
+// Saúde financeira (#971): cabeçalho, abas e a Visão geral. Só apresentação: todo número vem pronto do `resumirSaudeFinanceira`; aqui só
+// se escolhe o texto e a cor (sempre pelo nome do globals.css).
 import type { ReactNode } from 'react'
 import { BookOpen, ChevronDown, CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'

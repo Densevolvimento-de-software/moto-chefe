@@ -36,7 +36,7 @@ export function Pendencias({ linhas, totais }: { linhas: Pendencia[]; totais: { 
         <div className="space-y-4 px-6">
           <div className="relative sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input aria-label="Buscar loja" placeholder="Buscar loja" value={busca} onChange={e => setBusca(e.target.value)} className="h-10 pl-8" />
+            <Input aria-label="Buscar loja" placeholder="Buscar loja" value={busca} onChange={e => setBusca(e.target.value)} className="h-11 pl-8 md:h-9" />
           </div>
           <div className="rounded-lg border bg-card">
             <Table>
