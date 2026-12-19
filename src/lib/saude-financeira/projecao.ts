@@ -1,7 +1,7 @@
 // Projeção da Saúde financeira (#977): parte da posição ao vivo do mês e estima unidades, lojas pagantes e receita mês a mês.
 // Puro (sem banco, relógio nem tela): a tela só chama `projetar`. Nada aqui grava.
 import { centavos } from '@/lib/centavos'
-import { somarMeses } from '@/lib/mes-ano'
+import { diferencaEmMeses, somarMeses } from '@/lib/mes-ano'
 import { parseNumeroBR } from '@/lib/numero-br'
 import type { Resumo } from './resumo'
 
@@ -117,3 +117,29 @@ export function validarPremissas(campos: CamposEmTexto): Validacao {
   const { horizonte, ...premissas } = v
   return { ok: true, premissas, horizonte }
 }
+
+/** Preço de tabela das lojas novas: o banco não tem preço padrão (cada loja tem a sua ficha), então vai como premissa editável. */
+export const MENSALIDADE_PADRAO = 399
+export const TAXA_PADRAO = 799
+
+/** Os cenários terminam em dezembro de 2027 (decisão do produto), não importa o mês de hoje. */
+const ALVO_DAS_PROJECOES = '2027-12'
+
+/** Meses de `competencia` até o alvo. Em novembro de 2027 é 1; depois do alvo a conta não faz sentido e o mínimo (1) vale. */
+export const horizonteAteOAlvo = (competencia: string) => Math.max(1, diferencaEmMeses(competencia, ALVO_DAS_PROJECOES))
+
+const premissasPadrao = (novasPorMes: number): Premissas => ({
+  novasPorMes, mensalidade: MENSALIDADE_PADRAO, taxaAdesao: TAXA_PADRAO, isentasPct: 0, cancelamentoPct: 0,
+})
+
+export type CenarioPadrao = { chave: 'conservador' | 'base' | 'otimista'; nome: string; premissas: Premissas }
+
+/** Os três cenários do protótipo; a tela parte destes valores e o "Restaurar padrão" volta a eles. */
+export const CENARIOS_PADRAO: readonly [CenarioPadrao, CenarioPadrao, CenarioPadrao] = [
+  { chave: 'conservador', nome: 'Conservador', premissas: premissasPadrao(4) },
+  { chave: 'base', nome: 'Base', premissas: premissasPadrao(6.5) },
+  { chave: 'otimista', nome: 'Otimista', premissas: premissasPadrao(10.5) },
+]
+
+/** O simulador começa no cenário Base, em 12 meses. */
+export const SIMULADOR_PADRAO: { premissas: Premissas; horizonte: number } = { premissas: CENARIOS_PADRAO[1].premissas, horizonte: 12 }

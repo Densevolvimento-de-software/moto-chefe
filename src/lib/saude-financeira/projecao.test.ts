@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { centavos } from '@/lib/centavos'
-import { partidaDoResumo, projetar, validarPremissas, type CampoPremissa, type CamposEmTexto, type Partida, type Premissas } from './projecao'
+import { CENARIOS_PADRAO, SIMULADOR_PADRAO, horizonteAteOAlvo, partidaDoResumo, projetar, validarPremissas, type CampoPremissa, type CamposEmTexto, type Partida, type Premissas } from './projecao'
 import { resumirSaudeFinanceira, type LojaLida } from './resumo'
 
 // Números sintéticos: nenhum bate com a produção. Toda ficha vale o preço de tabela (399), como no protótipo do simulador.
@@ -192,4 +192,23 @@ test('P10: vários campos inválidos vêm todos, na ordem da tela', () => {
   assert.deepEqual(validarPremissas(campos({ horizonte: '0', novasPorMes: '-1', cancelamentoPct: '200' })), {
     ok: false, invalidos: ['novasPorMes', 'cancelamentoPct', 'horizonte'],
   })
+})
+
+test('P11: os cenários vão até dezembro de 2027; passado o alvo, o horizonte fica em 1 mês', () => {
+  assert.equal(horizonteAteOAlvo('2026-12'), 12)
+  assert.equal(horizonteAteOAlvo('2027-01'), 11)
+  assert.equal(horizonteAteOAlvo('2027-11'), 1)
+  assert.equal(horizonteAteOAlvo('2027-12'), 1)
+  assert.equal(horizonteAteOAlvo('2028-03'), 1)
+})
+
+test('P12: os três cenários e o simulador começam dos padrões do protótipo, 399 e 799 num lugar só', () => {
+  assert.deepEqual(CENARIOS_PADRAO.map(c => [c.chave, c.nome, c.premissas.novasPorMes]), [
+    ['conservador', 'Conservador', 4], ['base', 'Base', 6.5], ['otimista', 'Otimista', 10.5],
+  ])
+  for (const { premissas } of CENARIOS_PADRAO) {
+    assert.deepEqual({ ...premissas, novasPorMes: 0 }, { novasPorMes: 0, mensalidade: 399, taxaAdesao: 799, isentasPct: 0, cancelamentoPct: 0 })
+  }
+  // O simulador começa no cenário Base, em 12 meses: o mesmo resultado do P1.
+  assert.deepEqual(SIMULADOR_PADRAO, { premissas: PREMISSAS, horizonte: 12 })
 })
