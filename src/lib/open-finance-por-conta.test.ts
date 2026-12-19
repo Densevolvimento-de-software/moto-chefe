@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, FRASE_DESDE_QUANDO,
   FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
@@ -354,8 +354,24 @@ test('fraseDaTrava: a do PIX é a do protótipo aprovado', () => {
   assert.equal(fraseDaTrava('pix', 'Grupo Sul'), 'Não salvo: esta conta já entra no PIX de Grupo Sul. Responda Não lá antes.')
 })
 
-test('pedido: conta que sumiu não recebe resposta, com a frase da conta que não veio na leitura', () => {
-  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ ausenteDesde: SUMIU_DESDE }), NINGUEM), recusa(FRASE_CONTA_SUMIU))
+test('pedido: conta que sumiu só aceita "Não" (L2): "Sim" em qualquer pergunta é recusado com a frase, e nada é gravado', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-10-01' })
+  assert.equal(FRASE_CONTA_SO_NAO, 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.')
+  for (const p of [pedido({ despesa: true, despesaDesde: '2026-10-01' }), pedido({ pix: true, custo: '0,8' }), pedido({ despesa: true, despesaDesde: '2026-10-01', pix: true, custo: '0,8' })]) {
+    assert.deepEqual(respostaDoPedido(p, sumiu, NINGUEM), recusa(FRASE_CONTA_SO_NAO), JSON.stringify(p))
+  }
+})
+
+test('pedido: conta que sumiu aceita "Não" nas duas perguntas, apagando o "Desde" e guardando o custo (B2)', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-10-01' })
+  assert.deepEqual(respostaDoPedido(pedido(), sumiu, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: conta que sumiu e o que não é pedido de "Sim" nem de "Não" segue recusado como pedido incompleto', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true })
+  for (const p of [null, 'texto', { ...pedido(), pix: 'true' }, { ...pedido(), despesa: 1 }]) {
+    assert.deepEqual(respostaDoPedido(p, sumiu, NINGUEM), recusa(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(p))
+  }
 })
 
 test('pedido: poupança, cartão e conta de titular de outra Rede não recebem resposta, nem com "Sim" forjado', () => {

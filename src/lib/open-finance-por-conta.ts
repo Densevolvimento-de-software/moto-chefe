@@ -139,7 +139,8 @@ export function custoDaContaDoCampo(texto: string): number | null {
 }
 
 export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
-export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
+// A conta que não veio na última leitura só aceita "Não" (L2): ler de novo não adianta se ela não voltou. A tela mostra a frase na linha; o servidor a devolve ao "Sim" forjado.
+export const FRASE_CONTA_SO_NAO = 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.'
 // Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
 // Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
@@ -170,18 +171,18 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
  * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
- * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo; a pergunta travada
+ * se já era nula, e só se responde conta corrente e de titular da própria Rede; a que não veio na última leitura só aceita "Não". "Não" apaga a data e guarda o custo; a pergunta travada
  * por outro grupo mantém o que está guardado.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
   const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
   const estado = estadoDaConta({ ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null })
-  if (estado === 'sumiu') return recusa(FRASE_CONTA_SUMIU)
   if (estado === 'titular_outra_rede' || estado === 'sem_perguntas') return recusa(FRASE_PEDIDO_INCOMPLETO)
 
   if (typeof pedido !== 'object' || pedido === null) return recusa(FRASE_PEDIDO_INCOMPLETO)
   const { despesa, despesaDesde, pix, custo } = pedido as Record<string, unknown>
   if (typeof despesa !== 'boolean' || typeof pix !== 'boolean') return recusa(FRASE_PEDIDO_INCOMPLETO)
+  if (estado === 'sumiu' && (despesa || pix)) return recusa(FRASE_CONTA_SO_NAO)
 
   let desde: string | null = null
   if (despesa) {

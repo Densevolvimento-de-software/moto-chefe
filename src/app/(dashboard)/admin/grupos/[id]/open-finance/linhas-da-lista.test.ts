@@ -104,15 +104,34 @@ test('poupança e cartão: uma frase no lugar das perguntas, mesmo respondidos, 
   }
 })
 
-test('conta sumida: as respostas guardadas em texto, sem perguntas; a sem resposta e a "Não" dizem "Não entra"', () => {
+// L2 (6b): a conta que não veio e ainda tem "Sim" guardado só aceita "Não": a linha ganha Sim/Não (com "Sim" desabilitado) na pergunta que está em "Sim", e a frase do porquê.
+const SO_NAO = 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.'
+
+test('conta sumida com "Sim" guardado: perguntas só para responder "Não", a nota do que está guardado em cada "Sim" e a frase do porquê', () => {
   const sumida = { ausenteDesde: VISTA }
   const completa = primeira(respondida({ ...sumida, despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }))
   assert.equal(completa.estado, 'sumiu')
   assert.equal(completa.semPerguntas, null)
-  assert.deepEqual(completa.guardadas, { despesa: 'Sim, desde 01/01/2026 (guardado)', pix: 'Sim, custo 0,80% (guardado)' })
-  assert.deepEqual(primeira(respondida({ ...sumida, despesa: true })).guardadas?.despesa, 'Sim (guardado)')
-  assert.deepEqual(primeira(respondida(sumida)).guardadas, { despesa: 'Não entra', pix: 'Não entra' })
-  assert.deepEqual(primeira(conta(sumida)).guardadas, { despesa: 'Não entra', pix: 'Não entra' })
+  assert.equal(completa.guardadas, null, 'a linha recebe resposta (só "Não")')
+  assert.deepEqual(completa.soNao, { frase: SO_NAO, despesa: 'Guardado: desde 01/01/2026', pix: 'Guardado: custo 0,80%' })
+  assert.deepEqual(completa.resposta, { despesa: true, desde: '2026-01-01', pix: true, custo: '0,80' })
+  assert.deepEqual(primeira(respondida({ ...sumida, despesa: true })).soNao, { frase: SO_NAO, despesa: 'Guardado: desde o começo', pix: null })
+  assert.deepEqual(primeira(respondida({ ...sumida, pix: true, pixCustoTaxa: '0.0025' })).soNao, { frase: SO_NAO, despesa: null, pix: 'Guardado: custo 0,25%' })
+})
+
+test('conta sumida sem nenhum "Sim" (já "Não" ou nunca respondida): "Não entra" nas duas, sem perguntas e sem a frase (B2)', () => {
+  const sumida = { ausenteDesde: VISTA }
+  for (const c of [respondida(sumida), conta(sumida)]) {
+    const l = primeira(c)
+    assert.deepEqual([l.estado, l.guardadas, l.soNao], ['sumiu', { despesa: 'Não entra', pix: 'Não entra' }, null])
+  }
+})
+
+test('as outras contas não têm o "só Não": a presente, a de outra Rede, a poupança e o cartão', () => {
+  const alheio = conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }])
+  for (const c of [respondida({ pix: true }), conta(), respondida({ titularDocumento: CNPJ_DE_FORA, ausenteDesde: VISTA, pix: true }), respondida({ tipo: 'poupanca', ausenteDesde: VISTA, pix: true }), respondida({ tipo: 'cartao', ausenteDesde: VISTA, despesa: true })]) {
+    assert.equal(primeira(c, alheio).soNao, null, JSON.stringify(c))
+  }
 })
 
 test('titular de outra Rede: "Não entra" nas duas perguntas, sem perguntas e sem as respostas guardadas', () => {
@@ -135,17 +154,24 @@ test('a ordem dos estados é a do servidor: poupança sumida segue "fora" e titu
   assert.deepEqual([alheia.estado, alheia.guardadas], ['titular_outra_rede', { despesa: 'Não entra', pix: 'Não entra' }])
 })
 
-// Tela e servidor decidem pela mesma regra: a linha só tem Sim/Não quando um pedido certo seria aceito por `respostaDoPedido`.
-test('a tela oferece as perguntas exatamente quando o servidor aceita responder, em todas as combinações de tipo, sumida, respondida e titular', () => {
+// Tela e servidor decidem pela mesma regra: a linha só tem Sim/Não quando um pedido certo seria aceito por `respostaDoPedido`. A conta que não veio é a única em que o servidor aceita
+// mais do que a tela mostra: "Não" nas duas vale mesmo sem "Sim" guardado (a tela não oferece, não há o que mudar); com "Sim" guardado a tela oferece só o "Não".
+test('a tela oferece as perguntas exatamente quando o servidor aceita responder, em todas as combinações de tipo, sumida, respondida, titular e "Sim" guardado', () => {
   const alheio = conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }])
   for (const tipo of ['corrente', 'poupanca', 'cartao'] as const) {
     for (const ausenteDesde of [null, VISTA]) {
       for (const respondidoEm of [null, VISTA]) {
         for (const titularDocumento of [null, CNPJ_DE_FORA]) {
-          const c = conta({ tipo, ausenteDesde, respondidoEm, titularDocumento })
-          const l = primeira(c, alheio)
-          const servidorAceita = respostaDoPedido({ despesa: false, pix: false }, { ...c, titularDeOutraRede: titularDocumento !== null }, { pix: null, despesa: null }).ok
-          assert.equal(l.semPerguntas === null && l.guardadas === null, servidorAceita, JSON.stringify({ tipo, sumida: !!ausenteDesde, respondida: !!respondidoEm, alheio: !!titularDocumento }))
+          for (const pix of [false, true]) {
+            const c = conta({ tipo, ausenteDesde, respondidoEm, titularDocumento, pix })
+            const l = primeira(c, alheio)
+            const servidorAceita = respostaDoPedido({ despesa: false, pix: false }, { ...c, titularDeOutraRede: titularDocumento !== null }, { pix: null, despesa: null }).ok
+            const telaOferece = l.semPerguntas === null && l.guardadas === null
+            const semNadaParaMudar = ausenteDesde !== null && !pix
+            assert.equal(telaOferece, servidorAceita && !semNadaParaMudar, JSON.stringify({ tipo, sumida: !!ausenteDesde, respondida: !!respondidoEm, alheio: !!titularDocumento, pix }))
+            // E nunca oferece "Sim" ao que o servidor recusa: o pedido de "Sim" na conta que não veio é recusado.
+            if (ausenteDesde !== null) assert.equal(respostaDoPedido({ despesa: false, pix: true, custo: '0' }, { ...c, titularDeOutraRede: titularDocumento !== null }, { pix: null, despesa: null }).ok, false)
+          }
         }
       }
     }

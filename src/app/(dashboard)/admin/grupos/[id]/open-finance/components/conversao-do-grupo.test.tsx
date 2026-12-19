@@ -44,7 +44,7 @@ const SEM_RESPOSTA = { despesa: null, desde: null, pix: null, custo: '0,00' }
 const SEM_TRAVA = { despesa: null, pix: null }
 const LINHAS: LinhaDaTela[] = [
   { id: '1', rotulo: 'Banco Alfa · Corrente · final 1234', sumiuEm: null, titular: 'Exemplo Motos Ltda', titularDetalhe: '11.222.333/0001-81',
-    estado: 'nova_sem_resposta', semPerguntas: null, guardadas: null, travadas: SEM_TRAVA, resposta: SEM_RESPOSTA },
+    estado: 'nova_sem_resposta', semPerguntas: null, guardadas: null, soNao: null, travadas: SEM_TRAVA, resposta: SEM_RESPOSTA },
 ]
 type Props = ComponentProps<typeof import('./contas-do-grupo')['ContasDoGrupo']>
 const PROPS: Props = { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: false, marcaDaConversao: null, linhas: LINHAS, presentes: 1, ultimaLeitura: '18/12/2026 às 09h12' }

@@ -230,14 +230,33 @@ test('E6: duas linhas, duas chamadas, a 2ª com custo 20: a 1ª fica gravada, a 
   assert.deepEqual(await lerLinha(c), cAntes)
 })
 
-test('conta marcada como sumida: recusa com a frase da conta que não veio na leitura e nada grava', async () => {
+const FRASE_SO_NAO = 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.'
+
+test('B1: conta marcada como sumida recusa "Sim" forjado, em Despesas ou no PIX, com a frase do "só Não", e nada grava', async () => {
   const g = await semearRede('sumida')
   await converter(g.grupoId)
-  const alvo = await semearLinha(g, respondida({ pix: true, ausenteDesde: new Date('2026-12-05T12:00:00Z') }))
+  const alvo = await semearLinha(g, respondida({ pix: true, despesa: true, despesaDesde: '2026-10-01', ausenteDesde: new Date('2026-12-05T12:00:00Z') }))
   const antes = await lerLinha(alvo)
-  assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, resposta({ pix: false })),
-    { ok: false, erro: 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.' })
+  for (const pedido of [resposta({ pix: true, custo: '0,8' }), resposta({ despesa: true, despesaDesde: '2026-10-01' }), resposta({ despesa: true, despesaDesde: '2026-10-01', pix: true, custo: '0,8' })]) {
+    assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, pedido), { ok: false, erro: FRASE_SO_NAO }, JSON.stringify(pedido))
+  }
   assert.deepEqual(await lerLinha(alvo), antes)
+  assert.equal((await logsDe(g.grupoId)).length, 0)
+})
+
+test('B2: conta marcada como sumida aceita "Não" nas duas perguntas: grava, segue marcada como sumida e guarda quem respondeu', async () => {
+  const g = await semearRede('sumida-nao')
+  await converter(g.grupoId)
+  const ausente = new Date('2026-12-05T12:00:00Z')
+  const alvo = await semearLinha(g, respondida({ pix: true, pixCustoTaxa: '0.008', despesa: true, despesaDesde: '2026-10-01', ausenteDesde: ausente }))
+  const outra = await semearLinha(g, respondida({ pix: true }))
+  const outraAntes = await lerLinha(outra)
+  assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, resposta()), OK)
+  const depois = await lerLinha(alvo)
+  assert.deepEqual([depois.pix, depois.despesa, depois.despesaDesde, depois.pixCustoTaxa, depois.respondidoPor], [false, false, null, '0.008000', g.usuarios.admin_geral])
+  assert.equal(depois.ausenteDesde?.getTime(), ausente.getTime(), 'a conta segue marcada como sumida')
+  assert.deepEqual(await lerLinha(outra), outraAntes)
+  assert.equal((await logsDe(g.grupoId)).length, 1)
 })
 
 test('PIX "Sim" forjado em poupança e em cartão é recusado e nada grava', async () => {
@@ -345,8 +364,7 @@ test('a leitura do PR A risca a conta entre a tela abrir e o Salvar: o Salvar re
   const riscada = await lerLinha(alvo)
   assert.ok(riscada.ausenteDesde)
 
-  assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, resposta({ pix: true })),
-    { ok: false, erro: 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.' })
+  assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, resposta({ pix: true })), { ok: false, erro: FRASE_SO_NAO })
   assert.deepEqual(await lerLinha(alvo), riscada)
 })
 
