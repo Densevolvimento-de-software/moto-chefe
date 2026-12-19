@@ -1818,3 +1818,18 @@ test('com a chave ligada, o que não é recusa segue como hoje: "ainda não resp
   assert.ok(botao(descartada.container, /^Tentar de novo$/))
   assert.equal(descartada.container.querySelectorAll('[role=tab]').length, 0)
 })
+
+test('recusa 523 (comprador e empresa): a faixa traz os passos da configuração fiscal, a aba Comprador abre com os campos e o reenvio leva a correção (cenário 38)', async () => {
+  const recusa523: NotaResumo = { ...recusa478, id: 'nota-523', motivoStatus: '523 - Rejeição: Inscrição Estadual do destinatário inválida' }
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa523, SO_O_ADMIN) }
+  const { container, click } = await abrirPainel()
+
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.deepEqual([...(faixaDaRecusa(container)?.querySelectorAll('ol > li') ?? [])].map(li => li.textContent),
+    ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'])
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  await digitar(container.querySelector<HTMLInputElement>('#corr-uf')!, 'MG')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas.length, 1)
+})
