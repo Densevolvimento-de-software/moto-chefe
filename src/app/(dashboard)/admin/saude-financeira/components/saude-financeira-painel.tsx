@@ -1,7 +1,7 @@
 // Saúde financeira (#971): cabeçalho, abas e a Visão geral. Só apresentação: todo número vem pronto do `resumirSaudeFinanceira`; aqui só
 // se escolhe o texto e a cor (sempre pelo nome do globals.css).
 import type { ReactNode } from 'react'
-import { BookOpen, ChevronDown, CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
+import { CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardFooter } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -15,6 +15,7 @@ import { Definicao } from './definicao'
 import { DEFINICOES, NOTAS_METODOLOGICAS } from './definicoes'
 import { DistribuicaoRosca } from './distribuicao-rosca'
 import { SaudeFinanceiraAbas } from './saude-financeira-abas'
+import { NotasDobraveis } from './notas-dobraveis'
 import { TituloDoCartao } from './titulo-do-cartao'
 import { ComercialPainel } from './comercial-painel'
 
@@ -182,17 +183,10 @@ function ComposicaoDaReceita({ v }: { v: Resumo['visaoGeral'] }) {
 
 function Observacoes() {
   return (
-    <details className="group">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
-        <BookOpen className="size-4" aria-hidden />
-        Observações metodológicas
-        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
-      </summary>
-      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-        {Object.values(DEFINICOES).map(d => <li key={d.nome}><b className="text-foreground">{d.nome}:</b> {d.texto}</li>)}
-        {NOTAS_METODOLOGICAS.map(n => <li key={n}>{n}</li>)}
-      </ul>
-    </details>
+    <NotasDobraveis titulo="Observações metodológicas">
+      {Object.values(DEFINICOES).map(d => <li key={d.nome}><b className="text-foreground">{d.nome}:</b> {d.texto}</li>)}
+      {NOTAS_METODOLOGICAS.map(n => <li key={n}>{n}</li>)}
+    </NotasDobraveis>
   )
 }
 

@@ -22,6 +22,7 @@ export function CampoDePremissa({ id, rotulo, unidade, valor, invalido, inteiro,
           id={id}
           inputMode={inteiro ? 'numeric' : 'decimal'}
           autoComplete="off"
+          className="h-11 sm:h-8"
           value={valor}
           aria-invalid={invalido}
           aria-describedby={invalido ? `${id}-aviso` : undefined}

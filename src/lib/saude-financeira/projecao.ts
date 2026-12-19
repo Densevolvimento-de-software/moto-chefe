@@ -119,8 +119,8 @@ export function validarPremissas(campos: CamposEmTexto): Validacao {
 }
 
 /** Preço de tabela das lojas novas: o banco não tem preço padrão (cada loja tem a sua ficha), então vai como premissa editável. */
-export const MENSALIDADE_PADRAO = 399
-export const TAXA_PADRAO = 799
+const MENSALIDADE_PADRAO = 399
+const TAXA_PADRAO = 799
 
 /** Os cenários terminam em dezembro de 2027 (decisão do produto), não importa o mês de hoje. */
 const ALVO_DAS_PROJECOES = '2027-12'
