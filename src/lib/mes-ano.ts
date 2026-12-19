@@ -6,3 +6,9 @@ export function somarMeses(mes: string, delta: number): string {
   const indice = ano * 12 + (m - 1) + delta
   return `${Math.floor(indice / 12)}-${String((indice % 12) + 1).padStart(2, '0')}`
 }
+
+/** Quantos meses há de `de` até `ate` (negativo se `ate` vem antes). Só o mês e o ano contam: o dia não muda a conta. */
+export function diferencaEmMeses(de: string, ate: string): number {
+  const indice = (mes: string) => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5, 7))
+  return indice(ate) - indice(de)
+}
