@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { montarDom } from '@/test/montar-dom'
+import { textoVisivel } from '@/test/texto-visivel'
 import type { RedePainel as Rede } from '@/lib/painel-fabrica'
 
 const { desmontar } = montarDom()
@@ -12,8 +13,6 @@ let RedePainel: Tela['RedePainel']
 before(async () => { ({ RedePainel } = await import('./rede-painel')) })
 
 const rede: Rede = { lojasComVenda: 2, motos: 5, valor: 63880.8, mediaPorLoja: 31940.4 }
-/** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\u00a0|&nbsp;/g, ' ').replace(/\s+/g, ' ')
 const html = (r: Rede) => renderToStaticMarkup(createElement(RedePainel, { rede: r, periodo: '01/10/2026 a 31/10/2026' }))
 
 test('rede: mostra o faturamento das motos, as motos, as lojas e a média por loja', () => {

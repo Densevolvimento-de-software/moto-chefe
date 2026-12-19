@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { montarDom } from '@/test/montar-dom'
+import { textoVisivel } from '@/test/texto-visivel'
 import type { Resumo } from '@/lib/saude-financeira/resumo'
 
 const { desmontar } = montarDom()
@@ -10,9 +11,6 @@ after(desmontar)
 type Tela = typeof import('./saude-financeira-painel')
 let SaudeFinanceiraPainel: Tela['SaudeFinanceiraPainel']
 before(async () => { ({ SaudeFinanceiraPainel } = await import('./saude-financeira-painel')) })
-
-/** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\u00a0|&nbsp;/g, ' ').replace(/\s+/g, ' ')
 
 // 12h25 em Brasília.
 const LIDO_EM = new Date('2026-12-19T15:25:00Z')
