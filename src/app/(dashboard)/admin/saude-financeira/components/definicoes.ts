@@ -7,7 +7,7 @@ export const DEFINICOES = {
   },
   mrrPotencial: {
     nome: 'MRR potencial',
-    texto: 'MRR nominal mais o valor mensal da ficha das lojas pendentes, se todas forem regularizadas. Pendente sem valor na ficha fica de fora.',
+    texto: 'MRR nominal mais o valor mensal da ficha das lojas pendentes, se todas forem regularizadas. A contagem de lojas soma as com cobrança gerada e as pendentes com valor na ficha. Pendente sem valor na ficha fica de fora do valor e da contagem.',
   },
   unidades: {
     nome: 'Unidades em operação',

@@ -92,7 +92,7 @@ function ResumoFinanceiro({ r, lidoEm }: { r: Resumo; lidoEm: Date }) {
       <div className="space-y-6 px-6">
         <dl className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 xl:gap-0 xl:divide-x xl:divide-border">
           <Metrica grande definicao={DEFINICOES.mrrNominal} valor={moeda(v.mrrNominal)} apoio={`${plural(v.comCobranca, 'loja', 'lojas')} com cobrança gerada`} />
-          <Metrica grande destaque definicao={DEFINICOES.mrrPotencial} valor={moeda(v.mrrPotencial)} apoio={`${plural(v.comCobranca + v.pendentes, 'loja', 'lojas')} após regularização`} />
+          <Metrica grande destaque definicao={DEFINICOES.mrrPotencial} valor={moeda(v.mrrPotencial)} apoio={`${plural(v.comCobranca + v.pendentesComValor, 'loja', 'lojas')} após regularização`} />
           <Metrica grande definicao={DEFINICOES.unidades} valor={v.unidades} apoio={`${plural(r.lojas.ativas, 'loja', 'lojas')} e ${plural(r.lojas.cds, 'CD', 'CDs')}`} />
         </dl>
         <dl className="grid gap-6 border-t border-border pt-6 sm:grid-cols-2 xl:grid-cols-3 xl:gap-0 xl:divide-x xl:divide-border">
@@ -112,7 +112,7 @@ function ResumoFinanceiro({ r, lidoEm }: { r: Resumo; lidoEm: Date }) {
       )}
       {v.pendentesSemValor > 0 && (
         <p className="px-6 text-xs text-muted-foreground">
-          {plural(v.pendentesSemValor, 'pendente sem valor na ficha fica', 'pendentes sem valor na ficha ficam')} fora do potencial.
+          {plural(v.pendentesSemValor, 'pendente sem valor na ficha fica', 'pendentes sem valor na ficha ficam')} fora do potencial e da contagem de lojas.
         </p>
       )}
     </Card>

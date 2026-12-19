@@ -59,10 +59,11 @@ test('cabeçalho: competência e horário da leitura em Brasília', () => {
 })
 
 test('resumo financeiro: MRR nominal e potencial com as lojas de cada um, unidades com lojas e CDs, ARR nominal e potencial', () => {
+  // 6 com cobrança + 2 pendentes com valor = 8; a 3ª pendente não tem valor na ficha e fica fora do R$ e da contagem.
   const texto = textoVisivel(html(resumo))
   assert.match(texto, /Resumo financeiro Posição em 19\/12\/2026/)
   assert.match(texto, /MRR nominal atual R\$ 2\.041,80 6 lojas com cobrança gerada/)
-  assert.match(texto, /MRR potencial R\$ 2\.681,90 9 lojas após regularização/)
+  assert.match(texto, /MRR potencial R\$ 2\.681,90 8 lojas após regularização/)
   assert.match(texto, /Unidades em operação 14 12 lojas e 2 CDs/)
   assert.match(texto, /ARR nominal atual R\$ 24\.501,60/)
   assert.match(texto, /ARR potencial R\$ 32\.182,80/)
@@ -71,8 +72,8 @@ test('resumo financeiro: MRR nominal e potencial com as lojas de cada um, unidad
 test('faixa de destaque: o que regularizar acrescenta por mês e em %; o aviso diz quantas pendentes ficam fora por falta de valor', () => {
   const texto = textoVisivel(html(resumo))
   assert.match(texto, /Regularizar as 2 lojas pendentes pode acrescentar R\$ 640,10\/mês à base atual \(\+31,35%\)\./)
-  assert.match(texto, /1 pendente sem valor na ficha fica fora do potencial\./)
-  assert.match(textoVisivel(html(comVisao({ pendentesSemValor: 2 }))), /2 pendentes sem valor na ficha ficam fora do potencial\./)
+  assert.match(texto, /1 pendente sem valor na ficha fica fora do potencial e da contagem de lojas\./)
+  assert.match(textoVisivel(html(comVisao({ pendentesSemValor: 2 }))), /2 pendentes sem valor na ficha ficam fora do potencial e da contagem de lojas\./)
 })
 
 test('distribuição da operação: total no centro, legenda com contagem e %, isentas com os CDs, monetização atual e potencial, motivo das pendentes', () => {
@@ -104,6 +105,7 @@ test('observações metodológicas: recolhível, com a definição de cada núme
   assert.match(texto, /Observações metodológicas/)
   assert.match(texto, /Soma do valor mensal da ficha das lojas que já entraram em cobrança/)
   assert.match(texto, /MRR potencial: .*lojas pendentes/)
+  assert.match(texto, /A contagem de lojas soma as com cobrança gerada e as pendentes com valor na ficha/)
   assert.match(texto, /Adesões pendentes: adesões abertas das lojas que pagam mensalidade/)
   assert.match(texto, /multiplicado por doze/)
   for (const nome of ['MRR nominal atual', 'MRR potencial', 'Unidades em operação', 'ARR nominal atual', 'ARR potencial']) {
@@ -149,7 +151,12 @@ test('nominal zero: a faixa dá o valor em reais sem o percentual; sem pendente 
   assert.doesNotMatch(nominalZero, /\(\+/)
   const semValor = textoVisivel(html(comVisao({ pendentesComValor: 0, mrrAdicional: 0, mrrPotencial: 2041.8, acrescimoPct: 0, pendentesSemValor: 3 })))
   assert.doesNotMatch(semValor, /Regularizar/)
-  assert.match(semValor, /3 pendentes sem valor na ficha ficam fora do potencial\./)
+  assert.match(semValor, /3 pendentes sem valor na ficha ficam fora do potencial e da contagem de lojas\./)
+})
+
+test('a contagem "lojas após regularização" só soma as pendentes com valor na ficha, junto com o R$ do MRR potencial', () => {
+  const texto = textoVisivel(html(comVisao({ pendentes: 3, pendentesComValor: 0, pendentesSemValor: 3, mrrAdicional: 0, mrrPotencial: 2041.8, acrescimoPct: 0 })))
+  assert.match(texto, /MRR potencial R\$ 2\.041,80 6 lojas após regularização/)
 })
 
 test('pendentes sem motivo nomeado aparecem como "outras"; com zero a legenda não as cita', () => {
