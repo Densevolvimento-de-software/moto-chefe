@@ -1,6 +1,6 @@
 // Projeção da Saúde financeira (#977): parte da posição ao vivo do mês e estima unidades, lojas pagantes e receita mês a mês.
 // Puro (sem banco, relógio nem tela): a tela só chama `projetar`. Nada aqui grava.
-import { centavos } from '@/lib/centavos'
+import { centavos, fechaNoCentavo } from '@/lib/centavos'
 import { diferencaEmMeses, somarMeses } from '@/lib/mes-ano'
 import { parseNumeroBR } from '@/lib/numero-br'
 import type { Resumo } from './resumo'
@@ -103,8 +103,7 @@ function lerCampo(campo: CampoPremissa, texto: string): number | null {
   const { min, max, inteiro, preco } = LIMITES[campo]
   if (valor === null || valor < min || (max !== undefined && valor > max)) return null
   if (inteiro && !Number.isInteger(valor)) return null
-  // Preço com mais de dois decimais não existe em reais; a folga é do ponto flutuante (1,1 × 100 não dá 110 exato).
-  if (preco && Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-6) return null
+  if (preco && !fechaNoCentavo(valor)) return null
   return valor
 }
 
