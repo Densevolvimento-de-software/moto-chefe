@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { centavos } from '@/lib/centavos'
-import { partidaDoResumo, projetar, type Partida, type Premissas } from './projecao'
+import { partidaDoResumo, projetar, validarPremissas, type CampoPremissa, type CamposEmTexto, type Partida, type Premissas } from './projecao'
 import { resumirSaudeFinanceira, type LojaLida } from './resumo'
 
 // Números sintéticos: nenhum bate com a produção. Toda ficha vale o preço de tabela (399), como no protótipo do simulador.
@@ -158,4 +158,38 @@ test('P9: todo valor em reais fecha no centavo e a receita bruta é a soma do qu
   assert.equal(final.arr, centavos(final.mrr * 12))
   assert.equal(final.bruta, centavos(final.recorrente + final.adesoes))
   for (const valor of [final.mrr, final.arr, final.recorrente, final.adesoes, final.bruta, ...serie.map(p => p.mrr)]) assert.equal(centavos(valor), valor)
+})
+
+const CAMPOS: CamposEmTexto = { novasPorMes: '6,5', mensalidade: '399', taxaAdesao: '799', isentasPct: '0', cancelamentoPct: '0', horizonte: '12' }
+const campos = (o: Partial<CamposEmTexto>): CamposEmTexto => ({ ...CAMPOS, ...o })
+
+test('P10: campos válidos viram números, no padrão brasileiro de digitar', () => {
+  assert.deepEqual(validarPremissas(CAMPOS), { ok: true, premissas: PREMISSAS, horizonte: 12 })
+  const validado = validarPremissas(campos({ mensalidade: '1.880,50', novasPorMes: '0', isentasPct: '100', cancelamentoPct: '100', horizonte: '120' }))
+  assert.deepEqual(validado, {
+    ok: true,
+    premissas: { novasPorMes: 0, mensalidade: 1880.5, taxaAdesao: 799, isentasPct: 100, cancelamentoPct: 100 },
+    horizonte: 120,
+  })
+  assert.equal(validarPremissas(campos({ horizonte: '1' })).ok, true)
+})
+
+test('P10: cada campo inválido é apontado, e nenhum número sai', () => {
+  const invalidos: [CampoPremissa, string][] = [
+    ['novasPorMes', ''], ['novasPorMes', 'abc'], ['novasPorMes', '-1'],
+    ['mensalidade', '  '], ['mensalidade', '1,999'], ['mensalidade', '-0,01'],
+    ['taxaAdesao', '799,001'], ['taxaAdesao', 'R$ 799'],
+    ['isentasPct', '100,1'], ['isentasPct', '-5'],
+    ['cancelamentoPct', '101'], ['cancelamentoPct', ''],
+    ['horizonte', '0'], ['horizonte', '121'], ['horizonte', '2,5'], ['horizonte', ''],
+  ]
+  for (const [campo, texto] of invalidos) {
+    assert.deepEqual(validarPremissas(campos({ [campo]: texto })), { ok: false, invalidos: [campo] }, `${campo}: "${texto}"`)
+  }
+})
+
+test('P10: vários campos inválidos vêm todos, na ordem da tela', () => {
+  assert.deepEqual(validarPremissas(campos({ horizonte: '0', novasPorMes: '-1', cancelamentoPct: '200' })), {
+    ok: false, invalidos: ['novasPorMes', 'cancelamentoPct', 'horizonte'],
+  })
 })

@@ -2,6 +2,7 @@
 // Puro (sem banco, relógio nem tela): a tela só chama `projetar`. Nada aqui grava.
 import { centavos } from '@/lib/centavos'
 import { somarMeses } from '@/lib/mes-ano'
+import { parseNumeroBR } from '@/lib/numero-br'
 import type { Resumo } from './resumo'
 
 /** A posição de hoje, lida do `Resumo` da Visão geral: o mês 0 da projeção. */
@@ -81,4 +82,38 @@ export function partidaDoResumo({ competencia, visaoGeral: v }: Resumo): Partida
     mrrNominal: v.mrrNominal,
     mrrPotencial: v.mrrPotencial,
   }
+}
+
+export type CampoPremissa = keyof Premissas | 'horizonte'
+export type CamposEmTexto = Record<CampoPremissa, string>
+export type Validacao = { ok: true; premissas: Premissas; horizonte: number } | { ok: false; invalidos: CampoPremissa[] }
+
+/** Limites de cada campo, na ordem em que a tela os mostra. `preco` aceita no máximo dois decimais. */
+const LIMITES: Record<CampoPremissa, { min: number; max?: number; inteiro?: boolean; preco?: boolean }> = {
+  novasPorMes: { min: 0 },
+  mensalidade: { min: 0, preco: true },
+  taxaAdesao: { min: 0, preco: true },
+  isentasPct: { min: 0, max: 100 },
+  cancelamentoPct: { min: 0, max: 100 },
+  horizonte: { min: 1, max: 120, inteiro: true },
+}
+
+function lerCampo(campo: CampoPremissa, texto: string): number | null {
+  const valor = parseNumeroBR(texto)
+  const { min, max, inteiro, preco } = LIMITES[campo]
+  if (valor === null || valor < min || (max !== undefined && valor > max)) return null
+  if (inteiro && !Number.isInteger(valor)) return null
+  // Preço com mais de dois decimais não existe em reais; a folga é do ponto flutuante (1,1 × 100 não dá 110 exato).
+  if (preco && Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-6) return null
+  return valor
+}
+
+/** O que a pessoa digitou nos campos vira números; qualquer campo ilegível ou fora do limite é apontado e nada é calculado. */
+export function validarPremissas(campos: CamposEmTexto): Validacao {
+  const lidos = (Object.keys(LIMITES) as CampoPremissa[]).map(campo => ({ campo, valor: lerCampo(campo, campos[campo]) }))
+  const invalidos = lidos.filter(l => l.valor === null).map(l => l.campo)
+  if (invalidos.length > 0) return { ok: false, invalidos }
+  const v = Object.fromEntries(lidos.map(l => [l.campo, l.valor as number])) as Record<CampoPremissa, number>
+  const { horizonte, ...premissas } = v
+  return { ok: true, premissas, horizonte }
 }
