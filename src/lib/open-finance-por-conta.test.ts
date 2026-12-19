@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
-  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaParaResponder, type GrupoComSim,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDoGrupo, type ContaDoPix, type ContaGuardada, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
 
@@ -424,4 +424,13 @@ test('janelas do PIX: conta ao vivo sem linha guardada fica fora, e linha guarda
 
 test('janelas do PIX: a trava de outro grupo não tira o "Sim" do grupo (a conta que já está nos dois grupos segue como hoje)', () => {
   assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { travadaPix: true })]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas por conta: a marca e a regra de entrada vêm de quem chama, não do PIX', () => {
+  type ComMarcaPropria = ContaGuardada & { lidaEm: Date | null }
+  const guardada = (id: string, o: Partial<ComMarcaPropria> = {}): ComMarcaPropria => ({ ...conta({ despesa: true }), contaMcpai: id, lidaEm: null, ...o })
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [guardada('sem-marca'), guardada('com-marca', { lidaEm: lida }), guardada('so-pix', { despesa: false, pix: true, lidaEm: lida })]
+  const janelasDaDespesa = janelasPorConta(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, { entra: c => c.despesa, marca: c => c.lidaEm })
+  assert.deepEqual([...janelasDaDespesa], [['com-marca', new Date('2026-11-18T12:00:00.000Z')], ['sem-marca', HISTORICO_DESDE]])
 })

@@ -46,28 +46,39 @@ export function contaEntraEmDespesas(c: ContaDoGrupo, data: string): boolean {
   return estadoDaConta(c) === 'respondida' && c.despesa && (c.despesaDesde === null || data >= c.despesaDesde)
 }
 
+/** A conta guardada do grupo mais o id dela no mcp.ai. */
+export type ContaGuardada = ContaDoGrupo & { contaMcpai: string }
+
 /** A linha guardada como o PIX a lê: a conta do grupo mais o id dela no mcp.ai e até quando o PIX já a leu (`pix_lido_em`, nulo = nunca). */
-export type ContaDoPix = ContaDoGrupo & { contaMcpai: string; pixLidoEm: Date | null }
+export type ContaDoPix = ContaGuardada & { pixLidoEm: Date | null }
 
 /**
- * As contas que o PIX lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou, correntes,
- * respondidas, presentes e com "Sim" (`contaEntraNoPix`). Conta ao vivo sem linha guardada, nova sem resposta e poupança (a guardada ou a ao vivo) ficam
- * fora; linha guardada que não veio ao vivo não tem o que ler. A janela é a da margem sobre a marca da conta, como no sync de hoje; sem marca, o histórico.
+ * As contas que um sync por conta lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou, correntes,
+ * presentes e que `entra` aceita (`contaEntraNoPix` no PIX). Conta ao vivo sem linha guardada, nova sem resposta e poupança (a guardada ou a ao vivo) ficam
+ * fora; linha guardada que não veio ao vivo não tem o que ler. A janela é a da margem sobre a marca da conta (`marca`), como no sync de hoje; sem marca, o histórico.
  * A ordem do mapa é a da leitura: da marca mais antiga para a mais nova e, por último, a sem marca, que lê o histórico e demora mais. Assim, se um corte por
  * tempo interromper o sync, as contas que só precisam da janela curta já estão gravadas e marcadas, e a próxima atualização começa pelas que ficaram para trás.
  */
-export function janelasDoPix(vivas: readonly { id: string; subtype?: string }[], guardadas: readonly ContaDoPix[]): Map<string, Date> {
+export function janelasPorConta<C extends ContaGuardada>(
+  vivas: readonly { id: string; subtype?: string }[],
+  guardadas: readonly C[],
+  { entra, marca }: { entra: (c: C) => boolean; marca: (c: C) => Date | null },
+): Map<string, Date> {
   const porId = new Map(guardadas.map(g => [g.contaMcpai, g]))
-  const lidas: ContaDoPix[] = []
+  const lidas: C[] = []
   for (const viva of vivas) {
     const guardada = porId.get(viva.id)
-    if (guardada && viva.subtype !== 'SAVINGS_ACCOUNT' && contaEntraNoPix(guardada)) lidas.push(guardada)
+    if (guardada && viva.subtype !== 'SAVINGS_ACCOUNT' && entra(guardada)) lidas.push(guardada)
   }
   // Sem marca vale como "mais nova" só para a ordem; a janela dela continua sendo o histórico.
-  const quando = (c: ContaDoPix) => c.pixLidoEm?.getTime() ?? Number.MAX_SAFE_INTEGER
+  const quando = (c: C) => marca(c)?.getTime() ?? Number.MAX_SAFE_INTEGER
   lidas.sort((a, b) => quando(a) - quando(b))
-  return new Map(lidas.map(c => [c.contaMcpai, desdeDoSync(c.pixLidoEm, MARGEM_SYNC_DIAS, HISTORICO_DESDE)]))
+  return new Map(lidas.map(c => [c.contaMcpai, desdeDoSync(marca(c), MARGEM_SYNC_DIAS, HISTORICO_DESDE)]))
 }
+
+/** As contas que o PIX lê e a janela de cada uma: "Sim" no PIX numa conta respondida e presente, desde a marca `pix_lido_em`. */
+export const janelasDoPix = (vivas: readonly { id: string; subtype?: string }[], guardadas: readonly ContaDoPix[]) =>
+  janelasPorConta(vivas, guardadas, { entra: contaEntraNoPix, marca: c => c.pixLidoEm })
 
 // Teto da conta, e não o de custoPixDoCampo (99,99%): um "20" digitado no lugar de "0,20" ficaria gravado em cada PIX.
 export const TETO_CUSTO_DA_CONTA = 0.1
