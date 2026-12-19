@@ -63,20 +63,21 @@ test('P2: a base atual entra pelo valor da ficha de cada loja, e as novas pelo p
 
 const lojaLida = (id: string, o: Partial<LojaLida> = {}): LojaLida => ({
   id, nome: `Loja ${id}`, tipo: 'loja', isento: false, teve_primeiro_acesso: true, tem_ficha: true, tem_valor: true, elegivel: true,
-  que_paga: true, valor_mensal: '329.90', taxa_ficha: '650.00', em_cobranca: true, ...o,
+  que_paga: true, valor_mensal: '329.90', taxa_ficha: '650.00', primeira_competencia: '2026-10', contrato_assinado: true, ...o,
 })
 
 test('P3: a partida sai do resumo ao vivo, e o mês 0 da série é a posição de hoje', () => {
   const resumo = resumirSaudeFinanceira({
     lojas: [
       lojaLida('a'), lojaLida('b', { valor_mensal: '429.10' }),
-      lojaLida('c', { em_cobranca: false }), // elegível ainda sem a 1ª cobrança: paga depois de regularizar
-      lojaLida('d', { elegivel: false, tem_valor: false, valor_mensal: null, em_cobranca: false }), // sem valor na ficha: fica de fora
-      lojaLida('e', { isento: true, elegivel: false, que_paga: false, em_cobranca: false }),
-      lojaLida('cd', { tipo: 'cd', elegivel: false, que_paga: false, em_cobranca: false }),
+      lojaLida('c', { primeira_competencia: null }), // elegível ainda sem a 1ª cobrança: paga depois de regularizar
+      lojaLida('d', { elegivel: false, tem_valor: false, valor_mensal: null, primeira_competencia: null }), // sem valor na ficha: fica de fora
+      lojaLida('e', { isento: true, elegivel: false, que_paga: false, primeira_competencia: null }),
+      lojaLida('cd', { tipo: 'cd', elegivel: false, que_paga: false, primeira_competencia: null }),
     ],
     cobrancas: [],
     adesoes: [],
+    fichas: [],
   }, '2026-12-19')
   const partida = partidaDoResumo(resumo)
   assert.deepEqual(partida, { competencia: '2026-12', unidades: 6, comCobranca: 2, pagantesPotenciais: 3, mrrNominal: 759, mrrPotencial: 1088.9 })
