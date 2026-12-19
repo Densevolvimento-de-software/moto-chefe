@@ -8,12 +8,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { dataEHoraBrt, dataPuraBr, diaBrt, rotuloMesCurto } from '@/lib/data-venda'
 import { moeda } from '@/lib/moeda'
 import { formatarNumeroBR } from '@/lib/numero-br'
+import type { AbaId } from '@/lib/saude-financeira/abas'
 import type { LinhaDaTabela, Resumo } from '@/lib/saude-financeira/resumo'
 import { emLista, plural } from '@/lib/texto'
 import { Definicao } from './definicao'
 import { DEFINICOES, NOTAS_METODOLOGICAS } from './definicoes'
 import { DistribuicaoRosca } from './distribuicao-rosca'
+import { SaudeFinanceiraAbas } from './saude-financeira-abas'
 import { TituloDoCartao } from './titulo-do-cartao'
+import { ComercialPainel } from './comercial-painel'
 
 const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
   paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
@@ -193,16 +196,11 @@ function Observacoes() {
   )
 }
 
-export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; lidoEm: Date }) {
+function VisaoGeral({ r, lidoEm }: { r: Resumo; lidoEm: Date }) {
   const mes = rotuloMesCurto(r.competencia)
   const m = r.mensalidades
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Saúde financeira</h1>
-        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {mes}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
-      </div>
-
+    <>
       <ResumoFinanceiro r={r} lidoEm={lidoEm} />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -248,6 +246,18 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         )}
         <p className="text-xs text-muted-foreground">Mensalidades canceladas ficam fora das contagens. Os totais incluem toda cobrança do mês, e a tabela só as lojas elegíveis.</p>
       </section>
+    </>
+  )
+}
+
+export function SaudeFinanceiraPainel({ resumo: r, lidoEm, abaInicial }: { resumo: Resumo; lidoEm: Date; abaInicial: AbaId }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Saúde financeira</h1>
+        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {rotuloMesCurto(r.competencia)}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
+      </div>
+      <SaudeFinanceiraAbas abaInicial={abaInicial} conteudos={{ 'visao-geral': <VisaoGeral r={r} lidoEm={lidoEm} />, comercial: <ComercialPainel r={r} /> }} />
     </div>
   )
 }

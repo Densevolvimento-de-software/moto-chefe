@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { montarDom } from '@/test/montar-dom'
 import { textoVisivel } from '@/test/texto-visivel'
+import type { AbaId } from '@/lib/saude-financeira/abas'
 import type { Resumo } from '@/lib/saude-financeira/resumo'
 
 const { desmontar } = montarDom()
@@ -28,8 +29,23 @@ const resumo: Resumo = {
   lojas: { ativas: 12, cds: 2, semFicha: 1, semValor: 0, semPrimeiroAcesso: 1, outros: 0 },
   mensalidades: { cobradas: 8, pagas: 4, aVencer: 3, vencidas: 1, elegiveisSemCobranca: 1 },
   visaoGeral,
-  pendencias: { linhas: [], potencialInicial: 0 },
-  alertas: [],
+  // As linhas fecham com os totais da Visão geral: recorrente 310 + 330,10 = 640,10; adesões 650 + 480,50 + 120 = 1.250,50.
+  pendencias: {
+    linhas: [
+      { lojaId: 'p1', nome: 'Aguardando', adesao: 650, mensalidade: 310, motivo: 'aguardando_cobranca' },
+      { lojaId: 'p2', nome: 'Contrato', adesao: 480.5, mensalidade: 330.1, motivo: 'contrato_nao_assinado' },
+      { lojaId: 'p3', nome: 'Cobrada', adesao: 120, mensalidade: null, motivo: 'adesao_aberta' },
+      { lojaId: 'p4', nome: 'SemValor', adesao: 0, mensalidade: null, motivo: 'sem_valor' },
+    ],
+    potencialInicial: 1890.6,
+  },
+  alertas: [
+    { tipo: 'cobranca_vencida', loja: 'Vencida' },
+    { tipo: 'primeira_cobranca_no_prazo', loja: 'Primeira' },
+    { tipo: 'ficha_nao_cobrada', ficha: 'Ficha A', grupo: 'Grupo A', loja: null },
+    { tipo: 'ficha_nao_cobrada', ficha: 'Ficha B', grupo: 'Grupo B', loja: 'Loja B' },
+    { tipo: 'adesao_pendente', loja: 'Contrato' },
+  ],
   tabela: [
     { lojaId: 'a', nome: 'Alfa', mensalidade: 'a_vencer', vencimento: '2026-12-24', recorrente: 329, adesao: 'aberta', adesaoPagaEm: null },
     { lojaId: 'b', nome: 'Bravo', mensalidade: 'sem_cobranca', vencimento: null, recorrente: null, adesao: 'sem_adesao', adesaoPagaEm: null },
@@ -53,7 +69,7 @@ const vazio: Resumo = {
 }
 const comVisao = (o: Partial<Resumo['visaoGeral']>, lojas: Partial<Resumo['lojas']> = {}): Resumo =>
   ({ ...resumo, lojas: { ...resumo.lojas, ...lojas }, visaoGeral: { ...visaoGeral, ...o } })
-const html = (r: Resumo) => renderToStaticMarkup(createElement(SaudeFinanceiraPainel, { resumo: r, lidoEm: LIDO_EM }))
+const html = (r: Resumo, abaInicial: AbaId = 'visao-geral') => renderToStaticMarkup(createElement(SaudeFinanceiraPainel, { resumo: r, lidoEm: LIDO_EM, abaInicial }))
 
 test('cabeçalho: competência e horário da leitura em Brasília', () => {
   const texto = textoVisivel(html(resumo))
@@ -168,4 +184,38 @@ test('a contagem "lojas após regularização" só soma as pendentes com valor n
 test('pendentes sem motivo nomeado aparecem como "outras"; com zero a legenda não as cita', () => {
   assert.match(textoVisivel(html(comVisao({}, { outros: 2 }))), /Entre as pendentes: .* e 2 outras\./)
   assert.doesNotMatch(textoVisivel(html(resumo)), /outras/)
+})
+
+test('abas: Visão geral e Comercial, na ordem; a aba aberta é a que a página mandou', () => {
+  const abas = (marcacao: string) => [...marcacao.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]*)</g)].map(m => [m[2], m[1]])
+  assert.deepEqual(abas(html(resumo)), [['Visão geral', 'true'], ['Comercial', 'false']])
+  assert.deepEqual(abas(html(resumo, 'comercial')), [['Visão geral', 'false'], ['Comercial', 'true']])
+})
+
+test('pendências comerciais: uma linha por loja com adesão, mensalidade e situação, e os totais da Visão geral', () => {
+  const texto = textoVisivel(html(resumo, 'comercial'))
+  assert.match(texto, /Pendências comerciais/)
+  assert.match(texto, /Loja Adesão Mensalidade Situação/)
+  assert.match(texto, /Aguardando R\$ 650,00 R\$ 310,00 Aguardando a 1ª cobrança/)
+  assert.match(texto, /Contrato R\$ 480,50 R\$ 330,10 Contrato não assinado/)
+  assert.match(texto, /Cobrada R\$ 120,00 Adesão em aberto/)
+  assert.match(texto, /SemValor R\$ 0,00 Sem valor na ficha/)
+  assert.match(texto, /Recorrente adicional R\$ 640,10\/mês Taxas de adesão R\$ 1\.250,50 Potencial inicial R\$ 1\.890,60/)
+})
+
+test('alertas comerciais: um por caso, com a loja (ou a ficha e o grupo) e o que fazer', () => {
+  const texto = textoVisivel(html(resumo, 'comercial'))
+  assert.match(texto, /Alertas comerciais/)
+  assert.match(texto, /Vencida · cobrança vencida\./)
+  assert.match(texto, /Primeira · primeira cobrança em aberto, dentro do prazo\./)
+  assert.match(texto, /Ficha A · ficha do grupo Grupo A sem loja ligada: não gera cobrança\./)
+  assert.match(texto, /Ficha B · ficha do grupo Grupo B ligada à loja desativada Loja B: não gera cobrança\./)
+  assert.match(texto, /Contrato · adesão pendente\./)
+})
+
+test('sem pendência nem alerta: a aba Comercial diz isso, sem tabela, sem total e sem NaN', () => {
+  const texto = textoVisivel(html(vazio, 'comercial'))
+  assert.match(texto, /Nenhuma pendência comercial\./)
+  assert.match(texto, /Nenhum alerta comercial\./)
+  assert.doesNotMatch(texto, /Loja Adesão Mensalidade|Recorrente adicional/)
 })
