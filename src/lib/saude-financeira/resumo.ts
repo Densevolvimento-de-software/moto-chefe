@@ -1,12 +1,15 @@
 // Saúde financeira do MOVA (#971): conta lojas e cobranças do mês. Puro (sem banco nem relógio): a leitura
 // (`leitura.ts`) traz as linhas e a tela mostra o que sai daqui.
 import { centavos } from '@/lib/centavos'
-import { mesBrt } from '@/lib/data-venda'
 import { competencia } from '@/lib/mensalidade/regras'
 
 type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' | 'outro'
 
-/** Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não. */
+/**
+ * Loja ativa de grupo ativo. `elegivel` vem do SQL de `lojaCobravel`: é o critério do cron, o resto só diz por que não.
+ * `valor_mensal` e `taxa_ficha` são o numeric da ficha em texto (nulos sem ficha ou sem o valor); `em_cobranca` diz se a loja já
+ * teve alguma mensalidade não cancelada, de qualquer mês.
+ */
 export type LojaLida = {
   id: string
   nome: string
@@ -16,6 +19,9 @@ export type LojaLida = {
   tem_ficha: boolean
   tem_valor: boolean
   elegivel: boolean
+  valor_mensal: string | null
+  taxa_ficha: string | null
+  em_cobranca: boolean
 }
 
 /** Mensalidade não cancelada do mês. `vencimento` é data pura 'AAAA-MM-DD'; os valores são o numeric do banco, em texto. */
@@ -25,7 +31,6 @@ export type CobrancaLida = {
   vencimento: string
   valor: string
   taxa_implantacao: string
-  acrescimo: string
 }
 
 /** Adesão aberta ou paga (a cancelada não vem). `pago_em` é o instante do pagamento. */
@@ -45,19 +50,40 @@ export type LinhaDaTabela = {
   adesaoPagaEm: string | null
 }
 
+/**
+ * A Visão geral: cada loja ativa de grupo ativo cai numa só destas classes, então as três somam as `unidades`.
+ * Percentuais e acréscimo são `null` quando a divisão não existe (sem unidades, sem MRR nominal), nunca NaN.
+ */
+export type VisaoGeral = {
+  unidades: number
+  /** Elegível que já teve alguma mensalidade não cancelada (de qualquer mês). */
+  comCobranca: number
+  /** Grupo isento e CD. */
+  isentas: number
+  /** O resto: ainda sem a 1ª cobrança, sem ficha, sem valor na ficha ou sem o 1º acesso. */
+  pendentes: number
+  /** Pendentes que são elegíveis e só esperam a 1ª cobrança. */
+  aguardandoCobranca: number
+  pendentesSemValor: number
+  pendentesComValor: number
+  mrrNominal: number
+  mrrAdicional: number
+  mrrPotencial: number
+  arrNominal: number
+  arrPotencial: number
+  adesoesPendentes: number
+  potencialNoMes: number
+  percentuais: { comCobranca: number | null; isentas: number | null; pendentes: number | null }
+  monetizacao: number | null
+  monetizacaoPotencial: number | null
+  acrescimoPct: number | null
+}
+
 export type Resumo = {
   competencia: string
-  lojas: {
-    ativas: number; cds: number; isentas: number; elegiveis: number
-    semFicha: number; semValor: number; semPrimeiroAcesso: number; outros: number; pendentes: number
-  }
-  mensalidades: { cobradas: number; pagas: number; abertas: number; aVencer: number; vencidas: number; elegiveisSemCobranca: number }
-  recorrente: { cobrado: number; pago: number; aberto: number; aVencer: number; vencido: number }
-  acrescimo: { cobrado: number; pago: number }
-  implantacao: {
-    embutida: number; embutidaPaga: number
-    adesoesPagas: { qtd: number; valor: number }; adesoesAbertas: { qtd: number; valor: number }
-  }
+  lojas: { ativas: number; cds: number; semFicha: number; semValor: number; semPrimeiroAcesso: number; outros: number }
+  mensalidades: { cobradas: number; pagas: number; aVencer: number; vencidas: number; elegiveisSemCobranca: number }
+  visaoGeral: VisaoGeral
   tabela: LinhaDaTabela[]
 }
 
@@ -80,10 +106,17 @@ const estadoDaCobranca = (c: CobrancaLida, hoje: string): EstadoCobranca =>
 
 const recorrenteDe = (c: CobrancaLida) => centavos(Number(c.valor) - Number(c.taxa_implantacao))
 const somar = (valores: number[]) => valores.reduce((total, v) => centavos(total + v), 0)
+const valorDe = (texto: string | null) => (texto === null ? 0 : Number(texto))
+const arredondar = (v: number, casas: number) => Math.round(v * 10 ** casas) / 10 ** casas
+const percentual = (parte: number, total: number) => (total === 0 ? null : arredondar((parte / total) * 100, 1))
+
+type Classe = 'com_cobranca' | 'isenta' | 'pendente'
+const classeDaLoja = (l: LojaLida, situacao: SituacaoLoja): Classe =>
+  situacao === 'isenta' || situacao === 'cd' ? 'isenta' : situacao === 'elegivel' && l.em_cobranca ? 'com_cobranca' : 'pendente'
 
 /**
- * Os totais contam todas as mensalidades não canceladas do mês, de loja elegível ou não; a tabela só as elegíveis.
- * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que já venceu.
+ * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que já venceu. Os totais de mensalidade contam todas as
+ * não canceladas do mês, de loja elegível ou não; a tabela só as elegíveis. O MRR vem da ficha, não da cobrança do mês.
  */
 export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSaudeFinanceira, hoje: string): Resumo {
   const mes = competencia(hoje)
@@ -91,47 +124,62 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
   const quantas = (s: SituacaoLoja) => situacoes.filter(x => x.situacao === s).length
   const doMes = cobrancas.map(c => ({ ...c, estado: estadoDaCobranca(c, hoje), recorrente: recorrenteDe(c) }))
   const por = (estado: EstadoCobranca) => doMes.filter(c => c.estado === estado)
-  const adesoesPagas = adesoes.filter(a => a.status === 'paga' && a.pago_em !== null && mesBrt(new Date(a.pago_em)) === mes)
-  const adesoesAbertas = adesoes.filter(a => a.status === 'aberta')
   const elegiveis = situacoes.filter(x => x.situacao === 'elegivel').map(x => x.loja)
+  const daClasse = (classe: Classe) => situacoes.filter(x => classeDaLoja(x.loja, x.situacao) === classe).map(x => x.loja)
+
+  const comCobranca = daClasse('com_cobranca')
+  const isentas = daClasse('isenta')
+  const pendentes = daClasse('pendente')
+  const pendentesComValor = pendentes.filter(l => l.valor_mensal !== null)
+  const unidades = lojas.length
+  const mrrNominal = somar(comCobranca.map(l => valorDe(l.valor_mensal)))
+  const mrrAdicional = somar(pendentesComValor.map(l => valorDe(l.valor_mensal)))
+  const mrrPotencial = centavos(mrrNominal + mrrAdicional)
+  // A taxa da ficha ainda vai ser cobrada só de quem não tem mensalidade (a taxa vem embutida na 1ª) nem adesão (aberta ou paga).
+  const comAdesao = new Set(adesoes.map(a => a.loja_id))
+  const taxasAindaSemCobranca = pendentes.filter(l => !l.em_cobranca && !comAdesao.has(l.id)).map(l => valorDe(l.taxa_ficha))
+  const adesoesPendentes = somar([...adesoes.filter(a => a.status === 'aberta').map(a => Number(a.valor)), ...taxasAindaSemCobranca])
 
   return {
     competencia: mes,
     lojas: {
       ativas: lojas.filter(l => l.tipo === 'loja').length,
       cds: quantas('cd'),
-      isentas: quantas('isenta'),
-      elegiveis: elegiveis.length,
       semFicha: quantas('sem_ficha'),
       semValor: quantas('sem_valor'),
       semPrimeiroAcesso: quantas('sem_primeiro_acesso'),
       outros: quantas('outro'),
-      pendentes: quantas('sem_ficha') + quantas('sem_valor') + quantas('sem_primeiro_acesso') + quantas('outro'),
     },
     mensalidades: {
       cobradas: doMes.length,
       pagas: por('paga').length,
-      abertas: por('a_vencer').length + por('vencida').length,
       aVencer: por('a_vencer').length,
       vencidas: por('vencida').length,
       elegiveisSemCobranca: elegiveis.filter(l => !cobrancas.some(c => c.loja_id === l.id)).length,
     },
-    recorrente: {
-      cobrado: somar(doMes.map(c => c.recorrente)),
-      pago: somar(por('paga').map(c => c.recorrente)),
-      aberto: somar([...por('a_vencer'), ...por('vencida')].map(c => c.recorrente)),
-      aVencer: somar(por('a_vencer').map(c => c.recorrente)),
-      vencido: somar(por('vencida').map(c => c.recorrente)),
-    },
-    acrescimo: {
-      cobrado: somar(doMes.map(c => Number(c.acrescimo))),
-      pago: somar(por('paga').map(c => Number(c.acrescimo))),
-    },
-    implantacao: {
-      embutida: somar(doMes.map(c => Number(c.taxa_implantacao))),
-      embutidaPaga: somar(por('paga').map(c => Number(c.taxa_implantacao))),
-      adesoesPagas: { qtd: adesoesPagas.length, valor: somar(adesoesPagas.map(a => Number(a.valor))) },
-      adesoesAbertas: { qtd: adesoesAbertas.length, valor: somar(adesoesAbertas.map(a => Number(a.valor))) },
+    visaoGeral: {
+      unidades,
+      comCobranca: comCobranca.length,
+      isentas: isentas.length,
+      pendentes: pendentes.length,
+      aguardandoCobranca: pendentes.filter(l => l.elegivel).length,
+      pendentesSemValor: pendentes.length - pendentesComValor.length,
+      pendentesComValor: pendentesComValor.length,
+      mrrNominal,
+      mrrAdicional,
+      mrrPotencial,
+      arrNominal: centavos(mrrNominal * 12),
+      arrPotencial: centavos(mrrPotencial * 12),
+      adesoesPendentes,
+      potencialNoMes: centavos(mrrPotencial + adesoesPendentes),
+      percentuais: {
+        comCobranca: percentual(comCobranca.length, unidades),
+        isentas: percentual(isentas.length, unidades),
+        pendentes: percentual(pendentes.length, unidades),
+      },
+      monetizacao: percentual(comCobranca.length, unidades),
+      monetizacaoPotencial: percentual(comCobranca.length + pendentes.length, unidades),
+      acrescimoPct: mrrNominal === 0 ? null : arredondar((mrrAdicional / mrrNominal) * 100, 2),
     },
     tabela: elegiveis
       .map((l): LinhaDaTabela => {

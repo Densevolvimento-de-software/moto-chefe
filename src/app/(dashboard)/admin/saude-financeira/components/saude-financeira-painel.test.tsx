@@ -15,13 +15,19 @@ before(async () => { ({ SaudeFinanceiraPainel } = await import('./saude-financei
 // 12h25 em Brasília.
 const LIDO_EM = new Date('2026-12-19T15:25:00Z')
 
+// Valores sintéticos: nenhuma loja nem número da produção. As contas fecham entre si (6 + 5 + 3 = 14 unidades, etc.).
+const visaoGeral: Resumo['visaoGeral'] = {
+  unidades: 14, comCobranca: 6, isentas: 5, pendentes: 3, aguardandoCobranca: 1, pendentesSemValor: 1, pendentesComValor: 2,
+  mrrNominal: 2041.8, mrrAdicional: 640.1, mrrPotencial: 2681.9, arrNominal: 24501.6, arrPotencial: 32182.8,
+  adesoesPendentes: 1250.5, potencialNoMes: 3932.4,
+  percentuais: { comCobranca: 42.9, isentas: 35.7, pendentes: 21.4 },
+  monetizacao: 42.9, monetizacaoPotencial: 64.3, acrescimoPct: 31.35,
+}
 const resumo: Resumo = {
   competencia: '2026-12',
-  lojas: { ativas: 32, cds: 2, isentas: 7, elegiveis: 14, semFicha: 2, semValor: 5, semPrimeiroAcesso: 4, outros: 0, pendentes: 11 },
-  mensalidades: { cobradas: 13, pagas: 6, abertas: 7, aVencer: 5, vencidas: 2, elegiveisSemCobranca: 4 },
-  recorrente: { cobrado: 4479.65, pago: 2689.4, aberto: 1790.25, aVencer: 1150, vencido: 640.25 },
-  acrescimo: { cobrado: 31.7, pago: 12.4 },
-  implantacao: { embutida: 598.5, embutidaPaga: 249.5, adesoesPagas: { qtd: 2, valor: 1498 }, adesoesAbertas: { qtd: 4, valor: 1250.5 } },
+  lojas: { ativas: 12, cds: 2, semFicha: 1, semValor: 0, semPrimeiroAcesso: 1, outros: 0 },
+  mensalidades: { cobradas: 8, pagas: 4, aVencer: 3, vencidas: 1, elegiveisSemCobranca: 1 },
+  visaoGeral,
   tabela: [
     { lojaId: 'a', nome: 'Alfa', mensalidade: 'a_vencer', vencimento: '2026-12-24', recorrente: 329, adesao: 'aberta', adesaoPagaEm: null },
     { lojaId: 'b', nome: 'Bravo', mensalidade: 'sem_cobranca', vencimento: null, recorrente: null, adesao: 'sem_adesao', adesaoPagaEm: null },
@@ -29,6 +35,20 @@ const resumo: Resumo = {
     { lojaId: 'd', nome: 'Delta', mensalidade: 'paga', vencimento: '2026-12-05', recorrente: 529.9, adesao: 'paga', adesaoPagaEm: '2026-12-11T15:00:00Z' },
   ],
 }
+const vazio: Resumo = {
+  competencia: '2026-12',
+  lojas: { ativas: 0, cds: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 0 },
+  mensalidades: { cobradas: 0, pagas: 0, aVencer: 0, vencidas: 0, elegiveisSemCobranca: 0 },
+  visaoGeral: {
+    unidades: 0, comCobranca: 0, isentas: 0, pendentes: 0, aguardandoCobranca: 0, pendentesSemValor: 0, pendentesComValor: 0,
+    mrrNominal: 0, mrrAdicional: 0, mrrPotencial: 0, arrNominal: 0, arrPotencial: 0, adesoesPendentes: 0, potencialNoMes: 0,
+    percentuais: { comCobranca: null, isentas: null, pendentes: null },
+    monetizacao: null, monetizacaoPotencial: null, acrescimoPct: null,
+  },
+  tabela: [],
+}
+const comVisao = (o: Partial<Resumo['visaoGeral']>, lojas: Partial<Resumo['lojas']> = {}): Resumo =>
+  ({ ...resumo, lojas: { ...resumo.lojas, ...lojas }, visaoGeral: { ...visaoGeral, ...o } })
 const html = (r: Resumo) => renderToStaticMarkup(createElement(SaudeFinanceiraPainel, { resumo: r, lidoEm: LIDO_EM }))
 
 test('cabeçalho: competência e horário da leitura em Brasília', () => {
@@ -38,30 +58,61 @@ test('cabeçalho: competência e horário da leitura em Brasília', () => {
   assert.match(texto, /Leitura em 19\/12\/2026 12:25 \(horário de Brasília\)/)
 })
 
-test('blocos: lojas, mensalidades do mês, receita recorrente e adesão e implantação, com os números do resumo', () => {
+test('resumo financeiro: MRR nominal e potencial com as lojas de cada um, unidades com lojas e CDs, ARR nominal e potencial', () => {
   const texto = textoVisivel(html(resumo))
-  for (const bloco of ['Lojas', 'Mensalidades de dez/2026', 'Receita recorrente de dez/2026', 'Adesão e implantação']) assert.match(texto, new RegExp(bloco), bloco)
-  assert.match(texto, /Lojas ativas 32/)
-  assert.match(texto, /CDs 2/)
-  assert.match(texto, /Isentas 7/)
-  assert.match(texto, /Elegíveis 14/)
-  assert.match(texto, /Pendentes 11 2 sem ficha, 5 sem valor, 4 sem 1º acesso/)
-  assert.match(texto, /Cobradas 13/)
-  assert.match(texto, /Pagas 6/)
-  assert.match(texto, /Abertas 7 5 a vencer/)
-  assert.match(texto, /Vencidas 2/)
-  assert.match(texto, /Sem cobrança no mês 4/)
-  assert.match(texto, /Cobrado R\$ 4\.479,65/)
-  assert.match(texto, /Pago R\$ 2\.689,40/)
-  assert.match(texto, /Aberto R\$ 1\.790,25/)
-  assert.match(texto, /Multa e juros R\$ 31,70 pago: R\$ 12,40/)
-  assert.match(texto, /Implantação embutida R\$ 598,50 paga: R\$ 249,50/)
-  assert.match(texto, /Adesões pagas no mês 2 R\$ 1\.498,00/)
-  assert.match(texto, /Adesões em aberto 4 R\$ 1\.250,50/)
+  assert.match(texto, /Resumo financeiro Posição em 19\/12\/2026/)
+  assert.match(texto, /MRR nominal atual R\$ 2\.041,80 6 lojas com cobrança gerada/)
+  assert.match(texto, /MRR potencial R\$ 2\.681,90 9 lojas após regularização/)
+  assert.match(texto, /Unidades em operação 14 12 lojas e 2 CDs/)
+  assert.match(texto, /ARR nominal atual R\$ 24\.501,60/)
+  assert.match(texto, /ARR potencial R\$ 32\.182,80/)
 })
 
-test('tabela: uma linha por loja elegível, com mensalidade, vencimento, recorrente e adesão', () => {
+test('faixa de destaque: o que regularizar acrescenta por mês e em %; o aviso diz quantas pendentes ficam fora por falta de valor', () => {
   const texto = textoVisivel(html(resumo))
+  assert.match(texto, /Regularizar as 2 lojas pendentes pode acrescentar R\$ 640,10\/mês à base atual \(\+31,35%\)\./)
+  assert.match(texto, /1 pendente sem valor na ficha fica fora do potencial\./)
+  assert.match(textoVisivel(html(comVisao({ pendentesSemValor: 2 }))), /2 pendentes sem valor na ficha ficam fora do potencial\./)
+})
+
+test('distribuição da operação: total no centro, legenda com contagem e %, isentas com os CDs, monetização atual e potencial, motivo das pendentes', () => {
+  const texto = textoVisivel(html(resumo))
+  assert.match(texto, /Distribuição da operação/)
+  assert.match(texto, /14 unidades Com cobrança gerada 6 42,9% Isentas \(inclui 2 CDs\) 5 35,7% Pendentes de cobrança 3 21,4%/)
+  assert.match(texto, /Monetização atual 42,9% Potencial 64,3%/)
+  assert.match(texto, /Entre as pendentes: 1 sem ficha, 1 sem 1º acesso e 1 aguardando a 1ª cobrança\./)
+})
+
+test('a rosca é só desenho: o SVG fica escondido do leitor de tela, e quem lê a distribuição é a legenda', () => {
+  const marcacao = html(resumo)
+  assert.match(marcacao, /<div[^>]*aria-hidden="true"[^>]*>[^]*recharts/, 'o gráfico está dentro de um contêiner aria-hidden')
+})
+
+test('composição da receita: potencial no mês, barra com 3 trechos proporcionais, legenda com os valores e ARR no rodapé', () => {
+  const marcacao = html(resumo)
+  const texto = textoVisivel(marcacao)
+  assert.match(texto, /Composição da receita Potencial no mês da regularização R\$ 3\.932,40 Mensalidades e taxas pontuais, em valores brutos\./)
+  assert.match(texto, /MRR nominal atual R\$ 2\.041,80 MRR adicional potencial R\$ 640,10 Adesões pendentes R\$ 1\.250,50/)
+  assert.match(texto, /ARR nominal atual R\$ 24\.501,60 ARR potencial R\$ 32\.182,80/)
+  for (const v of ['2041.8', '640.1', '1250.5']) assert.match(marcacao, new RegExp(`flex-grow:${v.replace('.', '\\.')}`), `trecho de ${v}`)
+})
+
+test('observações metodológicas: recolhível, com a definição de cada número; o "?" de cada número carrega o nome dele', () => {
+  const marcacao = html(resumo)
+  const texto = textoVisivel(marcacao)
+  assert.match(marcacao, /<details/)
+  assert.match(texto, /Observações metodológicas/)
+  assert.match(texto, /Soma do valor mensal da ficha das lojas que já entraram em cobrança/)
+  assert.match(texto, /MRR potencial: .*lojas pendentes/)
+  assert.match(texto, /multiplicado por doze/)
+  for (const nome of ['MRR nominal atual', 'MRR potencial', 'Unidades em operação', 'ARR nominal atual', 'ARR potencial']) {
+    assert.match(marcacao, new RegExp(`aria-label="Definição de ${nome}"`), nome)
+  }
+})
+
+test('linha do mês e tabela: pagas, a vencer e vencidas acima da tabela; uma linha por loja elegível com mensalidade, vencimento, recorrente e adesão', () => {
+  const texto = textoVisivel(html(resumo))
+  assert.match(texto, /Mensalidades de dez\/2026: 4 pagas, 3 a vencer e 1 vencida\. 1 loja elegível ainda sem cobrança no mês\./)
   assert.match(texto, /Alfa A vencer 24\/12\/2026 R\$ 329,00 Aberta/)
   assert.match(texto, /Bravo Sem cobrança no mês\s+Sem adesão/)
   assert.match(texto, /Charlie Vencida 02\/12\/2026 R\$ 429,00 Sem adesão/)
@@ -78,24 +129,29 @@ test('sem dado pessoal nem travessão: nenhum e-mail, CNPJ ou link na tela', () 
   assert.doesNotMatch(texto, /[—–]/)
 })
 
-test('sem nada no mês: zeros em reais, tabela vazia com a explicação, sem NaN', () => {
-  const vazio: Resumo = {
-    competencia: '2026-12',
-    lojas: { ativas: 0, cds: 0, isentas: 0, elegiveis: 0, semFicha: 0, semValor: 0, semPrimeiroAcesso: 0, outros: 0, pendentes: 0 },
-    mensalidades: { cobradas: 0, pagas: 0, abertas: 0, aVencer: 0, vencidas: 0, elegiveisSemCobranca: 0 },
-    recorrente: { cobrado: 0, pago: 0, aberto: 0, aVencer: 0, vencido: 0 },
-    acrescimo: { cobrado: 0, pago: 0 },
-    implantacao: { embutida: 0, embutidaPaga: 0, adesoesPagas: { qtd: 0, valor: 0 }, adesoesAbertas: { qtd: 0, valor: 0 } },
-    tabela: [],
-  }
-  const texto = textoVisivel(html(vazio))
-  assert.match(texto, /Cobrado R\$ 0,00/)
+test('sem nenhuma unidade: estado vazio sem rosca nem percentuais, zeros em reais, sem faixa, sem NaN, Infinity nem undefined', () => {
+  const marcacao = html(vazio)
+  const texto = textoVisivel(marcacao)
+  assert.match(texto, /Nenhuma unidade em operação/)
+  assert.match(texto, /MRR nominal atual R\$ 0,00 0 lojas com cobrança gerada/)
   assert.match(texto, /Nenhuma loja elegível à mensalidade/)
-  assert.doesNotMatch(texto, /NaN|undefined/)
+  assert.doesNotMatch(texto, /Regularizar/)
+  assert.doesNotMatch(texto, /Monetização/)
+  assert.doesNotMatch(texto, /%/)
+  assert.doesNotMatch(marcacao, /recharts/)
+  assert.doesNotMatch(texto, /NaN|Infinity|undefined|null/)
 })
 
-test('pendentes sem motivo nomeado aparecem na nota como "outros"; com zero a nota não os cita', () => {
-  const comOutros: Resumo = { ...resumo, lojas: { ...resumo.lojas, outros: 2, pendentes: 13 } }
-  assert.match(textoVisivel(html(comOutros)), /Pendentes 13 2 sem ficha, 5 sem valor, 4 sem 1º acesso, 2 outros/)
-  assert.doesNotMatch(textoVisivel(html(resumo)), /outros/)
+test('nominal zero: a faixa dá o valor em reais sem o percentual; sem pendente com valor a faixa some e só o aviso fica', () => {
+  const nominalZero = textoVisivel(html(comVisao({ mrrNominal: 0, mrrPotencial: 640.1, acrescimoPct: null, monetizacao: 0 })))
+  assert.match(nominalZero, /Regularizar as 2 lojas pendentes pode acrescentar R\$ 640,10\/mês à base atual\./)
+  assert.doesNotMatch(nominalZero, /\(\+/)
+  const semValor = textoVisivel(html(comVisao({ pendentesComValor: 0, mrrAdicional: 0, mrrPotencial: 2041.8, acrescimoPct: 0, pendentesSemValor: 3 })))
+  assert.doesNotMatch(semValor, /Regularizar/)
+  assert.match(semValor, /3 pendentes sem valor na ficha ficam fora do potencial\./)
+})
+
+test('pendentes sem motivo nomeado aparecem como "outras"; com zero a legenda não as cita', () => {
+  assert.match(textoVisivel(html(comVisao({}, { outros: 2 }))), /Entre as pendentes: .* e 2 outras\./)
+  assert.doesNotMatch(textoVisivel(html(resumo)), /outras/)
 })

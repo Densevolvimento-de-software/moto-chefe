@@ -15,7 +15,9 @@ export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Pro
   // `elegivel` é o critério do cron (`lojaCobravel`); a ficha é única por loja (índice), então o join não repete a loja.
   const lojas = await linhas<LojaLida>(exec, sql`
     select l.id, l.nome, l.tipo, coalesce(c.isento, false) as isento, g.primeiro_acesso_em is not null as teve_primeiro_acesso,
-           a.id is not null as tem_ficha, a.valor_mensal is not null as tem_valor, ${lojaCobravel} as elegivel
+           a.id is not null as tem_ficha, a.valor_mensal is not null as tem_valor, ${lojaCobravel} as elegivel,
+           a.valor_mensal::text as valor_mensal, a.taxa_implantacao::text as taxa_ficha,
+           exists (select 1 from mensalidades m where m.loja_id = l.id and m.tipo = 'mensalidade' and m.status <> 'cancelada') as em_cobranca
     from lojas l
     join grupos g on g.id = l.grupo_id
     left join mensalidade_config c on c.grupo_id = g.id
@@ -23,7 +25,7 @@ export async function lerSaudeFinanceira(hoje: string, exec: Executor = db): Pro
     where l.ativa and g.ativo
   `)
   const cobrancas = await linhas<CobrancaLida>(exec, sql`
-    select loja_id, status, vencimento::text as vencimento, valor::text as valor, taxa_implantacao::text as taxa_implantacao, acrescimo::text as acrescimo
+    select loja_id, status, vencimento::text as vencimento, valor::text as valor, taxa_implantacao::text as taxa_implantacao
     from mensalidades
     where tipo = 'mensalidade' and competencia = ${competencia(hoje)} and status <> 'cancelada'
   `)

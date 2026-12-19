@@ -1,15 +1,18 @@
-// Saúde financeira (#971): só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o tom do cartão e o texto.
-import type { ComponentProps, ReactNode } from 'react'
-import { Kpi } from '@/components/kpi'
+// Saúde financeira (#971), Visão geral: só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o
+// texto e a cor (sempre pelo nome do globals.css).
+import type { ComponentType, ReactNode } from 'react'
+import { BookOpen, ChevronDown, CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardFooter } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { dataEHoraBrt, dataPuraBr, diaBrt, rotuloMesCurto } from '@/lib/data-venda'
 import { moeda } from '@/lib/moeda'
+import { formatarNumeroBR } from '@/lib/numero-br'
 import type { LinhaDaTabela, Resumo } from '@/lib/saude-financeira/resumo'
-
-type Tom = 'neutro' | 'ok' | 'aviso' | 'perigo'
-/** O tom de alerta só quando há o que olhar; zero fica neutro. */
-const alertaSe = (n: number, tom: 'aviso' | 'perigo'): Tom => (n > 0 ? tom : 'neutro')
+import { emLista, plural } from '@/lib/texto'
+import { Definicao } from './definicao'
+import { DEFINICOES, NOTAS_METODOLOGICAS } from './definicoes'
+import { DistribuicaoRosca } from './distribuicao-rosca'
 
 const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
   paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
@@ -18,27 +21,197 @@ const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto
   sem_cobranca: { classes: 'border-border text-muted-foreground', texto: 'Sem cobrança no mês' },
 }
 
-/** `Kpi` em grade: a faixa que rola para o lado é das listas, aqui os cartões cabem na largura. */
-const Cartao = (props: Omit<ComponentProps<typeof Kpi>, 'faixa'>) => <Kpi faixa={false} {...props} />
-
 const textoDaAdesao = (l: LinhaDaTabela) =>
   l.adesao === 'paga' ? (l.adesaoPagaEm ? `Paga em ${diaBrt(l.adesaoPagaEm)}` : 'Paga') : l.adesao === 'aberta' ? 'Aberta' : 'Sem adesão'
 
-/** `emReais`: no celular de 375px sobram uns 133px de conteúdo em meia largura e o valor em reais em text-2xl pede uns 150px (conta, não medido na tela), então o cartão ocupa a linha toda. */
-function Bloco({ titulo, nota, emReais, children }: { titulo: string; nota?: string; emReais?: boolean; children: ReactNode }) {
+const pct = (v: number | null) => `${formatarNumeroBR(v, 1)}%`
+
+function TituloDoCartao({ icone: Icone, destaque, children, lado }: {
+  icone: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+  destaque?: boolean
+  children: ReactNode
+  lado?: ReactNode
+}) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-semibold">
-        {titulo}
-        {nota && <span className="ml-2 font-normal text-muted-foreground">{nota}</span>}
+    <div className="flex items-center justify-between gap-3 px-6">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Icone className={destaque ? 'size-5 text-primary-text' : 'size-5 text-muted-foreground'} aria-hidden />
+        {children}
       </h2>
-      <div className={`grid gap-3 md:grid-cols-3 lg:grid-cols-5 ${emReais ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'}`}>{children}</div>
-    </section>
+      {lado}
+    </div>
+  )
+}
+
+/** Um número do resumo: rótulo com o "?" da definição, valor grande e uma linha de apoio. `grande` é a 1ª linha do resumo. */
+function Metrica({ definicao, valor, apoio, destaque, grande }: {
+  definicao: (typeof DEFINICOES)[keyof typeof DEFINICOES]
+  valor: ReactNode
+  apoio?: string
+  destaque?: boolean
+  grande?: boolean
+}) {
+  return (
+    <div className="space-y-1 xl:px-6 xl:first:pl-0 xl:last:pr-0">
+      <dt className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        {definicao.nome}
+        <Definicao nome={definicao.nome}>{definicao.texto}</Definicao>
+      </dt>
+      <dd className={`font-bold tabular-nums ${grande ? 'text-3xl sm:text-4xl' : 'text-2xl'} ${destaque ? 'text-primary-text' : ''}`}>{valor}</dd>
+      {apoio && <dd className="text-xs text-muted-foreground">{apoio}</dd>}
+    </div>
+  )
+}
+
+/** As classes de loja da rosca. A cor vem de um token do globals.css; o ponto da legenda usa o mesmo. */
+const CLASSES = [
+  { chave: 'comCobranca', rotulo: 'Com cobrança gerada', cor: 'var(--chart-1)', ponto: 'bg-chart-1' },
+  { chave: 'isentas', rotulo: 'Isentas', cor: 'var(--chart-4)', ponto: 'bg-chart-4' },
+  { chave: 'pendentes', rotulo: 'Pendentes de cobrança', cor: 'var(--chart-5)', ponto: 'bg-chart-5' },
+] as const
+
+function motivosDasPendentes(r: Resumo): string[] {
+  const { lojas, visaoGeral: v } = r
+  return [
+    lojas.semFicha > 0 && `${lojas.semFicha} sem ficha`,
+    lojas.semValor > 0 && `${lojas.semValor} sem valor na ficha`,
+    lojas.semPrimeiroAcesso > 0 && `${lojas.semPrimeiroAcesso} sem 1º acesso`,
+    v.aguardandoCobranca > 0 && `${v.aguardandoCobranca} aguardando a 1ª cobrança`,
+    lojas.outros > 0 && plural(lojas.outros, 'outra', 'outras'),
+  ].filter((m): m is string => m !== false)
+}
+
+function ResumoFinanceiro({ r, lidoEm }: { r: Resumo; lidoEm: Date }) {
+  const v = r.visaoGeral
+  const aRegularizar = v.pendentesComValor > 0 && v.mrrAdicional > 0
+  return (
+    <Card className="gap-5 py-5">
+      <TituloDoCartao icone={Wallet} destaque lado={<span className="text-xs text-muted-foreground">Posição em {diaBrt(lidoEm)}</span>}>
+        Resumo financeiro
+      </TituloDoCartao>
+      <div className="space-y-6 px-6">
+        <dl className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 xl:gap-0 xl:divide-x xl:divide-border">
+          <Metrica grande definicao={DEFINICOES.mrrNominal} valor={moeda(v.mrrNominal)} apoio={`${plural(v.comCobranca, 'loja', 'lojas')} com cobrança gerada`} />
+          <Metrica grande destaque definicao={DEFINICOES.mrrPotencial} valor={moeda(v.mrrPotencial)} apoio={`${plural(v.comCobranca + v.pendentes, 'loja', 'lojas')} após regularização`} />
+          <Metrica grande definicao={DEFINICOES.unidades} valor={v.unidades} apoio={`${plural(r.lojas.ativas, 'loja', 'lojas')} e ${plural(r.lojas.cds, 'CD', 'CDs')}`} />
+        </dl>
+        <dl className="grid gap-6 border-t border-border pt-6 sm:grid-cols-2 xl:grid-cols-3 xl:gap-0 xl:divide-x xl:divide-border">
+          <Metrica definicao={DEFINICOES.arrNominal} valor={moeda(v.arrNominal)} />
+          <Metrica definicao={DEFINICOES.arrPotencial} valor={moeda(v.arrPotencial)} />
+        </dl>
+      </div>
+      {aRegularizar && (
+        <p className="flex items-start gap-2 bg-primary-soft px-6 py-3 text-sm text-primary-text">
+          <TrendingUp className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            Regularizar {v.pendentesComValor === 1 ? 'a ' : 'as '}{plural(v.pendentesComValor, 'loja pendente', 'lojas pendentes')} pode acrescentar{' '}
+            <b>{moeda(v.mrrAdicional)}/mês</b> à base atual
+            {v.acrescimoPct === null ? '.' : <>{' '}<b>(+{formatarNumeroBR(v.acrescimoPct, 2)}%).</b></>}
+          </span>
+        </p>
+      )}
+      {v.pendentesSemValor > 0 && (
+        <p className="px-6 text-xs text-muted-foreground">
+          {plural(v.pendentesSemValor, 'pendente sem valor na ficha fica', 'pendentes sem valor na ficha ficam')} fora do potencial.
+        </p>
+      )}
+    </Card>
+  )
+}
+
+function DistribuicaoDaOperacao({ r }: { r: Resumo }) {
+  const v = r.visaoGeral
+  const motivos = motivosDasPendentes(r)
+  return (
+    <Card className="gap-5 py-5">
+      <TituloDoCartao icone={Layers}>Distribuição da operação</TituloDoCartao>
+      {v.unidades === 0 ? (
+        <p className="px-6 text-sm text-muted-foreground">Nenhuma unidade em operação.</p>
+      ) : (
+        <div className="space-y-4 px-6">
+          <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-5">
+            <DistribuicaoRosca total={v.unidades} fatias={CLASSES.map(c => ({ rotulo: c.rotulo, valor: v[c.chave], cor: c.cor }))} />
+            <ul className="min-w-56 flex-1 space-y-3 text-sm">
+              {CLASSES.map(c => (
+                <li key={c.chave} className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-center gap-x-3">
+                  <i className={`size-2.5 rounded-full ${c.ponto}`} aria-hidden />
+                  <span>
+                    {c.rotulo}
+                    {c.chave === 'isentas' && r.lojas.cds > 0 && <span className="text-muted-foreground"> (inclui {plural(r.lojas.cds, 'CD', 'CDs')})</span>}
+                  </span>
+                  <b className="tabular-nums">{v[c.chave]}</b>
+                  <span className="text-right tabular-nums text-muted-foreground">{pct(v.percentuais[c.chave])}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+            <span>Monetização atual <b className="text-foreground">{pct(v.monetizacao)}</b></span>
+            <span>Potencial <b className="text-primary-text">{pct(v.monetizacaoPotencial)}</b></span>
+          </p>
+          {motivos.length > 0 && <p className="text-xs text-muted-foreground">Entre as pendentes: {emLista(motivos)}.</p>}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function ComposicaoDaReceita({ v }: { v: Resumo['visaoGeral'] }) {
+  const trechos = [
+    { rotulo: 'MRR nominal atual', valor: v.mrrNominal, ponto: 'bg-chart-1' },
+    { rotulo: 'MRR adicional potencial', valor: v.mrrAdicional, ponto: 'bg-chart-1/40' },
+    { rotulo: 'Adesões pendentes', valor: v.adesoesPendentes, ponto: 'bg-chart-5' },
+  ]
+  return (
+    <Card className="gap-5 py-5">
+      <TituloDoCartao icone={CircleDollarSign}>Composição da receita</TituloDoCartao>
+      <div className="space-y-4 px-6">
+        <div>
+          <p className="text-sm text-muted-foreground">Potencial no mês da regularização</p>
+          <p className="text-3xl font-bold tabular-nums">{moeda(v.potencialNoMes)}</p>
+          <p className="text-xs text-muted-foreground">Mensalidades e taxas pontuais, em valores brutos.</p>
+        </div>
+        {v.potencialNoMes > 0 && (
+          <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
+            {trechos.filter(t => t.valor > 0).map(t => <i key={t.rotulo} className={`min-w-1 ${t.ponto}`} style={{ flexGrow: t.valor, flexBasis: 0 }} />)}
+          </div>
+        )}
+        <dl className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+          {trechos.map(t => (
+            <div key={t.rotulo}>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><i className={`size-2 rounded-full ${t.ponto}`} aria-hidden />{t.rotulo}</dt>
+              <dd className="font-semibold tabular-nums">{moeda(t.valor)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <CardFooter className="flex-wrap gap-x-6 gap-y-1 px-6 text-sm text-muted-foreground">
+        <span>{DEFINICOES.arrNominal.nome} <b className="text-foreground tabular-nums">{moeda(v.arrNominal)}</b></span>
+        <span>{DEFINICOES.arrPotencial.nome} <b className="text-foreground tabular-nums">{moeda(v.arrPotencial)}</b></span>
+      </CardFooter>
+    </Card>
+  )
+}
+
+function Observacoes() {
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+        <BookOpen className="size-4" aria-hidden />
+        Observações metodológicas
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+        {Object.values(DEFINICOES).map(d => <li key={d.nome}><b className="text-foreground">{d.nome}:</b> {d.texto}</li>)}
+        {NOTAS_METODOLOGICAS.map(n => <li key={n}>{n}</li>)}
+      </ul>
+    </details>
   )
 }
 
 export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; lidoEm: Date }) {
   const mes = rotuloMesCurto(r.competencia)
+  const m = r.mensalidades
   return (
     <div className="space-y-6">
       <div>
@@ -46,39 +219,21 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         <p className="text-sm text-muted-foreground">Cobrança do MOVA em {mes}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
       </div>
 
-      <Bloco titulo="Lojas">
-        <Cartao tom="neutro" titulo="Lojas ativas" valor={r.lojas.ativas} nota="sem o CD" />
-        <Cartao tom="neutro" titulo="CDs" valor={r.lojas.cds} nota="ativos, à parte" />
-        <Cartao tom="neutro" titulo="Isentas" valor={r.lojas.isentas} />
-        <Cartao tom="ok" titulo="Elegíveis" valor={r.lojas.elegiveis} nota="à mensalidade" />
-        <Cartao tom={alertaSe(r.lojas.pendentes, 'aviso')} titulo="Pendentes" valor={r.lojas.pendentes}
-          nota={`${r.lojas.semFicha} sem ficha, ${r.lojas.semValor} sem valor, ${r.lojas.semPrimeiroAcesso} sem 1º acesso${r.lojas.outros > 0 ? `, ${r.lojas.outros} outros` : ''}`} />
-      </Bloco>
+      <ResumoFinanceiro r={r} lidoEm={lidoEm} />
 
-      <Bloco titulo={`Mensalidades de ${mes}`}>
-        <Cartao tom="neutro" titulo="Cobradas" valor={r.mensalidades.cobradas} />
-        <Cartao tom="ok" titulo="Pagas" valor={r.mensalidades.pagas} />
-        <Cartao tom="neutro" titulo="Abertas" valor={r.mensalidades.abertas} nota={`${r.mensalidades.aVencer} a vencer`} />
-        <Cartao tom={alertaSe(r.mensalidades.vencidas, 'perigo')} titulo="Vencidas" valor={r.mensalidades.vencidas} nota="inadimplência" />
-        <Cartao tom={alertaSe(r.mensalidades.elegiveisSemCobranca, 'aviso')} titulo="Sem cobrança no mês" valor={r.mensalidades.elegiveisSemCobranca} nota="elegíveis, ainda não é atraso" />
-      </Bloco>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DistribuicaoDaOperacao r={r} />
+        <ComposicaoDaReceita v={r.visaoGeral} />
+      </div>
 
-      <Bloco titulo={`Receita recorrente de ${mes}`} nota="sem implantação, multa e juros" emReais>
-        <Cartao tom="neutro" titulo="Cobrado" valor={moeda(r.recorrente.cobrado)} />
-        <Cartao tom="ok" titulo="Pago" valor={moeda(r.recorrente.pago)} />
-        <Cartao tom="neutro" titulo="Aberto" valor={moeda(r.recorrente.aberto)} nota={`a vencer: ${moeda(r.recorrente.aVencer)}`} />
-        <Cartao tom={alertaSe(r.recorrente.vencido, 'perigo')} titulo="Aberto vencido" valor={moeda(r.recorrente.vencido)} />
-        <Cartao tom="neutro" titulo="Multa e juros" valor={moeda(r.acrescimo.cobrado)} nota={`pago: ${moeda(r.acrescimo.pago)}`} />
-      </Bloco>
-
-      <Bloco titulo="Adesão e implantação" nota="separadas da recorrente" emReais>
-        <Cartao tom="neutro" titulo="Implantação embutida" valor={moeda(r.implantacao.embutida)} nota={`paga: ${moeda(r.implantacao.embutidaPaga)}`} />
-        <Cartao tom="ok" titulo="Adesões pagas no mês" valor={r.implantacao.adesoesPagas.qtd} nota={moeda(r.implantacao.adesoesPagas.valor)} />
-        <Cartao tom={alertaSe(r.implantacao.adesoesAbertas.qtd, 'aviso')} titulo="Adesões em aberto" valor={r.implantacao.adesoesAbertas.qtd} nota={moeda(r.implantacao.adesoesAbertas.valor)} />
-      </Bloco>
+      <Observacoes />
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Lojas elegíveis</h2>
+        <p className="text-sm text-muted-foreground">
+          Mensalidades de {mes}: {emLista([plural(m.pagas, 'paga', 'pagas'), `${m.aVencer} a vencer`, plural(m.vencidas, 'vencida', 'vencidas')])}.
+          {m.elegiveisSemCobranca > 0 && ` ${plural(m.elegiveisSemCobranca, 'loja elegível ainda sem cobrança', 'lojas elegíveis ainda sem cobrança')} no mês.`}
+        </p>
         {r.tabela.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhuma loja elegível à mensalidade.</p>
         ) : (

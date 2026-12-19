@@ -1,0 +1,33 @@
+// Textos da Saúde financeira (#971): cada número da Visão geral tem a definição aqui, e é esta lista que alimenta o "?" ao lado do
+// número e as Observações metodológicas (fonte única: o "?" e a nota não divergem).
+export const DEFINICOES = {
+  mrrNominal: {
+    nome: 'MRR nominal atual',
+    texto: 'Soma do valor mensal da ficha das lojas que já entraram em cobrança. O recebimento pode estar em aberto.',
+  },
+  mrrPotencial: {
+    nome: 'MRR potencial',
+    texto: 'MRR nominal mais o valor mensal da ficha das lojas pendentes, se todas forem regularizadas. Pendente sem valor na ficha fica de fora.',
+  },
+  unidades: {
+    nome: 'Unidades em operação',
+    texto: 'Lojas ativas e CDs ativos, de grupos ativos, incluindo as isentas.',
+  },
+  arrNominal: {
+    nome: 'ARR nominal atual',
+    texto: 'MRR nominal atual multiplicado por doze. É uma taxa anualizada.',
+  },
+  arrPotencial: {
+    nome: 'ARR potencial',
+    texto: 'MRR potencial multiplicado por doze. É uma taxa anualizada.',
+  },
+} as const satisfies Record<string, { nome: string; texto: string }>
+
+/** O que a tela não define em nenhum número só: a regra de cada classe de loja e o que ficou de fora. */
+export const NOTAS_METODOLOGICAS = [
+  'Com cobrança gerada: lojas elegíveis que já tiveram alguma mensalidade não cancelada, de qualquer mês. Isentas: lojas de grupo isento e o CD. Pendentes de cobrança: as demais, ainda sem a primeira cobrança, sem ficha, sem valor na ficha ou sem o primeiro acesso.',
+  'Adesões pendentes: adesões abertas mais a taxa de implantação da ficha das lojas pendentes que ainda não têm mensalidade nem adesão. Taxa zero na ficha é isenção e não soma.',
+  'O valor vem da ficha de cada loja, não da cobrança do mês. Se a ficha mudou depois de a cobrança ser gerada, a tabela abaixo pode divergir.',
+  'Valores brutos: mensalidades e taxas, sem multa, juros nem desconto.',
+  'Esta tela mostra a situação de hoje. A evolução ao longo do tempo, com a data de entrada de cada loja, não é mostrada nesta versão.',
+] as const
