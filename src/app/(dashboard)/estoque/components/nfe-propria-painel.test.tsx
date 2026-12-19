@@ -1822,6 +1822,25 @@ test('quem tem campo para o grupo apontado segue com "Corrigir em ...", sem pedi
   assert.equal(document.activeElement?.id, 'corr-ind-ie', 'o foco vai ao primeiro campo que o vendedor edita: a IE')
 })
 
+test('2ª recusa de RENAVE com o RENAVE já mexido na 1ª: a aba Moto leva a marca e o "Corrigir em ..." da recusa atual, e a marca some ao mexer de novo (cenário 41)', async () => {
+  const nova: NotaResumo = { ...recusa841, id: 'nota-841-b', motivoStatus: '842 - Rejeição: Código da espécie de Veículo inexistente' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa841),
+    corrigirEReenviarNfAction: async () => ({ ok: false, error: 'recusada de novo', nota: nova }) }
+  const { container, click } = await abrirPainel()
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'na 1ª recusa a marca está lá')
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '06')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null, 'mexido o RENAVE, a marca da 1ª recusa some')
+  await click(/^Salvar e reenviar nº 9/)
+
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /espécie/)
+  assert.equal(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')?.value, '06', 'o RENAVE digitado ficou')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'a SEFAZ apontou o veículo de novo: a marca volta')
+  assert.deepEqual(botoesCorrigirEm(container).map(b => b.textContent), ['Corrigir em Moto e tributação'])
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '07')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null, 'mexido de novo, a marca da 2ª recusa some')
+  assert.equal(botoesCorrigirEm(container).length, 0)
+})
+
 test('erro da correção sem nota: a frase aparece no rodapé com role=alert e o botão volta a ligar (cenário 42)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237),
     corrigirEReenviarNfAction: async () => ({ ok: false, error: 'A venda mudou: recarregue a tela.' }) }

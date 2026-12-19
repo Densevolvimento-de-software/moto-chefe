@@ -83,7 +83,10 @@ export function RecusaEmAbas({
   const original = previa.correcao
   const compradorMudou = mudouAlgum(comprador, original.comprador)
   const motoMudou = mudouAlgum(moto, original.moto)
-  const veiculoMudou = !!renave && !!previa.renave && mudouAlgum(renave, previa.renave)
+  // O RENAVE do painel sobrevive ao reenvio e a prévia não recarrega: comparar com `previa.renave` daria "mudou" numa 2ª recusa de RENAVE.
+  // Esta tela remonta a cada recusa nova, então o que o painel tinha ao montar é o que foi enviado na tentativa que a SEFAZ acabou de recusar.
+  const [renaveEnviado] = useState(renave)
+  const veiculoMudou = !!renave && !!renaveEnviado && mudouAlgum(renave, renaveEnviado)
   const ieMudou = mudouAlgum(
     { indicador: ie.indicador, numero: ie.numero },
     { indicador: original.comprador.clienteIndicadorIe ?? '', numero: original.comprador.clienteInscricaoEstadual ?? '' },
