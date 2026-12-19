@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseNumeroBR, formatarNumeroBR } from './numero-br'
+import { parseNumeroBR, formatarNumeroBR, formatarQuantidade } from './numero-br'
 
 // ─── O bug que motivou este módulo ───────────────────────────────────────────
 // O parser antigo apagava todos os pontos: "1880.50" virava 188050 e "0.5"
@@ -106,4 +106,16 @@ test('ida e volta preserva o valor', () => {
   for (const v of [0, 0.5, 1880, 1880.5, 20000000, -1285]) {
     assert.equal(parseNumeroBR(formatarNumeroBR(v)), v)
   }
+})
+
+test('quantidade tem no máximo uma casa e não mostra zero à toa', () => {
+  assert.equal(formatarQuantidade(157.5), '157,5')
+  assert.equal(formatarQuantidade(166), '166')
+  assert.equal(formatarQuantidade(1234.56), '1.234,6')
+  assert.equal(formatarQuantidade(0), '0')
+})
+
+test('quantidade com ruído de ponto flutuante mostra o valor que a conta quis dizer', () => {
+  assert.equal(formatarQuantidade(0.1 + 0.2 + 6.7), '7')
+  assert.equal(formatarQuantidade(0.04), '0')
 })

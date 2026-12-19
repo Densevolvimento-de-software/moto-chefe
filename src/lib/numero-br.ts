@@ -49,3 +49,6 @@ export function formatarNumeroBR(valor: string | number | null | undefined, casa
   if (!isFinite(n)) return ''
   return n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
 }
+
+/** Quantidade para ler, com no máximo uma casa e sem zero à toa: 157,5 e 166. A conta guarda a precisão; só a exibição arredonda. */
+export const formatarQuantidade = (valor: number): string => valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
