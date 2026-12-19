@@ -3,12 +3,15 @@
 // `from` que o sync pediu ao mcp.ai: o falso devolve o extrato inteiro, e o sync corta por data.
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
-import { instalarMcpaiFalso } from '@/test/mcpai-falso'
+import type { instalarMcpaiFalso } from '@/test/mcpai-falso'
+import {
+  apagarRedesDoTeste, contasLidas, conta, converterGrupoNaBase, instalarMcpaiDoSync, novoId, ordemDeLeitura, pedidosDeExtrato, semearLinha, semearRedeComAdmin, urlsAbertas as urlsAbertasDe,
+  type Rede as RedeSemeada, type SementeDaConta,
+} from '@/test/open-finance-sync-semente'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 
 const urlDoBanco = process.env.TEST_DATABASE_URL
@@ -27,7 +30,6 @@ type Schema = typeof import('@/lib/db/schema')
 let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
 let schema: Schema
-let cifrar: typeof import('@/lib/cripto')['cifrar']
 let sincronizarSaidas: typeof import('@/app/(dashboard)/despesas/open-finance')['sincronizarSaidas']
 let salvarResposta: typeof import('./open-finance-respostas')['salvarResposta']
 let converterGrupo: typeof import('./open-finance-conversao-gravacao')['converterGrupo']
@@ -38,7 +40,6 @@ let soltarTrava: () => Promise<void>
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
-  ;({ cifrar } = await import('@/lib/cripto'))
   ;({ sincronizarSaidas } = await import('@/app/(dashboard)/despesas/open-finance'))
   ;({ salvarResposta } = await import('./open-finance-respostas'))
   ;({ converterGrupo } = await import('./open-finance-conversao-gravacao'))
@@ -64,47 +65,32 @@ afterEach(async () => {
 })
 after(async () => {
   if (envOriginal !== undefined) process.env.MCPAI_ENDPOINT_URL = envOriginal
-  if (contaIds.length > 0) {
-    const grupos = sql`(select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`
-    // As saídas, as marcas do grupo, as linhas por banco e o log apontam para o grupo sem cascata.
-    for (const tabela of ['despesas_open_finance', 'despesas_of_sync_status', 'open_finance_contas_despesa', 'pix_mcp_sync_status', 'log_acoes']) {
-      await db.execute(sql`delete from ${sql.identifier(tabela)} where grupo_id in ${grupos}`)
-    }
-    await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
-  }
+  // As saídas, as marcas do grupo, as linhas por banco e o log apontam para o grupo sem cascata.
+  await apagarRedesDoTeste(db, {
+    contaIds, prefixo: PREFIXO, tabelasDoGrupo: ['despesas_open_finance', 'despesas_of_sync_status', 'open_finance_contas_despesa', 'pix_mcp_sync_status', 'log_acoes'],
+  })
   await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
-const novoId = (rotulo: string) => `${rotulo}-${randomUUID()}`
-type Rede = Base & { cnpj: string; usuario: string; url: string | null }
+type Rede = RedeSemeada & { usuario: string }
 
 /** Uma Rede nova (Conta, grupo de uma loja e um Admin Geral), com a URL própria cifrada no grupo (null = sem chave própria). */
 async function rede(rotulo: string, o: { url?: string | null } = {}): Promise<Rede> {
-  const cnpj = cnpjDeTeste()
-  const base = await semearContaBase(db, { prefixo: PREFIXO, nome: `${rotulo} ${randomUUID().slice(0, 8)}`, cnpj })
-  contaIds.push(base.contaId)
-  const url = o.url === undefined ? `https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}` : o.url
-  await db.execute(sql`update grupos set mcpai_endpoint_url = ${url ? cifrar(url) : null} where id = ${base.grupoId}`)
-  return { ...base, cnpj, url, usuario: await semearUsuario(db, base, { papel: 'admin_geral', comConta: true }) }
+  const r = await semearRedeComAdmin(db, PREFIXO, rotulo, o)
+  contaIds.push(r.contaId)
+  return r
 }
 
-const converter = (g: Pick<Rede, 'grupoId'>) => db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+const converter = (g: Pick<Rede, 'grupoId'>) => converterGrupoNaBase(db, g)
 const marcarGrupo = (g: Pick<Rede, 'grupoId'>, quando: Date) => db.insert(schema.despesasOfSyncStatus).values({ grupoId: g.grupoId, ultimaSincronizacao: quando })
 
-type Semente = Partial<typeof schema.openFinanceContas.$inferInsert>
-const VISTA = new Date('2026-12-01T12:00:00Z')
-/** Linha de open_finance_contas; sem `o`, a conta corrente respondida com "Não". */
-const linha = (g: Pick<Rede, 'grupoId' | 'contaId'>, contaMcpai: string, o: Semente = {}) => db.insert(schema.openFinanceContas).values({
-  contaId: g.contaId, grupoId: g.grupoId, contaMcpai, banco: 'Banco A', tipo: 'corrente', final: '1234', vistaEm: VISTA,
-  respondidoEm: new Date('2026-12-02T12:00:00Z'), ...o,
-})
+type Semente = SementeDaConta
+const linha = (g: Pick<Rede, 'grupoId' | 'contaId'>, contaMcpai: string, o: Semente = {}) => semearLinha(db, g, contaMcpai, o)
 const sim = (o: Semente = {}): Semente => ({ despesa: true, ...o })
 
-const conta = (id: string, o: { titular?: string; bank?: string; subtype?: string } = {}) =>
-  ({ id, item_id: `cx-${id}`, subtype: o.subtype ?? 'CHECKING_ACCOUNT', bank: o.bank ?? 'Banco A', number: '987654321-0', taxNumber: o.titular })
 /** Saída (débito) da conta: o id do lançamento sai do da conta (único no teste) e do rótulo. */
 const saida = (contaId: string, rotulo: string, date: string, o: Record<string, unknown> = {}) =>
   ({ id: `${contaId}-${rotulo}`, date, amount: '-10.00', type: 'DEBIT', operationType: 'PIX', description: `PIX ${rotulo}`, ...o })
@@ -113,32 +99,17 @@ const credito = (contaId: string, rotulo: string, date: string) => saida(contaId
 const saidasHa = (contaId: string, ...dias: number[]) => dias.map(d => saida(contaId, `d${d}`, haDias(d).toISOString()))
 const ids = (contaId: string, ...rotulos: (number | string)[]) => rotulos.map(r => `${contaId}-${typeof r === 'number' ? `d${r}` : r}`)
 
-/** Instala o mcp.ai falso com as contas e os extratos. `aoLerExtrato` roda uma vez, antes do 1º extrato. */
-function instalar(contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: { puladas?: string[]; falhas?: string[]; aoLerExtrato?: () => Promise<unknown> } = {}) {
-  falso = instalarMcpaiFalso({ contas: { BANK: contas }, extratos, extratoPulado: o.puladas, extratoCai: o.falhas })
-  const doFalso = globalThis.fetch
-  let gancho = o.aoLerExtrato
-  globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
-    const corpo = JSON.parse(String(req?.body ?? '{}')) as { params?: { name?: string } }
-    if (corpo.params?.name === 'openfinance_list_transactions' && gancho) {
-      const g = gancho
-      gancho = undefined
-      await g()
-    }
-    return doFalso(alvo, req)
-  }) as typeof fetch
-}
+const instalar = (contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: Parameters<typeof instalarMcpaiDoSync>[2] = {}) => { falso = instalarMcpaiDoSync(contas, extratos, o) }
 /** Cada conta com as saídas dos prazos pedidos; sem prazos, uma saída de 1 dia atrás. */
 const instalarContas = (contas: ReturnType<typeof conta>[], dias: number[] = [1]) => instalar(contas, Object.fromEntries(contas.map(c => [c.id, saidasHa(c.id, ...dias)])))
 
-const pedidosDeExtrato = () => (falso?.chamadas ?? []).filter(c => c.ferramenta === 'openfinance_list_transactions')
 /** Contas cujo extrato o sync pediu, em ordem alfabética. */
-const lidas = () => pedidosDeExtrato().flatMap(c => c.contaIds ?? []).sort()
+const lidas = () => contasLidas(falso)
 /** As contas na ordem em que o sync pediu o extrato delas. */
-const ordemLida = () => pedidosDeExtrato().flatMap(c => c.contaIds ?? [])
+const ordemLida = () => ordemDeLeitura(falso)
 /** O `from` que o sync mandou ao mcp.ai para o extrato da conta. */
-const fromDe = (contaMcpai: string) => pedidosDeExtrato().find(c => c.contaIds?.includes(contaMcpai))?.from
-const urlsAbertas = () => [...new Set((falso?.chamadas ?? []).map(c => c.url))]
+const fromDe = (contaMcpai: string) => pedidosDeExtrato(falso).find(c => c.contaIds?.includes(contaMcpai))?.from
+const urlsAbertas = () => urlsAbertasDe(falso)
 /** O `from` esperado: o dia anterior (o sync abre um dia para cada lado) ao dia do início da janela, em UTC. */
 const diaAntesDe = (inicio: Date) => new Date(inicio.getTime() - DIA).toISOString().slice(0, 10)
 

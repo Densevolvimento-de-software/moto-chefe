@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { despesasOpenFinance, despesasOfSyncStatus, despesas, lojas, openFinanceContas } from '@/lib/db/schema'
+import { despesasOpenFinance, despesasOfSyncStatus, despesas, lojas } from '@/lib/db/schema'
 import { buscarSaidasOpenFinance, type TransacaoSaida } from '@/lib/mcpai'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
@@ -7,7 +7,7 @@ import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
 import { linhasEmVigor } from '@/lib/despesa-contas-liberadas'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { contaEntraEmDespesas, diaDaSaida, janelasDeDespesas, type ContaDeDespesas } from '@/lib/open-finance-por-conta'
-import { contasGuardadasDoSync, semDetalheDoBanco, urlDoSyncPorConta } from '@/lib/open-finance-sync-por-conta'
+import { contasGuardadasDoSync, marcarContaLida, semDetalheDoBanco, urlDoSyncPorConta } from '@/lib/open-finance-sync-por-conta'
 import { LOJA_GALPAO_MATRIZ_ID } from '@/lib/loja-galpao'
 import { parearReemissoes } from '@/lib/reemissao-saida'
 import { eq, and, gte, lte, desc, inArray, isNull } from 'drizzle-orm'
@@ -143,6 +143,10 @@ async function gravarSaidas(grupoId: string, transacoes: TransacaoSaida[]) {
   })
 }
 
+const marcarGrupoSincronizado = (grupoId: string, quando: Date) => db.insert(despesasOfSyncStatus)
+  .values({ grupoId, ultimaSincronizacao: quando })
+  .onConflictDoUpdate({ target: despesasOfSyncStatus.grupoId, set: { ultimaSincronizacao: quando } })
+
 export type SaidaComDetalhes = typeof despesasOpenFinance.$inferSelect & {
   lojaNome: string | null
   lancadoPorNome: string | null
@@ -203,11 +207,7 @@ export async function sincronizarSaidas(
   // de valer e toda visita tenta de novo até a conta voltar. Dentro desses 10 min a visita comum
   // não sincroniza e, por isso, não mostra o aviso (contasPuladas só existe quando o sync roda).
   const novaData = dataAposSync(new Date(), contasPuladas)
-  if (novaData) {
-    await db.insert(despesasOfSyncStatus)
-      .values({ grupoId: grupo.id, ultimaSincronizacao: novaData })
-      .onConflictDoUpdate({ target: despesasOfSyncStatus.grupoId, set: { ultimaSincronizacao: novaData } })
-  }
+  if (novaData) await marcarGrupoSincronizado(grupo.id, novaData)
   medir('gravar_no_banco', tGrava)
   return { ok: true, contasPuladas }
 }
@@ -248,11 +248,7 @@ async function sincronizarSaidasPorConta(grupo: GrupoComConta, modoSync: ModoSyn
         await absorverReemissoes(grupo.id, inseridas, new Set(saidas.map(s => s.transacaoId)), desde)
       }
       // Marca depois da gravação: se cair no meio, a próxima leitura repete, e o onConflictDoNothing aguenta.
-      // `respondido_em <= inicio`: um Salvar durante a leitura (que pode ter zerado a marca de uma conta que voltou a "Sim") não é desfeito por esta gravação.
-      await db.update(openFinanceContas).set({ despesaLidaEm: inicio }).where(and(
-        eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
-        eq(openFinanceContas.contaMcpai, contaMcpai), lte(openFinanceContas.respondidoEm, inicio),
-      ))
+      await marcarContaLida(grupo, contaMcpai, 'despesa', inicio)
     }),
   })
   medir('buscar_mcpai_por_conta', tBusca)
@@ -260,11 +256,7 @@ async function sincronizarSaidasPorConta(grupo: GrupoComConta, modoSync: ModoSyn
 
   // A marca do grupo segue valendo para o cache de 10 minutos da tela e para o jeito de hoje, se a chave for desligada. Conta pulada = leitura incompleta: não avança.
   const marcaDoGrupo = dataAposSync(inicio, resultado.contasPuladas)
-  if (marcaDoGrupo) {
-    await db.insert(despesasOfSyncStatus)
-      .values({ grupoId: grupo.id, ultimaSincronizacao: marcaDoGrupo })
-      .onConflictDoUpdate({ target: despesasOfSyncStatus.grupoId, set: { ultimaSincronizacao: marcaDoGrupo } })
-  }
+  if (marcaDoGrupo) await marcarGrupoSincronizado(grupo.id, marcaDoGrupo)
   return { ok: true, contasPuladas: resultado.contasPuladas }
 }
 

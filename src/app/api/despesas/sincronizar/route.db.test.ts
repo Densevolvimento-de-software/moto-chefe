@@ -6,11 +6,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearUsuario } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { sessaoDe } from '@/test/sessao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { instalarMcpaiFalso } from '@/test/mcpai-falso'
+import { apagarRedesDoTeste, converterGrupoNaBase, semearLinha, semearRede, type Rede } from '@/test/open-finance-sync-semente'
 
 const urlDoBanco = process.env.TEST_DATABASE_URL
 if (!urlDoBanco || !['localhost', '127.0.0.1'].includes(new URL(urlDoBanco).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -28,7 +29,6 @@ type Schema = typeof import('@/lib/db/schema')
 let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
 let schema: Schema
-let cifrar: typeof import('@/lib/cripto')['cifrar']
 let POST: typeof import('./route')['POST']
 let soltarTrava: () => Promise<void>
 let desfazerMocks: (() => void)[] = []
@@ -44,7 +44,6 @@ before(async () => {
   ].map(m => () => m.restore())
   ;({ db, execRows } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
-  ;({ cifrar } = await import('@/lib/cripto'))
   ;({ POST } = await import('./route'))
   soltarTrava = await travarChaveDeTeste()
 })
@@ -66,24 +65,17 @@ afterEach(async () => {
 })
 after(async () => {
   for (const desfazer of desfazerMocks) desfazer()
-  if (contaIds.length > 0) {
-    const grupos = sql`(select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`
-    for (const tabela of ['despesas_open_finance', 'despesas_of_sync_status', 'log_acoes']) await db.execute(sql`delete from ${sql.identifier(tabela)} where grupo_id in ${grupos}`)
-    await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
-  }
+  await apagarRedesDoTeste(db, { contaIds, prefixo: PREFIXO, tabelasDoGrupo: ['despesas_open_finance', 'despesas_of_sync_status', 'log_acoes'] })
   await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-type Rede = Base & { cnpj: string; url: string }
+/** Uma Rede nova, já convertida para as respostas por conta e com a URL própria no grupo. */
 async function rede(rotulo: string): Promise<Rede> {
-  const cnpj = cnpjDeTeste()
-  const base = await semearContaBase(db, { prefixo: PREFIXO, nome: `${rotulo} ${randomUUID().slice(0, 8)}`, cnpj })
-  contaIds.push(base.contaId)
-  const url = `https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`
-  await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(url)} where id = ${base.grupoId}`)
-  await db.insert(schema.openFinanceConversoes).values({ grupoId: base.grupoId, conferencia: {} })
-  return { ...base, cnpj, url }
+  const r = await semearRede(db, PREFIXO, rotulo)
+  contaIds.push(r.contaId)
+  await converterGrupoNaBase(db, r)
+  return r
 }
 /** Quem escolheu este grupo no seletor, com o papel pedido. */
 async function logarNoGrupo(g: Rede, papel: 'admin_geral' | 'admin_socio') {
@@ -100,12 +92,8 @@ async function chamar(corpo: unknown = { modo: 'forcado' }) {
   const r = await POST(new NextRequest('http://localhost/api/despesas/sincronizar', { method: 'POST', body: JSON.stringify(corpo) }))
   return { status: r.status, corpo: await r.json() }
 }
-async function respondida(g: Pick<Rede, 'grupoId' | 'contaId'>, contaMcpai: string, despesa: boolean, lidaEm: Date | null = null) {
-  await db.insert(schema.openFinanceContas).values({
-    contaId: g.contaId, grupoId: g.grupoId, contaMcpai, banco: 'Banco A', tipo: 'corrente', final: '1234', vistaEm: new Date('2026-12-01T12:00:00Z'),
-    respondidoEm: new Date('2026-12-02T12:00:00Z'), despesa, despesaLidaEm: lidaEm,
-  })
-}
+const respondida = (g: Pick<Rede, 'grupoId' | 'contaId'>, contaMcpai: string, despesa: boolean, lidaEm: Date | null = null) =>
+  semearLinha(db, g, contaMcpai, { despesa, despesaLidaEm: lidaEm })
 const gravados = async (g: Pick<Rede, 'grupoId'>) => (await execRows(sql`select transacao_id from despesas_open_finance where grupo_id = ${g.grupoId} order by transacao_id`)).map(l => l.transacao_id as string)
 const chamadasAoMcp = () => falso?.chamadas.length ?? 0
 

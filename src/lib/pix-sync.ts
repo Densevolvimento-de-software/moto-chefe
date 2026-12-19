@@ -1,11 +1,11 @@
 import { db } from '@/lib/db'
-import { openFinanceContas, pixRecebimentosMcp, pixMcpSyncStatus } from '@/lib/db/schema'
-import { and, eq, lte, sql } from 'drizzle-orm'
+import { pixRecebimentosMcp, pixMcpSyncStatus } from '@/lib/db/schema'
+import { eq, sql } from 'drizzle-orm'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { buscarPixRecebidos } from '@/lib/mcpai'
 import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { janelasDoPix } from '@/lib/open-finance-por-conta'
-import { contasGuardadasDoSync, semDetalheDoBanco, urlDoSyncPorConta } from '@/lib/open-finance-sync-por-conta'
+import { contasGuardadasDoSync, marcarContaLida, semDetalheDoBanco, urlDoSyncPorConta } from '@/lib/open-finance-sync-por-conta'
 import { desdeDoSync, HISTORICO_DESDE, MARGEM_SYNC_DIAS } from '@/lib/sync-incremental'
 
 // Enquanto a última sincronização com o mcp.ai for mais recente que isso, não
@@ -108,11 +108,7 @@ async function sincronizarPixPorConta(grupo: GrupoComConta, url: string): Promis
     aoLer: (contaMcpai, transacoes) => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao gravar o PIX do grupo', async () => {
       await gravarPix(grupo.id, transacoes)
       // Marca depois da gravação: se cair no meio, a próxima leitura repete, e o upsert aguenta.
-      // `respondido_em <= inicio`: um Salvar durante a leitura (que pode ter zerado a marca de uma conta que voltou a "Sim") não é desfeito por esta gravação.
-      await db.update(openFinanceContas).set({ pixLidoEm: inicio }).where(and(
-        eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
-        eq(openFinanceContas.contaMcpai, contaMcpai), lte(openFinanceContas.respondidoEm, inicio),
-      ))
+      await marcarContaLida(grupo, contaMcpai, 'pix', inicio)
     }),
   })
   tempo('buscar_pix_mcpai_por_conta', tBusca, `ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length}` : ''}`)

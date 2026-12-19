@@ -2,7 +2,7 @@
 // conta a conta, pela URL própria do grupo. Só banco e a liberação: a leitura do extrato e a gravação de cada sync ficam com ele.
 import { db } from '@/lib/db'
 import { openFinanceContas } from '@/lib/db/schema'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, lte } from 'drizzle-orm'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { soDigitosDoc } from '@/lib/documento'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -74,4 +74,17 @@ export async function semDetalheDoBanco<T>(etiqueta: string, frase: string, faze
     console.error(etiqueta, frase, e instanceof Error ? e.name : 'desconhecido')
     throw new Error(frase)
   }
+}
+
+/**
+ * Marca a conta como lida pelo sync de uma pergunta (`pix_lido_em` ou `despesa_lida_em`), com `inicio` = começo da leitura. O `where` é a trava contra o Salvar concorrente
+ * e vale para as duas perguntas: grupo E Conta (a mesma conta do mcp.ai pode ter linha em outro grupo) e `respondido_em <= inicio`, para que um Salvar durante a leitura
+ * (que pode ter zerado a marca de uma conta que voltou a "Sim") não seja desfeito por esta gravação.
+ */
+export async function marcarContaLida(grupo: GrupoComConta, contaMcpai: string, pergunta: 'pix' | 'despesa', inicio: Date) {
+  const marca = pergunta === 'pix' ? { pixLidoEm: inicio } : { despesaLidaEm: inicio }
+  await db.update(openFinanceContas).set(marca).where(and(
+    eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
+    eq(openFinanceContas.contaMcpai, contaMcpai), lte(openFinanceContas.respondidoEm, inicio),
+  ))
 }
