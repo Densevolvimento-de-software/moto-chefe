@@ -11,7 +11,7 @@ import { NAO_ENTRA, type LinhaDaTela } from '../linhas-da-lista'
 
 type Props = { l: LinhaDaTela; r: Resposta }
 
-// A conta que sumiu segue na lista, riscada, com o dia da primeira falta e, se ainda tem "Sim" guardado, o porquê de só aceitar "Não".
+// A conta que sumiu segue na lista, riscada, com o dia da primeira falta e, se ainda tem o que responder (nunca respondida, ou com "Sim" guardado), o porquê de só aceitar "Não".
 const Conta = ({ l }: { l: LinhaDaTela }) => l.sumiuEm
   ? (
     <>
@@ -86,11 +86,13 @@ const CAMPO = 'w-auto max-lg:h-11'
 const Travada = ({ texto }: { texto: string }) => <p className="text-muted-foreground border-border border-l-[3px] pl-2 text-sm whitespace-normal">{texto}</p>
 
 // O rótulo de cada Sim/Não leva a conta da linha: na tabela as linhas repetem a mesma pergunta, e o leitor de tela só diz de qual conta é se o grupo disser.
-// Conta que não veio e ainda tem "Sim": o "Sim" fica desabilitado, a nota diz o que está guardado (some com o "Não") e a pergunta que já era "Não" mostra o texto fixo.
+// Conta que não veio: o "Sim" fica desabilitado e a nota diz o que está guardado (some com o "Não"). A pergunta que já era "Não" numa conta respondida mostra o texto fixo; na conta nunca
+// respondida as duas ficam abertas para o "Não" (`jaEraNao`).
 const SO_NAO_NO_SIM = 'Esta conta não veio na última leitura: só dá para responder Não.'
 const Guardado = ({ texto }: { texto: string }) => <p className="text-muted-foreground mt-1.5 text-xs">{texto}</p>
+const jaEraNao = (r: Resposta, pergunta: 'despesa' | 'pix') => r.soNao !== null && !r.soNao.semResposta && r.soNao[pergunta] === null
 
-const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.despesa !== null ? <Travada texto={r.travadas.despesa} /> : r.soNao && r.soNao.despesa === null ? <Fixo texto={NAO_ENTRA} /> : (
+const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.despesa !== null ? <Travada texto={r.travadas.despesa} /> : jaEraNao(r, 'despesa') ? <Fixo texto={NAO_ENTRA} /> : (
   <>
     <SimNao rotulo={`Entra em Despesas? ${conta}`} valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} semSim={r.soNao ? SO_NAO_NO_SIM : undefined} />
     {r.soNao?.despesa && r.despesa && <Guardado texto={r.soNao.despesa} />}
@@ -102,7 +104,7 @@ const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.de
   </>
 )
 
-const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !== null ? <Travada texto={r.travadas.pix} /> : r.soNao && r.soNao.pix === null ? <Fixo texto={NAO_ENTRA} /> : (
+const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !== null ? <Travada texto={r.travadas.pix} /> : jaEraNao(r, 'pix') ? <Fixo texto={NAO_ENTRA} /> : (
   <>
     <SimNao rotulo={`Entra no PIX? ${conta}`} valor={r.pix} disabled={r.travado} onChange={r.setPix} semSim={r.soNao ? SO_NAO_NO_SIM : undefined} />
     {r.soNao?.pix && r.pix && <Guardado texto={r.soNao.pix} />}

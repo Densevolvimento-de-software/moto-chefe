@@ -31,6 +31,14 @@ export function estadoDaConta(c: ContaDoGrupo): EstadoDaConta {
 }
 
 /**
+ * A conta que não veio na última leitura só aceita "Não", com ou sem "Sim" guardado e tenha ou não sido respondida (L2): ler de novo não adianta se ela não voltou. Quem decide é esta
+ * função só: `respostaDoPedido` recusa o "Sim" e a tela oferece o Sim/Não com o "Sim" desabilitado, as duas pela mesma regra.
+ */
+export function soAceitaNao(c: ContaDoGrupo): boolean {
+  return estadoDaConta(c) === 'sumiu'
+}
+
+/**
  * Entra no PIX: "Sim" numa conta respondida e presente. A trava de outro grupo não entra aqui: a conta que já está
  * em dois grupos segue como hoje até a junção (#637), e a trava só barra resposta nova.
  */
@@ -171,18 +179,19 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
  * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
- * se já era nula, e só se responde conta corrente e de titular da própria Rede; a que não veio na última leitura só aceita "Não". "Não" apaga a data e guarda o custo; a pergunta travada
+ * se já era nula, e só se responde conta corrente e de titular da própria Rede; a que não veio na última leitura só aceita "Não" (`soAceitaNao`). "Não" apaga a data e guarda o custo; a pergunta travada
  * por outro grupo mantém o que está guardado.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
   const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
-  const estado = estadoDaConta({ ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null })
+  const situacao: ContaDoGrupo = { ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null }
+  const estado = estadoDaConta(situacao)
   if (estado === 'titular_outra_rede' || estado === 'sem_perguntas') return recusa(FRASE_PEDIDO_INCOMPLETO)
 
   if (typeof pedido !== 'object' || pedido === null) return recusa(FRASE_PEDIDO_INCOMPLETO)
   const { despesa, despesaDesde, pix, custo } = pedido as Record<string, unknown>
   if (typeof despesa !== 'boolean' || typeof pix !== 'boolean') return recusa(FRASE_PEDIDO_INCOMPLETO)
-  if (estado === 'sumiu' && (despesa || pix)) return recusa(FRASE_CONTA_SO_NAO)
+  if (soAceitaNao(situacao) && (despesa || pix)) return recusa(FRASE_CONTA_SO_NAO)
 
   let desde: string | null = null
   if (despesa) {
@@ -264,3 +273,4 @@ export function avisosDaLoja(tela: TelaDaLoja, contas: ContaDoGrupo[]): string[]
     ...sumidas.map((c) => `Conta do Open Finance que não veio mais: ${bancoDoAviso(c)}. ${FRASE_DA_SUMIDA[tela]}`),
   ]
 }
+

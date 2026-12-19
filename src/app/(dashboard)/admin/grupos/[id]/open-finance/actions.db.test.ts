@@ -259,6 +259,28 @@ test('B2: conta marcada como sumida aceita "Não" nas duas perguntas: grava, seg
   assert.equal((await logsDe(g.grupoId)).length, 1)
 })
 
+// C3: a conta que não veio e nunca foi respondida decide como a que tinha "Sim" (`soAceitaNao`): "Sim" forjado recusa com a frase e o "Não" nas duas grava a resposta, que a tela agora oferece.
+test('B1/B2: conta marcada como sumida e nunca respondida recusa "Sim" forjado; "Não" nas duas grava a resposta e a conta segue sumida', async () => {
+  const g = await semearRede('sumida-nunca-respondida')
+  await converter(g.grupoId)
+  const ausente = new Date('2026-12-05T12:00:00Z')
+  const alvo = await semearLinha(g, { ausenteDesde: ausente })
+  const antes = await lerLinha(alvo)
+  assert.equal(antes.respondidoEm, null)
+  for (const pedido of [resposta({ pix: true, custo: '0,8' }), resposta({ despesa: true, despesaDesde: '2026-10-01' })]) {
+    assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, pedido), { ok: false, erro: FRASE_SO_NAO }, JSON.stringify(pedido))
+  }
+  assert.deepEqual(await lerLinha(alvo), antes)
+  assert.equal((await logsDe(g.grupoId)).length, 0)
+
+  assert.deepEqual(await salvar(g.usuarios.admin_geral, g.grupoId, alvo, resposta()), OK)
+  const depois = await lerLinha(alvo)
+  assert.deepEqual([depois.pix, depois.despesa, depois.respondidoPor], [false, false, g.usuarios.admin_geral])
+  assert.notEqual(depois.respondidoEm, null, 'a resposta fica gravada (respondido_em)')
+  assert.equal(depois.ausenteDesde?.getTime(), ausente.getTime(), 'a conta segue marcada como sumida')
+  assert.equal((await logsDe(g.grupoId)).length, 1)
+})
+
 test('PIX "Sim" forjado em poupança e em cartão é recusado e nada grava', async () => {
   const g = await semearRede('tipos')
   await converter(g.grupoId)

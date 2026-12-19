@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, podeAvisar, FRASE_DESDE_QUANDO,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, podeAvisar, soAceitaNao, FRASE_DESDE_QUANDO,
   FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
@@ -389,6 +389,27 @@ test('pedido: conta que sumiu só aceita "Não" (L2): "Sim" em qualquer pergunta
 test('pedido: conta que sumiu aceita "Não" nas duas perguntas, apagando o "Desde" e guardando o custo (B2)', () => {
   const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-10-01' })
   assert.deepEqual(respostaDoPedido(pedido(), sumiu, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+// C3: a conta que não veio aceita só "Não", com ou sem "Sim" guardado, respondida ou nunca respondida: a tela e o servidor decidem por `soAceitaNao`.
+test('soAceitaNao: só a corrente de titular da Rede que não veio, tenha ou não "Sim" guardado e resposta; a presente, a poupança, o cartão e a de outra Rede não', () => {
+  for (const o of [{}, { respondidoEm: null }, { pix: true }, { despesa: true }, { pix: true, despesa: true, respondidoEm: null }]) {
+    assert.equal(soAceitaNao(conta({ ausenteDesde: SUMIU_DESDE, ...o })), true, JSON.stringify(o))
+  }
+  for (const o of [{}, { respondidoEm: null }, { pix: true }, { travadaPix: true, respondidoEm: null }]) {
+    assert.equal(soAceitaNao(conta(o)), false, `presente ${JSON.stringify(o)}`)
+  }
+  for (const o of [{ tipo: 'poupanca' as const }, { tipo: 'cartao' as const }, { titularDeOutraRede: true }]) {
+    assert.equal(soAceitaNao(conta({ ausenteDesde: SUMIU_DESDE, pix: true, ...o })), false, JSON.stringify(o))
+  }
+})
+
+test('pedido: conta que sumiu e nunca foi respondida aceita "Não" nas duas e grava a resposta; "Sim" forjado nela é recusado com a frase, como na que tinha "Sim"', () => {
+  const nuncaRespondida = paraResponder({ ausenteDesde: SUMIU_DESDE, respondidoEm: null })
+  assert.deepEqual(respostaDoPedido(pedido(), nuncaRespondida, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+  for (const p of [pedido({ despesa: true, despesaDesde: '2026-10-01' }), pedido({ pix: true, custo: '0,8' }), pedido({ despesa: true, despesaDesde: '2026-10-01', pix: true, custo: '0,8' })]) {
+    assert.deepEqual(respostaDoPedido(p, nuncaRespondida, NINGUEM), recusa(FRASE_CONTA_SO_NAO), JSON.stringify(p))
+  }
 })
 
 test('pedido: conta que sumiu e o que não é pedido de "Sim" nem de "Não" segue recusado como pedido incompleto', () => {
