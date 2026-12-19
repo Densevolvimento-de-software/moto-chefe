@@ -1,6 +1,6 @@
-// Saúde financeira (#971), Visão geral: só apresentação. Todo número vem pronto do `resumirSaudeFinanceira`; aqui só se escolhe o
-// texto e a cor (sempre pelo nome do globals.css).
-import type { ComponentType, ReactNode } from 'react'
+// Saúde financeira (#971): cabeçalho, abas e a Visão geral. Só apresentação: todo número vem pronto do `resumirSaudeFinanceira`; aqui só
+// se escolhe o texto e a cor (sempre pelo nome do globals.css).
+import type { ReactNode } from 'react'
 import { BookOpen, ChevronDown, CircleDollarSign, Layers, TrendingUp, Wallet } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardFooter } from '@/components/ui/card'
@@ -8,11 +8,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { dataEHoraBrt, dataPuraBr, diaBrt, rotuloMesCurto } from '@/lib/data-venda'
 import { moeda } from '@/lib/moeda'
 import { formatarNumeroBR } from '@/lib/numero-br'
+import type { AbaId } from '@/lib/saude-financeira/abas'
 import type { LinhaDaTabela, Resumo } from '@/lib/saude-financeira/resumo'
 import { emLista, plural } from '@/lib/texto'
 import { Definicao } from './definicao'
 import { DEFINICOES, NOTAS_METODOLOGICAS } from './definicoes'
 import { DistribuicaoRosca } from './distribuicao-rosca'
+import { SaudeFinanceiraAbas } from './saude-financeira-abas'
+import { TituloDoCartao } from './titulo-do-cartao'
+import { ComercialPainel } from './comercial-painel'
 
 const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
   paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
@@ -25,23 +29,6 @@ const textoDaAdesao = (l: LinhaDaTabela) =>
   l.adesao === 'paga' ? (l.adesaoPagaEm ? `Paga em ${diaBrt(l.adesaoPagaEm)}` : 'Paga') : l.adesao === 'aberta' ? 'Aberta' : 'Sem adesão'
 
 const pct = (v: number | null) => `${formatarNumeroBR(v, 1)}%`
-
-function TituloDoCartao({ icone: Icone, destaque, children, lado }: {
-  icone: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
-  destaque?: boolean
-  children: ReactNode
-  lado?: ReactNode
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-6">
-      <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Icone className={destaque ? 'size-5 text-primary-text' : 'size-5 text-muted-foreground'} aria-hidden />
-        {children}
-      </h2>
-      {lado}
-    </div>
-  )
-}
 
 /** Um número do resumo: rótulo com o "?" da definição, valor grande e uma linha de apoio. `grande` é a 1ª linha do resumo. */
 function Metrica({ definicao, valor, apoio, destaque, grande }: {
@@ -209,16 +196,11 @@ function Observacoes() {
   )
 }
 
-export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; lidoEm: Date }) {
+function VisaoGeral({ r, lidoEm }: { r: Resumo; lidoEm: Date }) {
   const mes = rotuloMesCurto(r.competencia)
   const m = r.mensalidades
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Saúde financeira</h1>
-        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {mes}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
-      </div>
-
+    <>
       <ResumoFinanceiro r={r} lidoEm={lidoEm} />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -264,6 +246,18 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm }: { resumo: Resumo; l
         )}
         <p className="text-xs text-muted-foreground">Mensalidades canceladas ficam fora das contagens. Os totais incluem toda cobrança do mês, e a tabela só as lojas elegíveis.</p>
       </section>
+    </>
+  )
+}
+
+export function SaudeFinanceiraPainel({ resumo: r, lidoEm, abaInicial }: { resumo: Resumo; lidoEm: Date; abaInicial: AbaId }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Saúde financeira</h1>
+        <p className="text-sm text-muted-foreground">Cobrança do MOVA em {rotuloMesCurto(r.competencia)}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
+      </div>
+      <SaudeFinanceiraAbas abaInicial={abaInicial} conteudos={{ 'visao-geral': <VisaoGeral r={r} lidoEm={lidoEm} />, comercial: <ComercialPainel r={r} /> }} />
     </div>
   )
 }
