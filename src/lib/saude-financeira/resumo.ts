@@ -87,11 +87,23 @@ export type VisaoGeral = {
   acrescimoPct: number | null
 }
 
+export type MotivoPendencia = 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' | 'outro' | 'contrato_nao_assinado' | 'adesao_aberta' | 'aguardando_cobranca'
+
+/** Uma loja que ainda não rende o que a ficha promete (ou deve adesão aberta). `mensalidade` é nula nas lojas que já cobram. */
+export type Pendencia = { lojaId: string; nome: string; adesao: number; mensalidade: number | null; motivo: MotivoPendencia }
+
+/** Alerta comercial: só o tipo e de quem; o texto é da tela. */
+export type Alerta =
+  | { tipo: 'cobranca_vencida' | 'primeira_cobranca_no_prazo' | 'adesao_pendente'; loja: string }
+  | { tipo: 'ficha_nao_cobrada'; ficha: string; grupo: string; loja: string | null }
+
 export type Resumo = {
   competencia: string
   lojas: { ativas: number; cds: number; semFicha: number; semValor: number; semPrimeiroAcesso: number; outros: number }
   mensalidades: { cobradas: number; pagas: number; aVencer: number; vencidas: number; elegiveisSemCobranca: number }
   visaoGeral: VisaoGeral
+  pendencias: { linhas: Pendencia[]; potencialInicial: number }
+  alertas: Alerta[]
   tabela: LinhaDaTabela[]
 }
 
@@ -120,14 +132,24 @@ const percentual = (parte: number, total: number) => (total === 0 ? null : arred
 
 type Classe = 'com_cobranca' | 'isenta' | 'pendente'
 const jaCobrada = (l: LojaLida) => l.primeira_competencia !== null
+const porNome = (a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, 'pt-BR')
 const classeDaLoja = (l: LojaLida, situacao: SituacaoLoja): Classe =>
   situacao === 'isenta' || situacao === 'cd' ? 'isenta' : situacao === 'elegivel' && jaCobrada(l) ? 'com_cobranca' : 'pendente'
+
+/** Por que a loja está na lista de pendências: o motivo da situação; a elegível ainda sem cobrança diz o que a segura. */
+function motivoDaPendencia(l: LojaLida, situacao: SituacaoLoja, adesaoAberta: boolean): MotivoPendencia {
+  switch (situacao) {
+    case 'elegivel': return jaCobrada(l) || adesaoAberta ? 'adesao_aberta' : l.contrato_assinado ? 'aguardando_cobranca' : 'contrato_nao_assinado'
+    case 'cd': case 'isenta': return 'outro' // não pagam: nunca chegam à lista
+    default: return situacao
+  }
+}
 
 /**
  * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que já venceu. Os totais de mensalidade contam todas as
  * não canceladas do mês, de loja elegível ou não; a tabela só as elegíveis. O MRR vem da ficha, não da cobrança do mês.
  */
-export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSaudeFinanceira, hoje: string): Resumo {
+export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas }: LeituraSaudeFinanceira, hoje: string): Resumo {
   const mes = competencia(hoje)
   const situacoes = lojas.map(loja => ({ loja, situacao: situacaoDaLoja(loja) }))
   const quantas = (s: SituacaoLoja) => situacoes.filter(x => x.situacao === s).length
@@ -142,16 +164,37 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
   const pendentesComValor = pendentes.filter(l => l.valor_mensal !== null)
   const unidades = lojas.length
   const mrrNominal = somar(comCobranca.map(l => valorDe(l.valor_mensal)))
-  const mrrAdicional = somar(pendentesComValor.map(l => valorDe(l.valor_mensal)))
-  const mrrPotencial = centavos(mrrNominal + mrrAdicional)
-  // A taxa da ficha ainda vai ser cobrada só de quem não tem mensalidade (a taxa vem embutida na 1ª) nem adesão (aberta ou paga).
-  const comAdesao = new Set(adesoes.map(a => a.loja_id))
-  const taxasAindaSemCobranca = pendentes.filter(l => !jaCobrada(l) && !comAdesao.has(l.id)).map(l => valorDe(l.taxa_ficha))
+
   // Adesão aberta só conta de loja que paga, como o cron: a de CD, de grupo isento, de grupo sem o 1º acesso e a de loja fora da
-  // leitura (desativada, grupo inativo) o cron não cobra, então não é receita a regularizar.
-  const quePagam = new Set(lojas.filter(l => l.que_paga).map(l => l.id))
-  const abertasQuePagam = adesoes.filter(a => a.status === 'aberta' && quePagam.has(a.loja_id)).map(a => Number(a.valor))
-  const adesoesPendentes = somar([...abertasQuePagam, ...taxasAindaSemCobranca])
+  // leitura (desativada, grupo inativo) o cron não cobra, então não é receita a regularizar. A taxa da ficha ainda vai ser cobrada
+  // só de quem não tem mensalidade (a taxa vem embutida na 1ª) nem adesão (aberta ou paga).
+  const abertas = new Map(adesoes.filter(a => a.status === 'aberta').map(a => [a.loja_id, Number(a.valor)]))
+  const comAdesao = new Set(adesoes.map(a => a.loja_id))
+  const porLoja = situacoes.map(({ loja, situacao }) => ({
+    loja, situacao, pendente: classeDaLoja(loja, situacao) === 'pendente', aberta: loja.que_paga ? abertas.get(loja.id) : undefined,
+  }))
+  // Pendente, ou já cobrada com adesão aberta: o que falta para a loja render o que a ficha promete. Os totais de R$ saem destas
+  // linhas, então a tela de pendências e a Visão geral fecham por construção.
+  const pendencias = porLoja.filter(x => x.pendente || x.aberta !== undefined).map(({ loja, situacao, pendente, aberta }): Pendencia => ({
+    lojaId: loja.id,
+    nome: loja.nome,
+    adesao: aberta ?? (pendente && !jaCobrada(loja) && !comAdesao.has(loja.id) ? valorDe(loja.taxa_ficha) : 0),
+    mensalidade: pendente && loja.valor_mensal !== null ? Number(loja.valor_mensal) : null,
+    motivo: motivoDaPendencia(loja, situacao, aberta !== undefined),
+  })).sort(porNome)
+  const mrrAdicional = somar(pendencias.map(p => p.mensalidade ?? 0))
+  const mrrPotencial = centavos(mrrNominal + mrrAdicional)
+  const adesoesPendentes = somar(pendencias.map(p => p.adesao))
+
+  const doLojaDe = new Map(doMes.map(c => [c.loja_id, c]))
+  const alertasDeLoja = (tipo: Extract<Alerta, { loja: string }>['tipo'], quais: (x: (typeof porLoja)[number]) => boolean): Alerta[] =>
+    porLoja.filter(quais).map(x => x.loja).sort(porNome).map(l => ({ tipo, loja: l.nome }))
+  const alertas: Alerta[] = [
+    ...alertasDeLoja('cobranca_vencida', x => doLojaDe.get(x.loja.id)?.estado === 'vencida'),
+    ...alertasDeLoja('primeira_cobranca_no_prazo', x => doLojaDe.get(x.loja.id)?.estado === 'a_vencer' && x.loja.primeira_competencia === mes),
+    ...fichas.map((f): Alerta => ({ tipo: 'ficha_nao_cobrada', ficha: f.ficha, grupo: f.grupo, loja: f.loja })),
+    ...alertasDeLoja('adesao_pendente', x => x.aberta !== undefined || (x.pendente && x.loja.tem_ficha && !x.loja.contrato_assinado)),
+  ]
 
   return {
     competencia: mes,
@@ -194,6 +237,8 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
       monetizacaoPotencial: percentual(comCobranca.length + pendentesComValor.length, unidades),
       acrescimoPct: mrrNominal === 0 ? null : arredondar((mrrAdicional / mrrNominal) * 100, 2),
     },
+    pendencias: { linhas: pendencias, potencialInicial: centavos(mrrAdicional + adesoesPendentes) },
+    alertas,
     tabela: elegiveis
       .map((l): LinhaDaTabela => {
         const c = doMes.find(x => x.loja_id === l.id)
@@ -208,6 +253,6 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes }: LeituraSau
           adesaoPagaEm: a?.status === 'paga' ? a.pago_em : null,
         }
       })
-      .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR')),
+      .sort(porNome),
   }
 }

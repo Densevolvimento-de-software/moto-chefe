@@ -28,6 +28,8 @@ const resumo: Resumo = {
   lojas: { ativas: 12, cds: 2, semFicha: 1, semValor: 0, semPrimeiroAcesso: 1, outros: 0 },
   mensalidades: { cobradas: 8, pagas: 4, aVencer: 3, vencidas: 1, elegiveisSemCobranca: 1 },
   visaoGeral,
+  pendencias: { linhas: [], potencialInicial: 0 },
+  alertas: [],
   tabela: [
     { lojaId: 'a', nome: 'Alfa', mensalidade: 'a_vencer', vencimento: '2026-12-24', recorrente: 329, adesao: 'aberta', adesaoPagaEm: null },
     { lojaId: 'b', nome: 'Bravo', mensalidade: 'sem_cobranca', vencimento: null, recorrente: null, adesao: 'sem_adesao', adesaoPagaEm: null },
@@ -45,6 +47,8 @@ const vazio: Resumo = {
     percentuais: { comCobranca: null, isentas: null, pendentes: null },
     monetizacao: null, monetizacaoPotencial: null, acrescimoPct: null,
   },
+  pendencias: { linhas: [], potencialInicial: 0 },
+  alertas: [],
   tabela: [],
 }
 const comVisao = (o: Partial<Resumo['visaoGeral']>, lojas: Partial<Resumo['lojas']> = {}): Resumo =>

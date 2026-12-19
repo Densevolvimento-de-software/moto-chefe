@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { centavos } from '@/lib/centavos'
+import type { FichaNaoCobrada } from '@/lib/mensalidade/ficha-sem-loja'
 import { resumirSaudeFinanceira, type AdesaoLida, type CobrancaLida, type LojaLida } from './resumo'
 
 // Dia 19/12/2026 em Brasília: competência dez/2026.
@@ -24,8 +25,8 @@ const cobranca = (lojaId: string, o: Partial<CobrancaLida> = {}): CobrancaLida =
 const adesao = (lojaId: string, o: Partial<AdesaoLida> = {}): AdesaoLida => ({
   loja_id: lojaId, status: 'aberta', valor: '399.00', pago_em: null, ...o,
 })
-const resumir = (lojas: LojaLida[], cobrancas: CobrancaLida[] = [], adesoes: AdesaoLida[] = []) =>
-  resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas: [] }, HOJE)
+const resumir = (lojas: LojaLida[], cobrancas: CobrancaLida[] = [], adesoes: AdesaoLida[] = [], fichas: FichaNaoCobrada[] = []) =>
+  resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas }, HOJE)
 
 test('situação da loja: conta ativas (sem o CD), CD e cada pendência, cada loja numa só; a tabela tem as elegíveis', () => {
   const r = resumir([
@@ -280,4 +281,94 @@ test('visão geral, percentuais com 1 casa; monetização = com cobrança / unid
   assert.equal(v.monetizacao, 42.9)
   assert.equal(v.monetizacaoPotencial, 57.1)
   assert.equal(v.acrescimoPct, 33.33, '100 sobre 300')
+})
+
+// ── Aba Comercial (#976): pendências e alertas ──
+
+test('pendências: toda pendente e toda loja já cobrada com adesão aberta é uma linha, por nome, com adesão, mensalidade e motivo; quem já cobra sem adesão aberta, a isenta e o CD ficam de fora', () => {
+  const r = resumir(
+    [
+      loja('aguardando', { nome: 'Aguardando', valor_mensal: '310.00', taxa_ficha: '650.00', ...NUNCA_COBRADA }),
+      loja('contrato', { nome: 'Contrato', valor_mensal: '200.20', taxa_ficha: '100.00', contrato_assinado: false, ...NUNCA_COBRADA }),
+      loja('sem-ficha', { nome: 'SemFicha', ...SEM_FICHA }),
+      loja('sem-valor', { nome: 'SemValor', taxa_ficha: '250.00', ...SEM_VALOR }),
+      loja('sem-acesso', { nome: 'SemAcesso', valor_mensal: '100.10', taxa_ficha: '0.00', ...SEM_ACESSO }),
+      loja('aberta-pendente', { nome: 'AbertaPendente', valor_mensal: '150.50', taxa_ficha: '999.00', ...NUNCA_COBRADA }),
+      loja('cobrada-com-adesao', { nome: 'CobradaComAdesao' }),
+      loja('cobrada', { nome: 'Cobrada' }),
+      loja('isenta', { nome: 'Isenta', ...ISENTA }),
+      loja('cd', { nome: 'Cd', ...CD }),
+    ],
+    [],
+    [adesao('aberta-pendente', { valor: '300.50' }), adesao('cobrada-com-adesao', { valor: '120.00' }), adesao('isenta', { valor: '77.00' }), adesao('cd', { valor: '88.00' })],
+  )
+  assert.deepEqual(r.pendencias.linhas, [
+    { lojaId: 'aberta-pendente', nome: 'AbertaPendente', adesao: 300.5, mensalidade: 150.5, motivo: 'adesao_aberta' },
+    { lojaId: 'aguardando', nome: 'Aguardando', adesao: 650, mensalidade: 310, motivo: 'aguardando_cobranca' },
+    { lojaId: 'cobrada-com-adesao', nome: 'CobradaComAdesao', adesao: 120, mensalidade: null, motivo: 'adesao_aberta' },
+    { lojaId: 'contrato', nome: 'Contrato', adesao: 100, mensalidade: 200.2, motivo: 'contrato_nao_assinado' },
+    { lojaId: 'sem-acesso', nome: 'SemAcesso', adesao: 0, mensalidade: 100.1, motivo: 'sem_primeiro_acesso' },
+    { lojaId: 'sem-ficha', nome: 'SemFicha', adesao: 0, mensalidade: null, motivo: 'sem_ficha' },
+    { lojaId: 'sem-valor', nome: 'SemValor', adesao: 250, mensalidade: null, motivo: 'sem_valor' },
+  ])
+})
+
+test('pendências: os totais da tela (recorrente adicional, taxas de adesão e potencial inicial) são os da Visão geral e a soma das linhas', () => {
+  const r = resumir(
+    [
+      loja('a', { valor_mensal: '310.00', taxa_ficha: '650.00', ...NUNCA_COBRADA }),
+      loja('b', { valor_mensal: '200.20', taxa_ficha: '100.00', ...NUNCA_COBRADA }),
+      loja('c', { ...SEM_VALOR, taxa_ficha: '250.00' }),
+      loja('d', { valor_mensal: '150.50', ...NUNCA_COBRADA }),
+      loja('e'),
+    ],
+    [],
+    [adesao('d', { valor: '300.50' }), adesao('e', { valor: '120.00' })],
+  )
+  const { linhas, potencialInicial } = r.pendencias
+  assert.equal(r.visaoGeral.mrrAdicional, 660.7)
+  assert.equal(r.visaoGeral.adesoesPendentes, 1420.5)
+  assert.equal(potencialInicial, 2081.2)
+  assert.equal(centavos(linhas.reduce((t, l) => t + (l.mensalidade ?? 0), 0)), r.visaoGeral.mrrAdicional)
+  assert.equal(centavos(linhas.reduce((t, l) => t + l.adesao, 0)), r.visaoGeral.adesoesPendentes)
+  assert.equal(potencialInicial, centavos(r.visaoGeral.potencialNoMes - r.visaoGeral.mrrNominal))
+})
+
+test('alertas: cobrança vencida, 1ª cobrança a vencer, ficha que o cron não cobra e adesão pendente (aberta ou contrato não assinado); a 2ª cobrança a vencer não alerta', () => {
+  const r = resumir(
+    [
+      loja('vencida', { nome: 'Vencida' }),
+      loja('primeira', { nome: 'Primeira', primeira_competencia: '2026-12' }),
+      loja('segunda', { nome: 'Segunda', primeira_competencia: '2026-11' }),
+      loja('paga', { nome: 'Paga', primeira_competencia: '2026-12' }),
+      loja('aberta', { nome: 'Aberta' }),
+      loja('contrato', { nome: 'Contrato', contrato_assinado: false, ...NUNCA_COBRADA }),
+      loja('antiga-sem-contrato', { nome: 'AntigaSemContrato', contrato_assinado: false }),
+      loja('cd', { nome: 'Cd', ...CD }),
+    ],
+    [
+      cobranca('vencida', { vencimento: '2026-12-01' }),
+      cobranca('primeira', { vencimento: '2026-12-25' }),
+      cobranca('segunda', { vencimento: '2026-12-25' }),
+      cobranca('paga', { status: 'paga', vencimento: '2026-12-05' }),
+      // Loja desativada: fora da leitura, sem nome na tela.
+      cobranca('desativada', { vencimento: '2026-12-01' }),
+    ],
+    [adesao('aberta'), adesao('cd')],
+    [{ grupo: 'Grupo X', ficha: 'Ficha sem loja', loja: null }, { grupo: 'Grupo Y', ficha: 'Ficha desativada', loja: 'Loja Y' }],
+  )
+  assert.deepEqual(r.alertas, [
+    { tipo: 'cobranca_vencida', loja: 'Vencida' },
+    { tipo: 'primeira_cobranca_no_prazo', loja: 'Primeira' },
+    { tipo: 'ficha_nao_cobrada', ficha: 'Ficha sem loja', grupo: 'Grupo X', loja: null },
+    { tipo: 'ficha_nao_cobrada', ficha: 'Ficha desativada', grupo: 'Grupo Y', loja: 'Loja Y' },
+    { tipo: 'adesao_pendente', loja: 'Aberta' },
+    { tipo: 'adesao_pendente', loja: 'Contrato' },
+  ])
+})
+
+test('alertas: no dia do vencimento a 1ª cobrança ainda está no prazo; no dia seguinte vira vencida', () => {
+  const lojas = [loja('a', { primeira_competencia: '2026-12' })]
+  assert.deepEqual(resumir(lojas, [cobranca('a', { vencimento: '2026-12-19' })]).alertas, [{ tipo: 'primeira_cobranca_no_prazo', loja: 'Loja a' }])
+  assert.deepEqual(resumir(lojas, [cobranca('a', { vencimento: '2026-12-18' })]).alertas, [{ tipo: 'cobranca_vencida', loja: 'Loja a' }])
 })
