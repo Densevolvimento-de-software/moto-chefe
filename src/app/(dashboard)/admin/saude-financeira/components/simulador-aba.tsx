@@ -59,7 +59,7 @@ function Resultado({ final }: { final: Projecao['final'] | null }) {
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Revise os campos destacados. Use valores a partir de zero, percentuais até 100%, preços com até dois decimais e horizonte inteiro entre 1 e 120 meses.
+            Revise os campos destacados. Use valores a partir de zero, até 1.000 novas lojas por mês, preços até R$ 100.000 com até dois decimais, percentuais até 100% e horizonte inteiro entre 1 e 120 meses.
           </p>
         )}
       </div>

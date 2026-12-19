@@ -62,7 +62,7 @@ test('T2: campo inválido é destacado, a frase manda revisar e o resultado some
   await preencher('simulador-cancelamentoPct', '101')
   assert.deepEqual(['novasPorMes', 'cancelamentoPct'].map(c => campo(c).getAttribute('aria-invalid')), ['true', 'true'])
   assert.notEqual(campo('horizonte').getAttribute('aria-invalid'), 'true')
-  assert.match(tela(), /Revise os campos destacados/)
+  assert.match(tela(), /Revise os campos destacados\. Use valores a partir de zero, até 1\.000 novas lojas por mês, preços até R\$ 100\.000 com até dois decimais, percentuais até 100% e horizonte inteiro entre 1 e 120 meses\./)
   assert.doesNotMatch(tela(), /Receita bruta acumulada|NaN|Infinity/)
 
   await preencher('simulador-novasPorMes', '6,5')
