@@ -13,8 +13,8 @@ after(desmontarDom)
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
-// Números sintéticos, toda ficha no preço de tabela: 10 unidades, 6 com cobrança e 8 pagantes depois de regularizar.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 10, comCobranca: 6, pagantesPotenciais: 8, mrrNominal: 2394, mrrPotencial: 3192 }
+// Números sintéticos, toda ficha no preço de tabela: 12 unidades, 5 com cobrança e 7 pagantes depois de regularizar.
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 
 async function montar() {
   const { SimuladorAba } = await import('./simulador-aba')
@@ -30,23 +30,23 @@ const INICIAL = ['6,5', '399', '799', '0', '0', '12']
 test('T1: começa nos padrões, parte da posição de hoje e o resultado acompanha o que se digita', async () => {
   const { preencher } = await montar()
   assert.deepEqual(valores(), INICIAL)
-  assert.match(tela(), /10 unidades e 8 lojas pagantes/)
+  assert.match(tela(), /12 unidades e 7 lojas pagantes/)
   assert.match(tela(), /dez\/2026/)
   assert.match(tela(), /12 meses/)
-  assert.match(tela(), /Receita bruta acumulada R\$ 271\.797,00/)
+  assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
 
   await preencher('simulador-horizonte', '24')
   assert.match(tela(), /24 meses/)
-  assert.match(tela(), /Receita bruta acumulada R\$ 917\.058,00/)
-  assert.match(tela(), /Total de unidades 166\b/)
-  assert.match(tela(), /Lojas pagantes no último mês 157,5\b/)
-  assert.match(tela(), /MRR final R\$ 62\.842,50/)
-  assert.match(tela(), /ARR final R\$ 754\.110,00/)
-  assert.match(tela(), /Receita recorrente acumulada R\$ 792\.414,00/)
+  assert.match(tela(), /Receita bruta acumulada R\$ 907\.482,00/)
+  assert.match(tela(), /Total de unidades 168\b/)
+  assert.match(tela(), /Lojas pagantes no último mês 156,5\b/)
+  assert.match(tela(), /MRR final R\$ 62\.443,50/)
+  assert.match(tela(), /ARR final R\$ 749\.322,00/)
+  assert.match(tela(), /Receita recorrente acumulada R\$ 782\.838,00/)
   assert.match(tela(), /Receita pontual de adesões R\$ 124\.644,00/)
 
   await preencher('simulador-cancelamentoPct', '2')
-  assert.doesNotMatch(tela(), /Receita bruta acumulada R\$ 917\.058,00/)
+  assert.doesNotMatch(tela(), /Receita bruta acumulada R\$ 907\.482,00/)
   assert.match(tela(), /Receita bruta acumulada R\$ /)
 })
 
@@ -61,7 +61,7 @@ test('T2: campo inválido é destacado, a frase manda revisar e o resultado some
 
   await preencher('simulador-novasPorMes', '6,5')
   await preencher('simulador-cancelamentoPct', '0')
-  assert.match(tela(), /Receita bruta acumulada R\$ 271\.797,00/)
+  assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
   assert.doesNotMatch(tela(), /Revise os campos destacados/)
 })
 
@@ -71,9 +71,9 @@ test('T3: "Restaurar padrão" devolve os campos e o resultado ao começo', async
   await preencher('simulador-mensalidade', '500')
   await preencher('simulador-novasPorMes', '1')
   assert.notDeepEqual(valores(), INICIAL)
-  assert.doesNotMatch(tela(), /Receita bruta acumulada R\$ 271\.797,00/)
+  assert.doesNotMatch(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
 
   await clique('Restaurar padrão')
   assert.deepEqual(valores(), INICIAL)
-  assert.match(tela(), /Receita bruta acumulada R\$ 271\.797,00/)
+  assert.match(tela(), /Receita bruta acumulada R\$ 267\.009,00/)
 })

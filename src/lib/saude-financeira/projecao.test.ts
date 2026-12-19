@@ -5,7 +5,7 @@ import { CENARIOS_PADRAO, SIMULADOR_PADRAO, horizonteAteOAlvo, partidaDoResumo, 
 import { resumirSaudeFinanceira, type LojaLida } from './resumo'
 
 // Números sintéticos: nenhum bate com a produção. Toda ficha vale o preço de tabela (399), como no protótipo do simulador.
-const PARTIDA: Partida = { competencia: '2026-12', unidades: 10, comCobranca: 6, pagantesPotenciais: 8, mrrNominal: 2394, mrrPotencial: 3192 }
+const PARTIDA: Partida = { competencia: '2026-12', unidades: 12, comCobranca: 5, pagantesPotenciais: 7, mrrNominal: 1995, mrrPotencial: 2793 }
 const PREMISSAS: Premissas = { novasPorMes: 6.5, mensalidade: 399, taxaAdesao: 799, isentasPct: 0, cancelamentoPct: 0 }
 const com = (o: Partial<Premissas>): Premissas => ({ ...PREMISSAS, ...o })
 
@@ -31,9 +31,9 @@ function prototipo(p: Partida, x: Premissas, meses: number) {
 }
 
 test('P1: 12 meses sem cancelamento nem isenção batem com a conta feita à mão', () => {
-  // unidades 10 + 12 × 6,5; pagantes 8 + 11 × 6,5; recorrente 399 × Σ(8 + 6,5 × (s − 1)) = 399 × 525; adesões 12 × 6,5 × 799.
+  // unidades 12 + 12 × 6,5; pagantes 7 + 11 × 6,5; recorrente 399 × Σ(7 + 6,5 × (s − 1)) = 399 × 513; adesões 12 × 6,5 × 799.
   assert.deepEqual(projetar(PARTIDA, PREMISSAS, 12).final, {
-    unidades: 88, pagantes: 79.5, mrr: 31720.5, arr: 380646, recorrente: 209475, adesoes: 62322, bruta: 271797,
+    unidades: 90, pagantes: 78.5, mrr: 31321.5, arr: 375858, recorrente: 204687, adesoes: 62322, bruta: 267009,
   })
 })
 
@@ -91,8 +91,8 @@ test('P4: sem cancelamento a série cresce em linha reta: unidades +6,5 por mês
   const { serie } = projetar(PARTIDA, PREMISSAS, 12)
   assert.equal(serie.length, 13)
   serie.forEach((ponto, s) => {
-    quase(ponto.unidades, 10 + 6.5 * s)
-    if (s >= 1) quase(ponto.pagantes, 8 + 6.5 * (s - 1))
+    quase(ponto.unidades, 12 + 6.5 * s)
+    if (s >= 1) quase(ponto.pagantes, 7 + 6.5 * (s - 1))
   })
 })
 
@@ -110,17 +110,17 @@ test('P5: cancelamento de 100% zera pagantes e receita; sobram só as unidades d
 test('P6: isenção de 100% não gera adesão e as novas lojas não pagam; quem paga é só a base', () => {
   const { final } = projetar(PARTIDA, com({ isentasPct: 100 }), 12)
   assert.equal(final.adesoes, 0)
-  assert.equal(final.pagantes, 8)
-  assert.equal(final.mrr, 3192)
-  assert.equal(final.recorrente, 12 * 3192)
-  assert.equal(final.unidades, 88)
+  assert.equal(final.pagantes, 7)
+  assert.equal(final.mrr, 2793)
+  assert.equal(final.recorrente, 12 * 2793)
+  assert.equal(final.unidades, 90)
 })
 
 test('P7: horizonte de 1 mês tem dois pontos e as novas lojas só geram a adesão', () => {
   const { serie, final } = projetar(PARTIDA, com({ cancelamentoPct: 10 }), 1)
   assert.deepEqual(serie.map(p => p.mes), ['2026-12', '2027-01'])
-  assert.equal(final.mrr, 2872.8)
-  assert.equal(final.recorrente, 2872.8)
+  assert.equal(final.mrr, 2513.7)
+  assert.equal(final.recorrente, 2513.7)
   assert.equal(final.adesoes, 5193.5)
 })
 
@@ -148,7 +148,7 @@ test('P8: partida zerada não gera NaN nem infinito e cresce só pelas lojas nov
 
 test('P9: todo valor em reais fecha no centavo e a receita bruta é a soma do que a tela mostra', () => {
   // Ficha igual ao preço (329,90) para a conta do protótipo valer de oráculo: ela arredonda só no fim.
-  const partida: Partida = { ...PARTIDA, mrrNominal: 1979.4, mrrPotencial: 2639.2 }
+  const partida: Partida = { ...PARTIDA, mrrNominal: 1649.5, mrrPotencial: 2309.3 }
   const x = com({ mensalidade: 329.9, taxaAdesao: 799.99, cancelamentoPct: 1.5 })
   const { serie, final } = projetar(partida, x, 12)
   const esperado = prototipo(partida, x, 12)
