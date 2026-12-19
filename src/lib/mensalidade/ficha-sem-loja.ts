@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import { linhas } from '@/lib/sql-linhas'
 import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
 import { VERSAO_COBRANCA_ADESAO_NO_ACESSO } from './regras'
 import type { ResultadoGrupo } from './gerar'
@@ -31,7 +32,7 @@ export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'tra
   try {
     // Savepoint (ou transação, na `db`): se falhar, só esta gravação se desfaz.
     await exec.transaction(sp => ligarFichasSemLoja(sp))
-    const { rows } = await exec.execute(sql`
+    const rows = await linhas<{ grupo: string; ficha: string; loja: string | null }>(exec, sql`
       select g.nome as grupo, a.loja as ficha, s.nome as loja from adesoes_mova a
       join grupos g on g.id = a.grupo_id left join mensalidade_config c on c.grupo_id = g.id left join lojas s on s.id = a.loja_id
       where ${grupoQuePaga}
@@ -39,7 +40,7 @@ export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'tra
           and not exists (select 1 from mensalidades m where m.grupo_id = g.id and m.tipo = 'adesao' and (m.status <> 'aberta' or m.link_pagamento is not null))))
         and (a.loja_id is null or not exists (select 1 from lojas l join adesoes_mova o on o.loja_id = l.id where l.grupo_id = g.id and ${lojaQuePaga}))
       order by g.nome, a.loja
-    `) as unknown as { rows: { grupo: string; ficha: string; loja: string | null }[] }
+    `)
     return rows.map(r => ({ grupo: r.grupo, criadas: 0, links: 0,
       erro: `adesão de ${r.ficha} ${r.loja === null ? 'sem loja' : `ligada à loja desativada ${r.loja}`}: não foi cobrada` }))
   } catch (e) {

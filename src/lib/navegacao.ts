@@ -14,7 +14,7 @@ import {
   HandCoins, Headset, Home, IdCard, Landmark, Layers, Megaphone, Package,
   Package2, PackageCheck, PackagePlus, QrCode, Radar, Settings2, Shield,
   ShoppingBag, ShoppingCart, Tag, Tags, Target, Ticket, TrendingDown, Users, Wallet, FolderOpen,
-  Wrench, ListChecks, Calculator, Trophy, ReceiptText, FileSignature, BadgeDollarSign, History, Star, Network, BadgeCheck, KeyRound, Store, FlaskConical} from 'lucide-react'
+  Wrench, ListChecks, Calculator, Trophy, ReceiptText, FileSignature, BadgeDollarSign, History, Star, Network, BadgeCheck, KeyRound, Store, FlaskConical, HeartPulse} from 'lucide-react'
 
 // 'cargo' é o papel interno de quem tem cargo da Conta (#449): sozinho não dá poder nenhum. Com
 // cargo achado, a sessão troca 'cargo' pelo papel base (usuarioComCargo, #616).
@@ -207,6 +207,8 @@ export const ITENS: ItemNav[] = [
   { id: 'lojas',          href: '/admin/lojas',    label: 'Lojas',             icon: Building2,     categoria: 'plataforma', papeis: ADMINS, soPeloPapel: true },
   { id: 'adesoes',        href: '/admin/adesoes',  label: 'Adesões',           icon: FileSignature, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   { id: 'mensalidades',   href: '/admin/mensalidades', label: 'Mensalidades',  icon: BadgeDollarSign, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  // Números do mês da cobrança do MOVA (#971): só leitura, de todas as lojas; só o admin_geral.
+  { id: 'saude-financeira', href: '/admin/saude-financeira', label: 'Saúde financeira', icon: HeartPulse, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Tabela de preço sugerido da MotoChefe (#522): da plataforma, só admin_geral carrega.
   { id: 'precos-padrao',  href: '/admin/precos-padrao', label: 'Preços MotoChefe', icon: BadgeDollarSign, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Lojas que a API de leitura da MotoChefe Brasil devolve, e as Contas autorizadas (#321): só o admin_geral.
