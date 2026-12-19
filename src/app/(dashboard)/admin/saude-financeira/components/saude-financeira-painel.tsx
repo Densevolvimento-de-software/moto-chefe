@@ -9,6 +9,7 @@ import { dataEHoraBrt, dataPuraBr, diaBrt, rotuloMesCurto } from '@/lib/data-ven
 import { moeda } from '@/lib/moeda'
 import { formatarNumeroBR } from '@/lib/numero-br'
 import type { AbaId } from '@/lib/saude-financeira/abas'
+import { partidaDoResumo } from '@/lib/saude-financeira/projecao'
 import type { LinhaDaTabela, Resumo } from '@/lib/saude-financeira/resumo'
 import { emLista, plural } from '@/lib/texto'
 import { Definicao } from './definicao'
@@ -18,6 +19,7 @@ import { SaudeFinanceiraAbas } from './saude-financeira-abas'
 import { NotasDobraveis } from './notas-dobraveis'
 import { TituloDoCartao } from './titulo-do-cartao'
 import { ComercialPainel } from './comercial-painel'
+import { SimuladorAba } from './simulador-aba'
 
 const MENSALIDADE: Record<LinhaDaTabela['mensalidade'], { classes: string; texto: string }> = {
   paga: { classes: 'border-primary text-primary-text', texto: 'Paga' },
@@ -251,7 +253,10 @@ export function SaudeFinanceiraPainel({ resumo: r, lidoEm, abaInicial }: { resum
         <h1 className="text-2xl font-bold">Saúde financeira</h1>
         <p className="text-sm text-muted-foreground">Cobrança do MOVA em {rotuloMesCurto(r.competencia)}. Leitura em {dataEHoraBrt(lidoEm)} (horário de Brasília).</p>
       </div>
-      <SaudeFinanceiraAbas abaInicial={abaInicial} conteudos={{ 'visao-geral': <VisaoGeral r={r} lidoEm={lidoEm} />, comercial: <ComercialPainel r={r} /> }} />
+      <SaudeFinanceiraAbas
+        abaInicial={abaInicial}
+        conteudos={{ 'visao-geral': <VisaoGeral r={r} lidoEm={lidoEm} />, comercial: <ComercialPainel r={r} />, simulador: <SimuladorAba partida={partidaDoResumo(r)} /> }}
+      />
     </div>
   )
 }
