@@ -93,9 +93,8 @@ export type MotivoPendencia = 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' 
 export type Pendencia = { lojaId: string; nome: string; adesao: number; mensalidade: number | null; motivo: MotivoPendencia }
 
 /** Alerta comercial: só o tipo e de quem; o texto é da tela. */
-export type Alerta =
-  | { tipo: 'cobranca_vencida' | 'primeira_cobranca_no_prazo' | 'adesao_pendente'; loja: string }
-  | { tipo: 'ficha_nao_cobrada'; ficha: string; grupo: string; loja: string | null }
+type AlertaDeLoja = { tipo: 'cobranca_vencida' | 'primeira_cobranca_no_prazo' | 'adesao_pendente'; loja: string }
+export type Alerta = AlertaDeLoja | { tipo: 'ficha_nao_cobrada'; ficha: string; grupo: string; loja: string | null }
 
 export type Resumo = {
   competencia: string
@@ -179,7 +178,7 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas }: Le
     lojaId: loja.id,
     nome: loja.nome,
     adesao: aberta ?? (pendente && !jaCobrada(loja) && !comAdesao.has(loja.id) ? valorDe(loja.taxa_ficha) : 0),
-    mensalidade: pendente && loja.valor_mensal !== null ? Number(loja.valor_mensal) : null,
+    mensalidade: pendente && loja.valor_mensal !== null ? valorDe(loja.valor_mensal) : null,
     motivo: motivoDaPendencia(loja, situacao, aberta !== undefined),
   })).sort(porNome)
   const mrrAdicional = somar(pendencias.map(p => p.mensalidade ?? 0))
@@ -187,7 +186,7 @@ export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas }: Le
   const adesoesPendentes = somar(pendencias.map(p => p.adesao))
 
   const doLojaDe = new Map(doMes.map(c => [c.loja_id, c]))
-  const alertasDeLoja = (tipo: Extract<Alerta, { loja: string }>['tipo'], quais: (x: (typeof porLoja)[number]) => boolean): Alerta[] =>
+  const alertasDeLoja = (tipo: AlertaDeLoja['tipo'], quais: (x: (typeof porLoja)[number]) => boolean): Alerta[] =>
     porLoja.filter(quais).map(x => x.loja).sort(porNome).map(l => ({ tipo, loja: l.nome }))
   const alertas: Alerta[] = [
     ...alertasDeLoja('cobranca_vencida', x => doLojaDe.get(x.loja.id)?.estado === 'vencida'),
