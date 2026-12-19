@@ -143,19 +143,15 @@ const ids = (contaId: string, ...dias: number[]) => dias.map(d => `${contaId}-d$
  * extrato cai (a rede cai no meio, ou o tempo da função acaba). `aoLerExtrato` roda uma vez, antes do 1º extrato.
  */
 function instalar(contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: { puladas?: string[]; falhas?: string[]; aoLerExtrato?: () => Promise<unknown> } = {}) {
-  falso = instalarMcpaiFalso({ contas: { BANK: contas }, extratos })
+  falso = instalarMcpaiFalso({ contas: { BANK: contas }, extratos, extratoPulado: o.puladas, extratoCai: o.falhas })
   const doFalso = globalThis.fetch
   let gancho = o.aoLerExtrato
   globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
     const corpo = JSON.parse(String(req?.body ?? '{}')) as { id: number; params?: { name?: string; arguments?: { account_id?: string } } }
-    if (corpo.params?.name === 'openfinance_list_transactions') {
-      // O pedido chega ao falso (e fica em `chamadas`), mas a resposta nunca volta.
-      if (o.falhas?.includes(corpo.params.arguments?.account_id ?? '')) { await doFalso(alvo, req); throw new Error('a rede caiu') }
-      if (o.puladas?.includes(corpo.params.arguments?.account_id ?? '')) {
-        const payload = { total: 0, totalPages: 1, results: [], warning: 'incidente do provedor' }
-        return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: JSON.stringify(payload) }] } })}\n\n`)
-      }
-      if (gancho) { const g = gancho; gancho = undefined; await g() }
+    if (corpo.params?.name === 'openfinance_list_transactions' && gancho) {
+      const g = gancho
+      gancho = undefined
+      await g()
     }
     // Conta quantas chamadas estão abertas ao mesmo tempo: a leitura de uma conta por vez nunca passa de 1.
     emVoo++
