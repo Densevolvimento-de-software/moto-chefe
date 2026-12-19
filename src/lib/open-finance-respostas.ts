@@ -207,6 +207,15 @@ export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: 
 }
 
 /**
+ * O mesmo que `travasDoGrupo`, para a tela da loja: só se alguma pergunta da linha está travada por outro grupo, sem o nome dele nem o da Rede (D1: o nome é do Admin Geral).
+ * Linha sem trava não entra no mapa.
+ */
+export async function travasEmBoolean(contaId: string, grupoId: string, linhaIds: readonly string[]): Promise<Map<string, { pix: boolean; despesa: boolean }>> {
+  const travas = await travasDoGrupo(contaId, grupoId, linhaIds)
+  return new Map([...travas].map(([id, t]) => [id, { pix: t.pix !== null, despesa: t.despesa !== null }]))
+}
+
+/**
  * Editar grupo (#634 PR5b, L3): dos IDs que a pessoa quer liberar no PIX do grupo (conta ou conexão do mcp.ai), o nome do outro grupo que já tem
  * "Sim" numa conta que eles abrem, ou null. Pela mesma busca do Salvar (`buscaDoSim`, que atravessa as Contas de propósito): só o nome do grupo
  * sai, e só para o Admin Geral, que é quem chama. Roda com o grupo trancado (`travarGrupo`), lendo aqui a lista que ele guarda, não a do começo do
