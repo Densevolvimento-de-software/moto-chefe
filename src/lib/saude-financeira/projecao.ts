@@ -94,10 +94,11 @@ export type CamposEmTexto = Record<CampoPremissa, string>
 export type Validacao = { ok: true; premissas: Premissas; horizonte: number } | { ok: false; invalidos: CampoPremissa[] }
 
 /** Limites de cada campo, na ordem em que a tela os mostra. `preco` aceita no máximo dois decimais. */
+// Tetos muito acima de qualquer plano real: sem eles, um número enorme estoura a conta e a tela mostra "R$ ∞".
 const LIMITES: Record<CampoPremissa, { min: number; max?: number; inteiro?: boolean; preco?: boolean }> = {
-  novasPorMes: { min: 0 },
-  mensalidade: { min: 0, preco: true },
-  taxaAdesao: { min: 0, preco: true },
+  novasPorMes: { min: 0, max: 1000 },
+  mensalidade: { min: 0, max: 100_000, preco: true },
+  taxaAdesao: { min: 0, max: 100_000, preco: true },
   isentasPct: { min: 0, max: 100 },
   cancelamentoPct: { min: 0, max: 100 },
   horizonte: { min: 1, max: 120, inteiro: true },

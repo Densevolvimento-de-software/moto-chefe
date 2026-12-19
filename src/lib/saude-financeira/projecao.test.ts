@@ -179,6 +179,7 @@ test('P10: cada campo inválido é apontado, e nenhum número sai', () => {
   const invalidos: [CampoPremissa, string][] = [
     ['novasPorMes', ''], ['novasPorMes', 'abc'], ['novasPorMes', '-1'],
     ['mensalidade', '  '], ['mensalidade', '1,999'], ['mensalidade', '-0,01'],
+    ['novasPorMes', '1000,5'], ['mensalidade', '100.000,01'], ['taxaAdesao', '10000000000'],
     ['taxaAdesao', '799,001'], ['taxaAdesao', 'R$ 799'],
     ['isentasPct', '100,1'], ['isentasPct', '-5'],
     ['cancelamentoPct', '101'], ['cancelamentoPct', ''],
