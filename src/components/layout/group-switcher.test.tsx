@@ -10,15 +10,7 @@ import { clicar, digitar } from '@/test/eventos-dom'
 import type { BlocoDoSeletor } from '@/lib/blocos-seletor'
 
 const { dom, desmontar: desmontarDom } = montarDom()
-
-// O JSDOM tem localStorage, mas o montarDom não o instala no global e o Node não o entrega sem arquivo.
-const armazenamentoAntes = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-Object.defineProperty(globalThis, 'localStorage', { value: dom.window.localStorage, configurable: true, writable: true })
-after(() => {
-  if (armazenamentoAntes) Object.defineProperty(globalThis, 'localStorage', armazenamentoAntes)
-  else delete (globalThis as Record<string, unknown>).localStorage
-  desmontarDom()
-})
+after(desmontarDom)
 
 const navegacoes: string[] = []
 dom.virtualConsole.removeAllListeners('jsdomError')
