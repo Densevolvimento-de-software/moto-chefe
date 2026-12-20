@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { corDoGrupo } from '@/lib/grupo-cores'
 import { BotaoTema } from '@/components/theme-provider'
 import { trocarGrupoAtivoAction } from './group-selector-actions'
-import { filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo, type BlocoDoSeletor } from '@/lib/blocos-seletor'
+import { filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo, urlAposTrocarGrupo, type BlocoDoSeletor } from '@/lib/blocos-seletor'
 
 const CHAVE_RECENTES = 'mova:grupos-recentes'
 // Abaixo disso a lista inteira cabe na tela e "Usados por último" só repetiria linhas.
@@ -67,6 +67,8 @@ export function GroupSwitcher({ blocos, ativoId }: { blocos: BlocoDoSeletor[]; a
         localStorage.setItem(CHAVE_RECENTES, JSON.stringify([g.id, ...lerRecentes().filter(id => id !== g.id)].slice(0, 5)))
         // Recarga completa, não router.refresh(): componente com estado próprio (ex.: o card de
         // pedidos na fábrica) seguiria mostrando dado da empresa anterior, de outra Conta.
+        // Antes, tira a query string da URL: o reload a repetiria com os filtros do grupo anterior (#981).
+        window.history.replaceState(null, '', urlAposTrocarGrupo(window.location))
         window.location.reload()
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : 'Erro ao trocar de empresa')
