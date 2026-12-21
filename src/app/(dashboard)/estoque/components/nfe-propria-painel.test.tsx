@@ -730,6 +730,38 @@ test('o ano digitado sobrevive à nova leitura da prévia (#991)', async () => {
   assert.deepEqual(envios[1][6], { anoFabricacao: '2026', anoModelo: '2027' })
 })
 
+const FRASE_DA_RELEITURA = /A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido\. Feche e abra a nota antes de corrigir de novo\./
+for (const [falha, leitura] of [
+  ['volta com erro', async () => ({ ok: false, error: 'sem resposta' }) as PreviaNfe],
+  ['lança exceção', async (): Promise<PreviaNfe> => { throw new Error('sem rede') }],
+] as const) {
+  test(`a releitura da prévia ${falha} depois do reenvio recusado: mostra a recusa com o aviso e trava o reenvio até reabrir a nota (#991)`, async () => {
+    const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa806])
+    const leituraNormal = acoes.previsualizarNfePropriaAction
+    let leituras = 0
+    acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? leitura() : leituraNormal()) }
+    const { container, click } = await abrirPainel()
+    await digitar(campo(container, 'corr-doc')!, '52998224725')
+    await click(/^Salvar e reenviar/)
+    assert.match(textoDaTela(container), /Falta o CEST da moto/)
+    assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+    assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+    await click(/^Salvar e reenviar/)
+    assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+    const reaberto = await abrirPainel()
+    assert.doesNotMatch(textoDaTela(reaberto.container), FRASE_DA_RELEITURA)
+    assert.equal(botao(reaberto.container, /^Salvar e reenviar/)?.disabled, false)
+    await reaberto.click(/^Cliente/)
+    assert.equal(campo(reaberto.container, 'corr-doc')?.value, '52998224725')
+    await reaberto.click(/^Salvar e reenviar/)
+    assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+  })
+}
+
 // ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
 // O texto muda por quem grava a numeração: o servidor manda `podeGravarNumeracao` na prévia e a tela só o lê.
 
