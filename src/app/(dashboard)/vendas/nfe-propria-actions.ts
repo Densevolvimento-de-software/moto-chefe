@@ -361,6 +361,9 @@ function anosDoPedido(anos: unknown): AnosDaNota | null {
 const cfgDaNota = (cnpjGrupoIdDaNota: string | null, e: Pick<Emissao, 'emissor' | 'cfg'>, complemento: string) =>
   configDaNotaExistente(cnpjGrupoIdDaNota, { cnpjGrupoId: e.emissor.cnpjGrupoId, cfg: e.cfg }, configNotaGatewayDoCnpj, complemento)
 
+/** NCM, CEST e origem da ficha como a tributação da nota os lê. */
+const motoParaTributar = (f: NonNullable<Emissao['ficha']>) => ({ ncm: f.ncm, cest: f.cest ?? '', origem: f.origem ?? '0' })
+
 function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transporte?: DadosTransporte): DadosVendaMoto {
   const v = e.venda
   const f = e.ficha!
@@ -390,10 +393,8 @@ function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transpo
     moto: {
       xProd: f.xProd ?? '',
       codigo: f.cProd ?? f.xProd ?? '',
-      ncm: f.ncm,
-      cest: f.cest ?? '',
+      ...motoParaTributar(f),
       unidade: f.unidade ?? 'UN',
-      origem: f.origem ?? '0',
       ...(e.renaveExigido && e.renave ? { veiculo: montarVeiculoNovo(e.renave) } : {}),
     },
     valor: e.valor,
@@ -685,8 +686,8 @@ export async function corrigirEReenviarNfAction(
     const lida = await edicaoDoPedido(e, usuario, tributacao)
     if (!lida.ok) return lida
     const ufEmitente = await ufDaEmpresa(e.cfg)
-    // A moto como a nota a lê, para achar a alíquota da nota; o comprador vem da venda já corrigida, dentro da transação.
-    const moto = dadosDaVenda({ ...e, renave: null }, ufEmitente, 'correcao').moto
+    // O comprador vem da venda já corrigida, dentro da transação; a moto não muda a alíquota da nota.
+    const moto = motoParaTributar(e.ficha)
     await db.transaction(async tx => {
       // A IE do vendedor vai só para a venda; o cadastro do cliente (da Conta) é da administração (a confirmar com o Luis, #535).
       await gravarCorrecaoDaNf(tx, usuario, motoId, e.cfg.ambiente, correcao, podeOperarNfSaida(usuario.papel))
