@@ -23,8 +23,9 @@ let admin: typeof import('@/lib/categorias-admin')
 let leitura: typeof import('@/lib/categorias-do-grupo')
 let configDespesas: typeof import('@/lib/queries/config-despesas')['configDespesas']
 let dreDoMes: typeof import('@/lib/queries/dre')['dreDoMes']
+let memorandoDoMes: typeof import('@/lib/queries/dre')['memorandoDoMes']
 
-const CNPJS_GLOBAIS = ['83400000000101', '83400000000202']
+const CNPJS_GLOBAIS = ['83400000000101', '83400000000202', '83400000000303', '83400000000404']
 const NAO_ENCONTRADA = { message: 'Categoria não encontrada' }
 const REPETIDA = { message: 'Já existe uma categoria com esse nome' }
 
@@ -33,7 +34,7 @@ before(async () => {
   admin = await import('@/lib/categorias-admin')
   leitura = await import('@/lib/categorias-do-grupo')
   ;({ configDespesas } = await import('@/lib/queries/config-despesas'))
-  ;({ dreDoMes } = await import('@/lib/queries/dre'))
+  ;({ dreDoMes, memorandoDoMes } = await import('@/lib/queries/dre'))
 })
 
 after(async () => {
@@ -284,4 +285,59 @@ test('caixa: "ambos" repete entrada e saída do mesmo nome, e o lançamento conf
     await leitura.conferirCategoriaCaixaDaLoja(tx, a.lojaId, 'CAT834 Aporte', 'entrada')
     await assert.rejects(leitura.conferirCategoriaCaixaDaLoja(tx, a.lojaId, 'CAT834 Aporte', 'saida'), NAO_ENCONTRADA)
   })
+})
+
+test('categoria de investimento: cria e edita gravando o motivo e sem grupo do DRE (#1006)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Invest A', '83400000010001')
+    await admin.criarCategoriaDespesa(tx, a.grupoId, { nome: 'CAT834 Consorcio', contaComoDespesa: false, motivoNaoOperacional: 'investimento', grupoDre: null })
+    await admin.criarCategoriaDespesa(tx, a.grupoId, { nome: 'CAT834 Aplicacao', contaComoDespesa: true, motivoNaoOperacional: null, grupoDre: 'administrativas' })
+
+    const doGrupo = async (nome: string) => (await leitura.categoriasDespesaDoGrupo(tx, a.grupoId)).find(c => c.nome === nome)!
+    const consorcio = await doGrupo('CAT834 Consorcio')
+    assert.deepEqual(
+      [consorcio.contaComoDespesa, consorcio.motivoNaoOperacional, consorcio.grupoDre],
+      [false, 'investimento', null],
+    )
+
+    // Editar uma operacional para investimento troca o grupo do DRE pelo motivo.
+    const aplicacao = await doGrupo('CAT834 Aplicacao')
+    await admin.editarCategoriaDespesa(tx, a.grupoId, aplicacao.id, { nome: 'CAT834 Aplicacao', contaComoDespesa: false, motivoNaoOperacional: 'investimento', grupoDre: 'administrativas' })
+    const depois = await doGrupo('CAT834 Aplicacao')
+    assert.deepEqual(
+      [depois.contaComoDespesa, depois.motivoNaoOperacional, depois.grupoDre],
+      [false, 'investimento', null],
+    )
+
+    // Motivo inventado não grava nada.
+    await assert.rejects(
+      admin.criarCategoriaDespesa(tx, a.grupoId, { nome: 'CAT834 Inventada', contaComoDespesa: false, motivoNaoOperacional: 'consorcio', grupoDre: null }),
+      { message: 'Motivo inválido' },
+    )
+    assert.ok(!(await nomesDespesa(tx, a.grupoId)).includes('CAT834 Inventada'))
+  })
+})
+
+test('investimento do A não muda o DRE do B, que tem categoria de mesmo nome operacional (#1006)', async () => {
+  const a = await semearGrupoComSocio(db, 'Invest Global A', CNPJS_GLOBAIS[2])
+  const b = await semearGrupoComSocio(db, 'Invest Global B', CNPJS_GLOBAIS[3])
+  await admin.criarCategoriaDespesa(db, a.grupoId, { nome: 'CAT834 Consorcio Global', contaComoDespesa: false, motivoNaoOperacional: 'investimento', grupoDre: null })
+  await admin.criarCategoriaDespesa(db, b.grupoId, { nome: 'CAT834 Consorcio Global', contaComoDespesa: true, motivoNaoOperacional: null, grupoDre: 'administrativas' })
+  await despesa(db, a, 'CAT834 Consorcio Global')
+  await despesa(db, b, 'CAT834 Consorcio Global')
+
+  const configB = await configDespesas(b.grupoId)
+  assert.ok(!configB.categoriasForaDoCalculo.has('CAT834 Consorcio Global'), 'no B a categoria segue operacional')
+  assert.ok(!configB.motivoPorCategoria?.has('CAT834 Consorcio Global'))
+
+  const memoA = await memorandoDoMes(a.grupoId, [a.lojaId], 2026, 9)
+  assert.equal(memoA.investimentos, 100, 'no A o valor é investimento')
+  const dreA = await dreDoMes({ grupoId: a.grupoId, lojaIds: [a.lojaId], ano: 2026, mes: 9 })
+  assert.deepEqual(dreA.colunas.flatMap(c => Object.values(c.entrada.despesasPorGrupo)), [], 'e não entra nas despesas do A')
+  assert.deepEqual(dreA.semGrupo, [], 'nem vira categoria sem grupo')
+
+  const memoB = await memorandoDoMes(b.grupoId, [b.lojaId], 2026, 9)
+  assert.equal(memoB.investimentos, 0, 'o B não ganha investimento')
+  const dreB = await dreDoMes({ grupoId: b.grupoId, lojaIds: [b.lojaId], ano: 2026, mes: 9 })
+  assert.deepEqual(dreB.colunas.map(c => c.entrada.despesasPorGrupo), [{ administrativas: 100 }], 'o valor do B entra nas despesas dele')
 })

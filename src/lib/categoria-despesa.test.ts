@@ -77,3 +77,32 @@ test('"já lançada manualmente" é um motivo escolhível na tela', () => {
   assert.equal(r.contaComoDespesa, false)
   assert.equal(rotuloMotivo('ja_lancada_manual'), 'Já lançada manualmente')
 })
+
+test('"investimento" é um motivo escolhível na tela, com o rótulo por extenso', () => {
+  const r = normalizarClassificacao({ contaComoDespesa: false, motivoNaoOperacional: 'investimento' })
+  assert.deepEqual(r, { contaComoDespesa: false, motivoNaoOperacional: 'investimento', grupoDre: null })
+  assert.equal(rotuloMotivo('investimento'), 'Investimento (consórcio, aplicação)')
+})
+
+test('o motivo novo entra por último e os cinco de antes seguem com o mesmo valor e texto', () => {
+  assert.deepEqual(MOTIVOS_CATEGORIA.slice(0, 5), [
+    { valor: 'retirada_socio',        rotulo: 'Retirada de sócio' },
+    { valor: 'compra_moto',           rotulo: 'Compra de mercadoria' },
+    { valor: 'transferencia_interna', rotulo: 'Transferência interna (entre CNPJs ou para o caixa da loja)' },
+    { valor: 'estorno_cliente',       rotulo: 'Estorno ao cliente' },
+    { valor: 'ja_lancada_manual',     rotulo: 'Já lançada manualmente' },
+  ])
+  assert.equal(MOTIVOS_CATEGORIA.at(-1)?.valor, 'investimento')
+})
+
+test('voltar para operacional apaga o motivo "investimento"', () => {
+  const r = normalizarClassificacao({ contaComoDespesa: true, motivoNaoOperacional: 'investimento' })
+  assert.equal(r.motivoNaoOperacional, null)
+})
+
+test('motivo inventado perto do novo ("consorcio") continua inválido', () => {
+  assert.throws(
+    () => normalizarClassificacao({ contaComoDespesa: false, motivoNaoOperacional: 'consorcio' }),
+    /Motivo inválido/,
+  )
+})

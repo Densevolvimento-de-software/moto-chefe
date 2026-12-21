@@ -65,6 +65,7 @@ function memorandoDe(resumo: TotalDespesas) {
     compraMercadoria:       resumo.foraDoCalculo.compra_moto,
     transferenciasInternas: resumo.foraDoCalculo.transferencia_interna,
     estornosCliente:        resumo.foraDoCalculo.estorno_cliente,
+    investimentos:          resumo.foraDoCalculo.investimento,
   }
 }
 
