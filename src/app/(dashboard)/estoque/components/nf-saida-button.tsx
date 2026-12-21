@@ -74,6 +74,8 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
     setErro('')
     setNf('')
     setOutras(false)
+    // Sem isto, ao reabrir, a janela teria a forma da abertura anterior até a resposta nova.
+    setPropria(SEM_EMISSAO)
     setAberto(true)
     // 'verificando' até saber da trava — senão o vendedor veria por um instante
     // a tela normal e clicaria num caminho que a action vai recusar.
