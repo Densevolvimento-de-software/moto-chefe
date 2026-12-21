@@ -29,7 +29,7 @@ Venda interestadual para consumidor final que não contribui com ICMS leva o gru
 - Só NF-e interestadual para consumidor final **não contribuinte** (decisão do Luis). Interna, contribuinte e isento seguem sem o grupo.
 - Alíquota interna do destino e FCP: digitados por quem emite, na tela da emissão e da recusa. Sem tabela por UF e sem migração; a tabela da `feature/nf-endereco-entrega` substitui o campo digitado quando entrar.
 - Sem a alíquota interna a emissão é recusada pelo servidor, com frase clara, antes de gravar RENAVE ou nota.
-- Valores: base única. `valorUFDestinoDifal = base × (interna − interestadual) / 100` e `valorFCPDifal = base × FCP / 100`, arredondados ao centavo. Exemplo: base 9.900, interna 12, interestadual 4 dá 792. `valorUFOrigemDifal` 0, `aliquotaInterestadualDifal` é a da regra de saída do grupo.
+- Valores: base única. `valorUFDestinoDifal = base × (interna − interestadual) / 100` e `valorFCPDifal = base × FCP / 100`, arredondados ao centavo. Exemplo: base 9.900, interna 12, interestadual 4 dá 792. `valorUFOrigemDifal` 0, `aliquotaInterestadualDifal` é a alíquota do ICMS da nota: a da regra de saída do grupo, ou a editada quando a chave `nf_tributacao_editavel` está ligada (#843: uma alíquota só no ICMS e no DIFAL). A interna menor que ela recusa, também no "Salvar e reenviar"; o DIFAL segue a UF do comprador, nunca o CFOP.
 - Consumidor final **isento** também tem DIFAL pela lei; fica fora deste hotfix.
 
 Arquivos: `src/lib/notagateway/difal.ts` (regra pura), `src/lib/notagateway/payload.ts` (`difalDaVenda`, grupo no `icms`), `src/app/(dashboard)/vendas/nfe-propria-actions.ts` (validação no servidor) e `src/app/(dashboard)/estoque/components/difal-form.tsx` (tela).
