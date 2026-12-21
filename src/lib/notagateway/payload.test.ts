@@ -319,12 +319,25 @@ test('sem o dado digitado o payload não inventa DIFAL (quem barra é a action)'
 test('difalDaVenda: só a interestadual a não contribuinte exige e devolve o DIFAL lido', () => {
   const entrada = { aliquotaInterna: '12', fcp: '' }
   const complemento = 'Veja Admin → Notas fiscais'
-  assert.deepEqual(difalDaVenda(PARA_SP, REGRA_DIFAL, entrada, complemento), { ok: true, difal: { aliquotaInterna: 12, percentualFcp: 0 } })
-  assert.equal(difalDaVenda(PARA_SP, REGRA_DIFAL, undefined, complemento).ok, false)
+  const aliquotaDaNota = REGRA_DIFAL.aliquotaIcmsInterestadual
+  assert.deepEqual(difalDaVenda(PARA_SP, aliquotaDaNota, entrada, complemento), { ok: true, difal: { aliquotaInterna: 12, percentualFcp: 0 } })
+  assert.equal(difalDaVenda(PARA_SP, aliquotaDaNota, undefined, complemento).ok, false)
   // Dentro do estado: nada a exigir e nada a levar, mesmo com entrada.
   const interna = { ...PARA_SP, cliente: { ...PARA_SP.cliente, endereco: { ...PARA_SP.cliente.endereco, uf: 'MG' } } }
-  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, entrada, complemento), { ok: true })
-  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, undefined, complemento), { ok: true })
+  assert.deepEqual(difalDaVenda(interna, aliquotaDaNota, entrada, complemento), { ok: true })
+  assert.deepEqual(difalDaVenda(interna, aliquotaDaNota, undefined, complemento), { ok: true })
+})
+
+test('difalDaVenda confere a alíquota interna contra a interestadual da nota, e sem ela não há como calcular', () => {
+  const complemento = 'Veja Admin → Notas fiscais'
+  assert.deepEqual(difalDaVenda(PARA_SP, '7', { aliquotaInterna: '6', fcp: '' }, complemento),
+    { ok: false, erro: 'A alíquota interna (6%) é menor que a interestadual da nota (7%): confira o valor.' })
+  assert.deepEqual(difalDaVenda(PARA_SP, '7', { aliquotaInterna: '18', fcp: '' }, complemento), { ok: true, difal: { aliquotaInterna: 18, percentualFcp: 0 } })
+  for (const semAliquota of [null, '']) {
+    const r = difalDaVenda(PARA_SP, semAliquota, { aliquotaInterna: '18', fcp: '' }, complemento)
+    assert.equal(r.ok, false, JSON.stringify(semAliquota))
+    assert.match(r.ok ? '' : r.erro, /sem a alíquota interestadual/)
+  }
 })
 
 test('NCM vazio na ficha: a montagem recusa com a frase da ficha, que a tela mostra', () => {

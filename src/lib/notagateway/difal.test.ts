@@ -80,6 +80,11 @@ test('validar: recusa número ilegível, negativo, acima de 100 e interna abaixo
   assert.match(erro({ aliquotaInterna: '12', fcp: '101' })!, /FCP/)
 })
 
+test('validar: a interna menor que a interestadual diz que a interestadual é a da nota, e confere o número exato', () => {
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '6', fcp: '' }, 7, COMPLEMENTO),
+    { ok: false, erro: 'A alíquota interna (6%) é menor que a interestadual da nota (7%): confira o valor.' })
+})
+
 test('validar: valor que não é texto vindo do navegador é recusado, não convertido', () => {
   assert.equal(validarDifalDigitado({ aliquotaInterna: 12, fcp: '' }, 4, COMPLEMENTO).ok, false)
   assert.equal(validarDifalDigitado({ aliquotaInterna: { toString: () => '12' }, fcp: '' }, 4, COMPLEMENTO).ok, false)
