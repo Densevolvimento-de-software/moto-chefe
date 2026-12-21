@@ -482,7 +482,7 @@ export function IeDoCliente({ comprador, ie, onChange }: {
   )
 }
 
-export function OQueFazerEmpresa({ podeConfigurar }: { podeConfigurar: boolean }) {
+function OQueFazerEmpresa({ podeConfigurar }: { podeConfigurar: boolean }) {
   return (
     <div className="space-y-2">
       <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
