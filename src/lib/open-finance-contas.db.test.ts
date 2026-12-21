@@ -74,7 +74,7 @@ async function grupoComUrl(nome: string, urlDoGrupo: string | null = URL_DO_GRUP
   return base
 }
 
-const linhas = (grupoId: string) => execRows(sql`select conta_mcpai, banco, tipo, final, titular_documento, vista_em, ausente_desde,
+const linhas = (grupoId: string) => execRows(sql`select conta_mcpai, item_mcpai, banco, tipo, final, titular_documento, vista_em, ausente_desde,
   pix, despesa, despesa_desde, pix_custo_taxa, legado_pix, legado_despesa, respondido_em, respondido_por
   from open_finance_contas where grupo_id = ${grupoId} order by conta_mcpai`)
 const linhaDe = async (grupoId: string, id: string) => (await linhas(grupoId)).find(l => l.conta_mcpai === id)
@@ -246,6 +246,38 @@ test('titular que o banco deixa de informar mantém o guardado; um titular novo 
   instalar({ contas: { BANK: [banco(b, { taxNumber: '22222222222222' })] } })
   await lerContasDoGrupo(g.grupoId)
   assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '22222222222222')
+})
+
+test('a leitura grava a conexão (item_id) de cada conta; a linha guardada antes dela fica nula até a próxima leitura', async () => {
+  const g = await grupoComUrl('A')
+  const [b, c] = [novoId('b'), novoId('c')]
+  instalar({ contas: { BANK: [banco(b, { item_id: 'cx-a' })], CREDIT: [cartao(c, { item_id: 'cx-a' })] } })
+  await lerContasDoGrupo(g.grupoId)
+  assert.deepEqual((await linhas(g.grupoId)).map(l => [l.conta_mcpai, l.item_mcpai]).sort(), [[b, 'cx-a'], [c, 'cx-a']].sort())
+
+  // Linha de antes da 0264: sem a conexão, e a resposta guardada fica como está.
+  await db.execute(sql`update open_finance_contas set item_mcpai = null, pix = true, respondido_em = now() where grupo_id = ${g.grupoId} and conta_mcpai = ${b}`)
+  assert.equal((await linhaDe(g.grupoId, b)).item_mcpai, null)
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b, { item_id: 'cx-a' })], CREDIT: [cartao(c, { item_id: 'cx-a' })] } })
+  await lerContasDoGrupo(g.grupoId)
+  const depois = await linhaDe(g.grupoId, b)
+  assert.deepEqual([depois.item_mcpai, depois.pix], ['cx-a', true])
+})
+
+test('a conta que muda de conexão troca o item_mcpai; o banco que deixa de informar a conexão mantém o guardado', async () => {
+  const g = await grupoComUrl('A')
+  const b = novoId('b')
+  instalar({ contas: { BANK: [banco(b, { item_id: 'cx-a' })] } })
+  await lerContasDoGrupo(g.grupoId)
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b, { item_id: 'cx-b' })] } })
+  await lerContasDoGrupo(g.grupoId)
+  assert.equal((await linhaDe(g.grupoId, b)).item_mcpai, 'cx-b')
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b, { item_id: undefined })] } })
+  await lerContasDoGrupo(g.grupoId)
+  assert.equal((await linhaDe(g.grupoId, b)).item_mcpai, 'cx-b')
 })
 
 test('cartão já guardado com titular: a conexão passar a ter dois titulares apaga o dele', async () => {

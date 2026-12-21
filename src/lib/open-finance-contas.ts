@@ -10,7 +10,7 @@ import { cifrarUrlMcp } from '@/lib/chave-mcp'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
-import { listarContasDaUrl } from '@/lib/mcpai'
+import { listarContasDaUrl, type ContaDaUrl } from '@/lib/mcpai'
 import { ehUuid } from '@/lib/uuid'
 import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida, type TipoDaConta } from './open-finance-leitura'
 
@@ -41,8 +41,9 @@ function falhou(motivo: string, frase = FRASE_FALHOU): ResultadoLeituraOpenFinan
   return { ok: false, situacao: 'falhou', erro: frase }
 }
 
-// Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo.
-async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date } | { motivo: string }> {
+// Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo. `contas` são as
+// contas cruas, com a conexão e o titular inteiros: só a conversão do grupo as usa, no servidor, e nada disso sai na resposta.
+export async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date; contas: ContaDaUrl[] } | { motivo: string }> {
   try {
     // A hora é a do começo, antes de chamar o mcp.ai. Com a da resposta, a leitura lenta que começou antes terminaria "mais
     // nova" e riscaria a conta que uma leitura mais nova acabou de trazer. Assim a lista guardada nunca é anterior ao início da
@@ -50,7 +51,7 @@ async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leitu
     const leituraEm = new Date()
     const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'], { tempo: TEMPO_LEITURA })
     if (!lista.ok) return { motivo: lista.motivo }
-    return { leitura: linhasDaLeitura(lista.contas), leituraEm }
+    return { leitura: linhasDaLeitura(lista.contas), leituraEm, contas: lista.contas }
   } catch (e) {
     return { motivo: e instanceof Error ? e.name : 'desconhecido' }
   }
@@ -105,15 +106,34 @@ export async function trocarUrlDoGrupo({ grupoId, url, usuarioId }: { grupoId: s
   }
 }
 
+/** A linha lida como entra em open_finance_contas: a Conta e o grupo vêm do servidor, nunca da leitura. Sem respostas: a conta nasce fora do PIX e de Despesas. */
+export const linhaParaGuardar = (grupo: { id: string; contaId: string }, l: LinhaLida, vistaEm: Date) => ({
+  contaId: grupo.contaId,
+  grupoId: grupo.id,
+  contaMcpai: l.contaMcpai,
+  banco: l.banco,
+  tipo: l.tipo,
+  final: l.final,
+  titularDocumento: l.titularDocumento,
+  itemMcpai: l.itemMcpai,
+  vistaEm,
+})
+
 type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
   // Leitura da URL gravada: ela tem de seguir sendo esta.
   | { url: string; troca?: undefined }
   // Troca: a URL gravada tem de ser a do começo do pedido, e a nova entra junto com a lista.
   | { troca: { urlAntes: string | null; urlNovaCifrada: string; usuarioId: string }; url?: undefined })
 
-/** false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. */
-async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao): Promise<boolean> {
-  return db.transaction(async tx => {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/**
+ * false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. Com `daConversao`, roda na
+ * transação de quem chama (a conversão do grupo, que já trancou o grupo); sem ele, abre a própria.
+ */
+export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao, daConversao?: Tx): Promise<boolean> {
+  const emTransacao = <T>(f: (tx: Tx) => Promise<T>) => (daConversao ? f(daConversao) : db.transaction(f))
+  return emTransacao(async tx => {
     // A Conta da linha sai do grupo trancado, nunca do pedido.
     const grupo = await travarGrupo(tx, grupoId)
 
@@ -132,16 +152,7 @@ async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravac
     const sumidas = contasSumidas(guardadas, linhas)
 
     await tx.insert(openFinanceContas)
-      .values(linhas.map(l => ({
-        contaId: grupo.contaId,
-        grupoId: grupo.id,
-        contaMcpai: l.contaMcpai,
-        banco: l.banco,
-        tipo: l.tipo,
-        final: l.final,
-        titularDocumento: l.titularDocumento,
-        vistaEm: leituraEm,
-      })))
+      .values(linhas.map(l => linhaParaGuardar(grupo, l, leituraEm)))
       .onConflictDoUpdate({
         target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai],
         set: {
@@ -150,6 +161,8 @@ async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravac
           final: sql`excluded.final`,
           // O banco que deixou de informar o titular não apaga o guardado: apagar derrubaria, em silêncio, a trava da outra Rede.
           titularDocumento: sql`coalesce(excluded.titular_documento, ${openFinanceContas.titularDocumento})`,
+          // Idem a conexão: o guardado só some se a conta trouxer outra. Apagar soltaria, em silêncio, a trava de quem liberou a conexão inteira.
+          itemMcpai: sql`coalesce(excluded.item_mcpai, ${openFinanceContas.itemMcpai})`,
           vistaEm: sql`excluded.vista_em`,
           // A conta voltou: as respostas dela seguem como estavam.
           ausenteDesde: null,
@@ -181,8 +194,9 @@ async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravac
   })
 }
 
-/** A conta guardada como a página a lê: sem as respostas (pix, despesa, custo) e sem o id dela no mcp.ai. */
-export type ContaGuardada = Pick<typeof openFinanceContas.$inferSelect, 'id' | 'banco' | 'final' | 'titularDocumento' | 'vistaEm' | 'ausenteDesde'> & { tipo: TipoDaConta }
+/** A conta guardada como a página a lê: com as respostas do grupo (pix, despesa, custo) e sem o id dela no mcp.ai. */
+export type ContaGuardada = Pick<typeof openFinanceContas.$inferSelect,
+  'id' | 'banco' | 'final' | 'titularDocumento' | 'vistaEm' | 'ausenteDesde' | 'pix' | 'despesa' | 'despesaDesde' | 'pixCustoTaxa' | 'respondidoEm'> & { tipo: TipoDaConta }
 
 /** O que o MOVA sabe de um CNPJ titular. CNPJ que nenhum grupo cadastrou (ou CPF) fica fora do mapa: é "fora do MOVA". */
 export type TitularConhecido = { tipo: 'rede'; razaoSocial: string | null } | { tipo: 'outra_rede'; rede: string }
@@ -192,6 +206,8 @@ export async function listarContasDoGrupo(contaId: string, grupoId: string): Pro
   const linhas = await db.select({
     id: openFinanceContas.id, banco: openFinanceContas.banco, tipo: openFinanceContas.tipo, final: openFinanceContas.final,
     titularDocumento: openFinanceContas.titularDocumento, vistaEm: openFinanceContas.vistaEm, ausenteDesde: openFinanceContas.ausenteDesde,
+    pix: openFinanceContas.pix, despesa: openFinanceContas.despesa, despesaDesde: openFinanceContas.despesaDesde,
+    pixCustoTaxa: openFinanceContas.pixCustoTaxa, respondidoEm: openFinanceContas.respondidoEm,
   }).from(openFinanceContas)
     .where(and(eq(openFinanceContas.contaId, contaId), eq(openFinanceContas.grupoId, grupoId)))
     .orderBy(openFinanceContas.banco, openFinanceContas.final, openFinanceContas.contaMcpai)

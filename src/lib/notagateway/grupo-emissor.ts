@@ -1,13 +1,10 @@
-import { and, eq, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type AnyColumn } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, lojas, motos } from '@/lib/db/schema'
+import { linhas, type Executor } from '@/lib/sql-linhas'
 import { plural } from '@/lib/texto'
 import { classificacaoIbsCbsValida } from './ibscbs'
-
-type Executor = Pick<typeof db, 'execute'>
-
-const linhas = async <T>(exec: Executor, q: SQL) => ((await exec.execute(q)) as unknown as { rows: T[] }).rows
 
 export type GrupoEmissor = {
   /** Grupo cujo CNPJ emite a NF de saída. */

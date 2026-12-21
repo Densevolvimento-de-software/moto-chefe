@@ -1,12 +1,28 @@
 // Regra pura da lista de contas do Open Finance do grupo (#634, PR3a-2 B): o que a tela escreve em cada linha. Sem banco: a casca
 // entrega as linhas guardadas e o que o MOVA sabe de cada CNPJ. O que sai daqui vai ao navegador, então só leva texto já pronto
 // (nunca a URL, o número inteiro da conta nem o id dela no mcp.ai).
-import { dataEAsHoraBrt, diaBrt } from '@/lib/data-venda'
+import { percentualDoPix } from '@/lib/custo-pix'
+import { dataEAsHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import type { TipoDaConta } from '@/lib/open-finance-leitura'
+import { estadoDaConta, type EstadoDaConta, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 
-export type LinhaDaTela = { id: string; rotulo: string; sumiuEm: string | null; titular: string; titularDetalhe: string | null }
+/** Com que a tela começa cada pergunta: `null` até a conta ser respondida. `custo` é o texto do campo, em % (taxa 0.008 = "0,80"). */
+export type RespostaDaTela = { despesa: boolean | null; desde: string | null; pix: boolean | null; custo: string }
+
+export type LinhaDaTela = {
+  id: string; rotulo: string; sumiuEm: string | null; titular: string; titularDetalhe: string | null
+  /** `estadoDaConta`, a função do servidor, com a mesma informação que ele usa: a conta ainda não respondida que outro grupo já tem em "Sim" sai como `travada_outro_grupo`. */
+  estado: EstadoDaConta
+  /** Frase no lugar das duas perguntas (poupança e cartão); `null` nas contas correntes. */
+  semPerguntas: string | null
+  /** Texto de cada pergunta, sem Sim/Não nem Salvar (conta que sumiu e titular de outra Rede); `null` quando a conta recebe resposta. */
+  guardadas: { despesa: string; pix: string } | null
+  /** Texto no lugar de cada pergunta que outro grupo já tem em "Sim", sem Sim/Não ("No PIX de G (Rede R)"); `null` na pergunta que segue respondível. */
+  travadas: { despesa: string | null; pix: string | null }
+  resposta: RespostaDaTela
+}
 
 const TIPO: Record<TipoDaConta, string> = { corrente: 'Corrente', poupanca: 'Poupança', cartao: 'Cartão de crédito' }
 
@@ -18,16 +34,48 @@ function titularDaTela(documento: string | null, conhecido: TitularConhecido | u
   return { titular: numero, titularDetalhe: null }
 }
 
+const SEM_PERGUNTAS: Partial<Record<TipoDaConta, string>> = { poupanca: 'poupança fica fora', cartao: 'aparece em Cartões' }
+const NAO_ENTRA = 'Não entra'
+const NENHUMA_TRAVADA: LinhaDaTela['travadas'] = { despesa: null, pix: null }
+const SEM_TRAVAS: TravasDaConta = { pix: null, despesa: null }
+
+const travadaEmTexto = (onde: string, o: OutroGrupoComSim | null) => (o ? `${onde} ${o.grupo} (Rede ${o.rede})` : null)
+
+const custoDoCampo = (taxa: string) => percentualDoPix(Number(taxa)).replace('%', '')
+
+// A conta que sumiu mostra o que ficou gravado; a que nunca foi respondida não entra em nada.
+function respostasEmTexto(c: ContaGuardada): { despesa: string; pix: string } {
+  if (!c.respondidoEm) return { despesa: NAO_ENTRA, pix: NAO_ENTRA }
+  const desde = c.despesaDesde ? `Sim, desde ${dataPuraBr(c.despesaDesde)} (guardado)` : 'Sim (guardado)'
+  return { despesa: c.despesa ? desde : NAO_ENTRA, pix: c.pix ? `Sim, custo ${custoDoCampo(c.pixCustoTaxa)}% (guardado)` : NAO_ENTRA }
+}
+
 // "16/12/2026 às 17h19": a hora de Brasília, com "h" entre hora e minuto.
 const comHoraEmH = (d: Date) => dataEAsHoraBrt(d).replace(/:(\d{2})$/, 'h$1')
 
-export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>) {
-  const linhas: LinhaDaTela[] = contas.map(c => ({
-    id: c.id,
-    rotulo: `${c.banco} · ${TIPO[c.tipo]}${c.final ? ` · final ${c.final}` : ''}`,
-    sumiuEm: c.ausenteDesde ? diaBrt(c.ausenteDesde) : null,
-    ...titularDaTela(c.titularDocumento, c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined),
-  }))
+/** A marca do grupo já convertido: "Convertido em 17/12/2026 às 16h40 por Maria", na hora de Brasília. Sem o usuário (apagado depois da conversão), sem o "por". */
+export const marcaDaConversao = (em: Date, por: string | null) => `Convertido em ${comHoraEmH(em)}${por ? ` por ${por}` : ''}`
+
+/** `travasPorLinha`: o outro grupo com "Sim" em cada pergunta, por id de linha (`travasDoGrupo`); linha sem entrada não tem trava. */
+export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>, travasPorLinha: ReadonlyMap<string, TravasDaConta>) {
+  const linhas: LinhaDaTela[] = contas.map(c => {
+    const conhecido = c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined
+    const trava = travasPorLinha.get(c.id) ?? SEM_TRAVAS
+    const estado = estadoDaConta({ ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null })
+    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela.
+    const recebeResposta = estado !== 'sumiu' && estado !== 'titular_outra_rede' && estado !== 'sem_perguntas'
+    return {
+      id: c.id,
+      rotulo: `${c.banco} · ${TIPO[c.tipo]}${c.final ? ` · final ${c.final}` : ''}`,
+      sumiuEm: c.ausenteDesde ? diaBrt(c.ausenteDesde) : null,
+      ...titularDaTela(c.titularDocumento, conhecido),
+      estado,
+      semPerguntas: estado === 'sem_perguntas' ? SEM_PERGUNTAS[c.tipo] ?? null : null,
+      guardadas: estado === 'sumiu' ? respostasEmTexto(c) : estado === 'titular_outra_rede' ? { despesa: NAO_ENTRA, pix: NAO_ENTRA } : null,
+      travadas: recebeResposta ? { despesa: travadaEmTexto('Em Despesas de', trava.despesa), pix: travadaEmTexto('No PIX de', trava.pix) } : NENHUMA_TRAVADA,
+      resposta: { despesa: c.respondidoEm ? c.despesa : null, desde: c.despesaDesde, pix: c.respondidoEm ? c.pix : null, custo: custoDoCampo(c.pixCustoTaxa) },
+    }
+  })
   // A hora da leitura é a da conta vista ou a da conta marcada como sumida: as duas gravam na hora de ler.
   const horas = contas.flatMap(c => [c.vistaEm, c.ausenteDesde]).filter((d): d is Date => d !== null)
   return {

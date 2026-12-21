@@ -21,6 +21,8 @@ import { cnpjsDoGrupo } from '@/lib/grupo'
 import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirCnpjValido, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
 import { CHAVE_GRUPO_VARIOS_CNPJS, CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { FRASE_PEDIDO_INCOMPLETO, fraseDaTrava } from '@/lib/open-finance-por-conta'
+import { grupoComSimNosIds } from '@/lib/open-finance-respostas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { prepararLojaNova } from '@/lib/loja-nova'
 import { geocodificarSeInformado } from '@/lib/frete'
@@ -204,9 +206,6 @@ type EditarGrupoInput = Omit<GrupoInput, 'cnpj' | 'razaoSocial' | 'enderecoSede'
   cnpjNovo?: Record<keyof DadosDoCnpj, string> | null
 }
 
-// Só chega a uma tela aberta antes desta versão ou a um pedido forjado: a tela manda sempre `cnpjs`, com os 5 dados de cada CNPJ.
-const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
-
 /**
  * Os 5 dados da empresa de um CNPJ do pedido, campo a campo. Campo que não é texto (ausente, nulo, número) recusa o pedido inteiro: nunca vira `null`,
  * que apagaria o dado salvo. Texto vazio apaga, de propósito: foi a pessoa que esvaziou o campo.
@@ -270,6 +269,11 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
   await db.transaction(async tx => {
     // Tranca o grupo e só então lê os CNPJs: o que outra gravação criou enquanto este pedido esperava já conta (achado do Unblocked no #828).
     const grupo = await travarGrupo(tx, id)
+    // Conta que outro grupo já tem em "Sim" no PIX não entra pelos IDs: os PIX dela se dividiriam entre os dois (L3). Recusa o Salvar inteiro.
+    if (idsPix.ids !== undefined) {
+      const outroGrupo = await grupoComSimNosIds(tx, grupo.id, idsPix.ids)
+      if (outroGrupo !== null) throw new RecusaUsuario(fraseDaTrava('pix', outroGrupo))
+    }
     const linhas = await cnpjsDoGrupo(grupo.contaId, grupo.id, tx)
     // Com 1 CNPJ, o espelho da 0253 regrava a linha do CNPJ com o que está em `grupos` quando o update leva `ativo` ou os dados fiscais. A linha é
     // a verdade: o grupo recebe a cópia dela antes, para o update não desfazer um conserto feito só na linha, e os CNPJs editados vão por último.

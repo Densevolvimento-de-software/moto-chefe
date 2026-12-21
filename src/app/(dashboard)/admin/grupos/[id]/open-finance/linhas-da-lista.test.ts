@@ -3,17 +3,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
-import { resumoDaLista } from './linhas-da-lista'
+import { fraseDaTrava, respostaDoPedido, type TravasDaConta } from '@/lib/open-finance-por-conta'
+import { marcaDaConversao, resumoDaLista } from './linhas-da-lista'
 
 const CNPJ_DA_REDE = '11222333000181'
 const CNPJ_DE_FORA = '45997418000153'
 const CPF = '52998224725'
 const VISTA = new Date('2026-12-16T20:19:00Z')
 
+// Sem resposta gravada: o que a leitura cria (as colunas de resposta nascem em "Não", sem `respondido_em`).
 const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
-  ({ id: 'a', banco: 'Banco Ficticio', tipo: 'corrente', final: '2468', titularDocumento: null, vistaEm: VISTA, ausenteDesde: null, ...o })
+  ({ id: 'a', banco: 'Banco Ficticio', tipo: 'corrente', final: '2468', titularDocumento: null, vistaEm: VISTA, ausenteDesde: null,
+    pix: false, despesa: false, despesaDesde: null, pixCustoTaxa: '0.000000', respondidoEm: null, ...o })
+const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
 const conhecidos = (...pares: [string, TitularConhecido][]) => new Map(pares)
-const primeira = (c: ContaGuardada, c2: ReadonlyMap<string, TitularConhecido> = conhecidos()) => resumoDaLista([c], c2).linhas[0]
+const NINGUEM: TravasDaConta = { pix: null, despesa: null }
+const SUL = { grupo: 'Grupo Sul', rede: 'Exemplo' }
+const NORTE = { grupo: 'Grupo Norte', rede: 'Outra' }
+// As travas de uma linha só: a página as traz por id de linha.
+const travas = (c: ContaGuardada, t: TravasDaConta) => new Map([[c.id, t]])
+const primeira = (c: ContaGuardada, c2: ReadonlyMap<string, TitularConhecido> = conhecidos(), t: TravasDaConta = NINGUEM) => resumoDaLista([c], c2, travas(c, t)).linhas[0]
 
 test('o rótulo traz banco, tipo e final; sem final, nada de "final"', () => {
   assert.equal(primeira(conta()).rotulo, 'Banco Ficticio · Corrente · final 2468')
@@ -54,7 +63,7 @@ test('conta sumida às 23h30 de Brasília traz o dia de Brasília, e não o do U
 })
 
 test('as contas sumidas ficam na lista e não entram na contagem de presentes', () => {
-  const r = resumoDaLista([conta({ id: 'a' }), conta({ id: 'b', ausenteDesde: VISTA }), conta({ id: 'c' })], conhecidos())
+  const r = resumoDaLista([conta({ id: 'a' }), conta({ id: 'b', ausenteDesde: VISTA }), conta({ id: 'c' })], conhecidos(), new Map())
   assert.deepEqual(r.linhas.map(l => l.id), ['a', 'b', 'c'])
   assert.equal(r.presentes, 2)
 })
@@ -63,7 +72,157 @@ test('a última leitura é a mais nova entre as horas vistas e as de ausência, 
   const r = resumoDaLista([
     conta({ id: 'a', vistaEm: new Date('2026-12-16T20:19:00Z') }),
     conta({ id: 'b', vistaEm: new Date('2026-12-15T10:00:00Z'), ausenteDesde: new Date('2026-12-17T02:30:00Z') }),
-  ], conhecidos())
+  ], conhecidos(), new Map())
   assert.equal(r.ultimaLeitura, '16/12/2026 às 23h30')
-  assert.equal(resumoDaLista([], conhecidos()).ultimaLeitura, null)
+  assert.equal(resumoDaLista([], conhecidos(), new Map()).ultimaLeitura, null)
+})
+
+// Cenário 24 (puro): o que a tela escreve no lugar das perguntas, e o que ela começa respondido.
+test('conta corrente nova: com perguntas, sem nada escolhido e com o estado "nova, sem resposta"', () => {
+  const l = primeira(conta())
+  assert.equal(l.estado, 'nova_sem_resposta')
+  assert.equal(l.semPerguntas, null)
+  assert.equal(l.guardadas, null)
+  assert.deepEqual(l.travadas, { despesa: null, pix: null })
+  assert.deepEqual(l.resposta, { despesa: null, desde: null, pix: null, custo: '0,00' })
+})
+
+test('conta corrente respondida: a tela começa com o que está gravado, a data em AAAA-MM-DD e o custo em % com vírgula', () => {
+  const l = primeira(respondida({ despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }))
+  assert.equal(l.estado, 'respondida')
+  assert.equal(l.guardadas, null)
+  assert.deepEqual(l.resposta, { despesa: true, desde: '2026-01-01', pix: true, custo: '0,80' })
+  assert.deepEqual(primeira(respondida()).resposta, { despesa: false, desde: null, pix: false, custo: '0,00' })
+})
+
+test('poupança e cartão: uma frase no lugar das perguntas, mesmo respondidos, e sem Sim/Não', () => {
+  for (const [tipo, frase] of [['poupanca', 'poupança fica fora'], ['cartao', 'aparece em Cartões']] as const) {
+    const l = primeira(respondida({ tipo }))
+    assert.equal(l.estado, 'sem_perguntas')
+    assert.equal(l.semPerguntas, frase)
+    assert.equal(l.guardadas, null)
+  }
+})
+
+test('conta sumida: as respostas guardadas em texto, sem perguntas; a sem resposta e a "Não" dizem "Não entra"', () => {
+  const sumida = { ausenteDesde: VISTA }
+  const completa = primeira(respondida({ ...sumida, despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }))
+  assert.equal(completa.estado, 'sumiu')
+  assert.equal(completa.semPerguntas, null)
+  assert.deepEqual(completa.guardadas, { despesa: 'Sim, desde 01/01/2026 (guardado)', pix: 'Sim, custo 0,80% (guardado)' })
+  assert.deepEqual(primeira(respondida({ ...sumida, despesa: true })).guardadas?.despesa, 'Sim (guardado)')
+  assert.deepEqual(primeira(respondida(sumida)).guardadas, { despesa: 'Não entra', pix: 'Não entra' })
+  assert.deepEqual(primeira(conta(sumida)).guardadas, { despesa: 'Não entra', pix: 'Não entra' })
+})
+
+test('titular de outra Rede: "Não entra" nas duas perguntas, sem perguntas e sem as respostas guardadas', () => {
+  const l = primeira(respondida({ titularDocumento: CNPJ_DE_FORA, despesa: true, despesaDesde: '2026-01-01' }), conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }]))
+  assert.equal(l.estado, 'titular_outra_rede')
+  assert.deepEqual(l.guardadas, { despesa: 'Não entra', pix: 'Não entra' })
+  assert.equal(l.semPerguntas, null)
+})
+
+test('titular da própria Rede e titular fora do MOVA seguem com as perguntas', () => {
+  const rede = primeira(conta({ titularDocumento: CNPJ_DA_REDE }), conhecidos([CNPJ_DA_REDE, { tipo: 'rede', razaoSocial: null }]))
+  const fora = primeira(conta({ titularDocumento: CNPJ_DE_FORA }))
+  assert.deepEqual([rede.estado, rede.guardadas, fora.estado, fora.guardadas], ['nova_sem_resposta', null, 'nova_sem_resposta', null])
+})
+
+test('a ordem dos estados é a do servidor: poupança sumida segue "fora" e titular de outra Rede sumido segue "Não entra"', () => {
+  const poupanca = primeira(respondida({ tipo: 'poupanca', ausenteDesde: VISTA }))
+  assert.deepEqual([poupanca.estado, poupanca.semPerguntas, poupanca.guardadas], ['sem_perguntas', 'poupança fica fora', null])
+  const alheia = primeira(respondida({ titularDocumento: CNPJ_DE_FORA, ausenteDesde: VISTA, despesa: true }), conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }]))
+  assert.deepEqual([alheia.estado, alheia.guardadas], ['titular_outra_rede', { despesa: 'Não entra', pix: 'Não entra' }])
+})
+
+// Tela e servidor decidem pela mesma regra: a linha só tem Sim/Não quando um pedido certo seria aceito por `respostaDoPedido`.
+test('a tela oferece as perguntas exatamente quando o servidor aceita responder, em todas as combinações de tipo, sumida, respondida e titular', () => {
+  const alheio = conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }])
+  for (const tipo of ['corrente', 'poupanca', 'cartao'] as const) {
+    for (const ausenteDesde of [null, VISTA]) {
+      for (const respondidoEm of [null, VISTA]) {
+        for (const titularDocumento of [null, CNPJ_DE_FORA]) {
+          const c = conta({ tipo, ausenteDesde, respondidoEm, titularDocumento })
+          const l = primeira(c, alheio)
+          const servidorAceita = respostaDoPedido({ despesa: false, pix: false }, { ...c, titularDeOutraRede: titularDocumento !== null }, { pix: null, despesa: null }).ok
+          assert.equal(l.semPerguntas === null && l.guardadas === null, servidorAceita, JSON.stringify({ tipo, sumida: !!ausenteDesde, respondida: !!respondidoEm, alheio: !!titularDocumento }))
+        }
+      }
+    }
+  }
+})
+
+// Cenário 26 (puro): a pergunta que outro grupo já tem em "Sim" vira o texto do protótipo, só nela; a outra segue respondível.
+test('conta com "Sim" no PIX de outro grupo: o texto "No PIX de <grupo> (Rede <nome>)" no lugar do PIX, e a despesa segue respondível', () => {
+  const l = primeira(conta(), conhecidos(), { pix: SUL, despesa: null })
+  assert.deepEqual(l.travadas, { despesa: null, pix: 'No PIX de Grupo Sul (Rede Exemplo)' })
+  assert.equal(l.estado, 'travada_outro_grupo')
+  assert.deepEqual([l.semPerguntas, l.guardadas], [null, null])
+})
+
+test('conta com "Sim" em Despesas de outro grupo: o texto "Em Despesas de <grupo> (Rede <nome>)" no lugar de Despesas, e o PIX segue respondível', () => {
+  const l = primeira(conta(), conhecidos(), { pix: null, despesa: NORTE })
+  assert.deepEqual(l.travadas, { despesa: 'Em Despesas de Grupo Norte (Rede Outra)', pix: null })
+  assert.equal(l.estado, 'travada_outro_grupo')
+})
+
+test('cada pergunta traz o seu grupo: o PIX pode estar num grupo e Despesas em outro', () => {
+  const l = primeira(conta(), conhecidos(), { pix: SUL, despesa: NORTE })
+  assert.deepEqual(l.travadas, { despesa: 'Em Despesas de Grupo Norte (Rede Outra)', pix: 'No PIX de Grupo Sul (Rede Exemplo)' })
+})
+
+test('a conta já respondida neste grupo segue "respondida" e mostra a pergunta travada, com as respostas gravadas intactas', () => {
+  const l = primeira(respondida({ despesa: true, despesaDesde: '2026-01-01' }), conhecidos(), { pix: SUL, despesa: null })
+  assert.equal(l.estado, 'respondida')
+  assert.equal(l.travadas.pix, 'No PIX de Grupo Sul (Rede Exemplo)')
+  assert.deepEqual(l.resposta, { despesa: true, desde: '2026-01-01', pix: false, custo: '0,00' })
+})
+
+test('só a conta que recebe resposta mostra a trava: sumida, de titular de outra Rede, poupança e cartão não levam o nome do outro grupo à tela', () => {
+  const alheio = conhecidos([CNPJ_DE_FORA, { tipo: 'outra_rede', rede: 'Rede Outra' }])
+  const casos = [
+    respondida({ ausenteDesde: VISTA }),
+    respondida({ titularDocumento: CNPJ_DE_FORA }),
+    respondida({ tipo: 'poupanca' }),
+    conta({ tipo: 'cartao' }),
+  ]
+  for (const c of casos) {
+    const l = primeira(c, alheio, { pix: SUL, despesa: NORTE })
+    assert.deepEqual(l.travadas, { despesa: null, pix: null }, c.tipo)
+    assert.equal(JSON.stringify(l).includes('Grupo Sul') || JSON.stringify(l).includes('Grupo Norte'), false, 'o nome do outro grupo não sai na linha')
+  }
+})
+
+test('a trava de uma linha não vai para a outra: cada conta traz só a dela', () => {
+  const [a, b] = [conta({ id: 'a' }), conta({ id: 'b' })]
+  const r = resumoDaLista([a, b], conhecidos(), travas(a, { pix: SUL, despesa: null }))
+  assert.deepEqual(r.linhas.map(l => [l.id, l.travadas.pix, l.estado]), [['a', 'No PIX de Grupo Sul (Rede Exemplo)', 'travada_outro_grupo'], ['b', null, 'nova_sem_resposta']])
+})
+
+// Tela e servidor decidem pela mesma informação: a pergunta aparece travada exatamente quando o servidor recusa o "Sim" nela, e com o mesmo grupo.
+test('a pergunta aparece travada exatamente quando o servidor recusa o "Sim" nela, com o mesmo grupo', () => {
+  const c = respondida({ despesa: true, despesaDesde: '2026-01-01' })
+  for (const pix of [null, SUL]) {
+    for (const despesa of [null, NORTE]) {
+      const l = primeira(c, conhecidos(), { pix, despesa })
+      const servidor = { pix: pix?.grupo ?? null, despesa: despesa?.grupo ?? null }
+      const recusa = (pedido: object) => { const r = respostaDoPedido(pedido, { ...c, titularDeOutraRede: false }, servidor); return r.ok ? null : r.erro }
+      const dados = JSON.stringify({ pix, despesa })
+      assert.equal(recusa({ despesa: false, pix: true, custo: '0' }), pix ? fraseDaTrava('pix', pix.grupo) : null, dados)
+      assert.equal(recusa({ despesa: true, despesaDesde: '2026-02-01', pix: false }), despesa ? fraseDaTrava('despesa', despesa.grupo) : null, dados)
+      assert.equal(l.travadas.pix !== null, pix !== null, dados)
+      assert.equal(l.travadas.despesa !== null, despesa !== null, dados)
+    }
+  }
+})
+
+// A marca do grupo já convertido (D2 do protótipo do 4c): quando e por quem, no horário de Brasília.
+test('a marca da conversão diz quando e por quem, na hora de Brasília', () => {
+  assert.equal(marcaDaConversao(new Date('2026-12-17T19:40:00Z'), 'Admin Exemplo'), 'Convertido em 17/12/2026 às 16h40 por Admin Exemplo')
+  // 23h30 de Brasília já é o dia seguinte em UTC.
+  assert.equal(marcaDaConversao(new Date('2026-12-18T02:30:00Z'), 'Admin Exemplo'), 'Convertido em 17/12/2026 às 23h30 por Admin Exemplo')
+})
+
+test('a marca da conversão sem o usuário (apagado depois) diz só quando', () => {
+  assert.equal(marcaDaConversao(new Date('2026-12-17T19:40:00Z'), null), 'Convertido em 17/12/2026 às 16h40')
 })

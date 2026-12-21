@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   CAMINHOS_DE_EMPRESA_JSON, CEP_NO_LUGAR_DE_CIDADE, COLUNAS, COLUNAS_DE_VOCABULARIO, criadaPorMigracao, JSON_COLUNAS, tipoFalsoDaChavePix,
 } from './anonimizacao-catalogo'
@@ -18,6 +20,28 @@ test('tipoFalsoDaChavePix: tipo conhecido vira o falso do tipo; o resto vira cha
 
 test('cnpjs_grupo.email_contador tem a mesma regra de grupos.email_contador (0227 copia uma na outra)', () => {
   assert.deepEqual(COLUNAS['cnpjs_grupo.email_contador'], COLUNAS['grupos.email_contador'])
+})
+
+test('o id da conexão do mcp.ai (item_mcpai, 0264) é id externo, como o id da conta: a cópia do staging não leva o valor real', () => {
+  assert.deepEqual(COLUNAS['open_finance_contas.item_mcpai'], { k: 'mapa', tipo: 'id_externo' })
+  assert.deepEqual(COLUNAS['open_finance_contas.item_mcpai'], COLUNAS['open_finance_contas.conta_mcpai'])
+})
+
+test('a observação da saída do banco (0266) é texto livre, como a observação de contas_pagar: a cópia do staging não leva o texto do operador', () => {
+  assert.deepEqual(COLUNAS['despesas_open_finance.observacao'], { k: 'texto' })
+  assert.deepEqual(COLUNAS['despesas_open_finance.observacao'], COLUNAS['contas_pagar.observacao'])
+})
+
+test('toda coluna observacao* declarada no schema do Drizzle tem regra no catálogo', () => {
+  const schema = readFileSync(join(process.cwd(), 'src/lib/db/schema.ts'), 'utf8')
+  const semRegra: string[] = []
+  let tabela = ''
+  for (const linha of schema.split('\n')) {
+    tabela = linha.match(/pgTable\(\s*'([a-z0-9_]+)'/)?.[1] ?? tabela
+    const coluna = linha.match(/text\('(observacao[a-z0-9_]*)'\)/)?.[1]
+    if (coluna && !COLUNAS[`${tabela}.${coluna}`]) semRegra.push(`${tabela}.${coluna}`)
+  }
+  assert.deepEqual(semRegra, [])
 })
 
 test('chassi da OS e do cupom ficam mantidos por decisão, com motivo', () => {

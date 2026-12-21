@@ -2,7 +2,8 @@
 // open_finance_contas e passa a linha com as travas e a outra Rede já calculadas; a data entra por parâmetro.
 import type { openFinanceContas } from '@/lib/db/schema'
 import { custoPixDoCampo } from './custo-pix'
-import { diaValido } from './data-venda'
+import { diaValido, hojeBrt } from './data-venda'
+import { desdeDoSync, HISTORICO_DESDE, MARGEM_SYNC_DIAS } from './sync-incremental'
 
 type LinhaDaConta = typeof openFinanceContas.$inferSelect
 
@@ -37,16 +38,96 @@ export function contaEntraNoPix(c: ContaDoGrupo): boolean {
   return estadoDaConta(c) === 'respondida' && c.pix
 }
 
+/** Despesas lê a conta: "Sim" numa conta respondida e presente, de qualquer dia (o dia de cada saída é decidido por `contaEntraEmDespesas`). */
+export function contaLidaEmDespesas(c: ContaDoGrupo): boolean {
+  return estadoDaConta(c) === 'respondida' && c.despesa
+}
+
 /**
  * Entra em Despesas: "Sim" e a data do lançamento a partir de `despesa_desde` (nulo = desde o começo). `data` e
  * `despesaDesde` são YYYY-MM-DD: texto nessa forma compara em ordem de data, sem fuso.
  */
 export function contaEntraEmDespesas(c: ContaDoGrupo, data: string): boolean {
-  return estadoDaConta(c) === 'respondida' && c.despesa && (c.despesaDesde === null || data >= c.despesaDesde)
+  return contaLidaEmDespesas(c) && (c.despesaDesde === null || data >= c.despesaDesde)
+}
+
+/**
+ * O dia (YYYY-MM-DD) de uma saída do extrato, para `contaEntraEmDespesas`. A data do mcp.ai pode vir só com o dia ("2026-12-10") ou com hora e fuso: o dia sem hora
+ * já é o dia (passar por `new Date` o levaria à meia-noite UTC, 21h do dia anterior em Brasília); com hora vale o dia de Brasília.
+ */
+export function diaDaSaida(data: string): string {
+  return diaValido(data) ? data : hojeBrt(new Date(data))
+}
+
+/** A conta guardada do grupo mais o id dela no mcp.ai. */
+export type ContaDoSync = ContaDoGrupo & { contaMcpai: string }
+
+/** A linha guardada como o PIX a lê: a conta do grupo mais o id dela no mcp.ai e até quando o PIX já a leu (`pix_lido_em`, nulo = nunca). */
+export type ContaDoPix = ContaDoSync & { pixLidoEm: Date | null }
+
+/** A linha guardada como Despesas a lê: a conta do grupo mais o id dela no mcp.ai e até quando Despesas já a leu (`despesa_lida_em`, nulo = nunca). */
+export type ContaDeDespesas = ContaDoSync & { despesaLidaEm: Date | null }
+
+/**
+ * As contas que um sync por conta lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou e que
+ * `entra` aceita. Quem decide se a conta é corrente, está presente e foi respondida é o `entra` de quem chama (`contaEntraNoPix` no PIX, `contaLidaEmDespesas` em
+ * Despesas); por esta função ficam fora só a poupança ao vivo e a conta ao vivo sem linha guardada (linha guardada que não veio ao vivo não tem o que ler).
+ * A janela é a da margem sobre a marca da conta (`marca`), como no sync de hoje; sem marca, o histórico. `piso` é o dia a partir do qual a conta não tem o que ler
+ * (o "Desde" de Despesas): só avança a janela, nunca a recua.
+ * A ordem do mapa é a da leitura: da marca mais antiga para a mais nova e, por último, a sem marca, que lê o histórico e demora mais. Assim, se um corte por
+ * tempo interromper o sync, as contas que só precisam da janela curta já estão gravadas e marcadas, e a próxima atualização começa pelas que ficaram para trás.
+ */
+export function janelasPorConta<C extends ContaDoSync>(
+  vivas: readonly { id: string; subtype?: string }[],
+  guardadas: readonly C[],
+  { entra, marca, piso }: { entra: (c: C) => boolean; marca: (c: C) => Date | null; piso?: (c: C) => Date | null },
+): Map<string, Date> {
+  const porId = new Map(guardadas.map(g => [g.contaMcpai, g]))
+  const lidas: C[] = []
+  for (const viva of vivas) {
+    const guardada = porId.get(viva.id)
+    if (guardada && viva.subtype !== 'SAVINGS_ACCOUNT' && entra(guardada)) lidas.push(guardada)
+  }
+  // Sem marca vale como "mais nova" só para a ordem; a janela dela continua sendo o histórico.
+  const quando = (c: C) => marca(c)?.getTime() ?? Number.MAX_SAFE_INTEGER
+  lidas.sort((a, b) => quando(a) - quando(b))
+  const janela = (c: C) => {
+    const dePorMarca = desdeDoSync(marca(c), MARGEM_SYNC_DIAS, HISTORICO_DESDE)
+    const pisoDaConta = piso?.(c)
+    return pisoDaConta && pisoDaConta > dePorMarca ? pisoDaConta : dePorMarca
+  }
+  return new Map(lidas.map(c => [c.contaMcpai, janela(c)]))
+}
+
+/** As contas que o PIX lê e a janela de cada uma: "Sim" no PIX numa conta respondida e presente, desde a marca `pix_lido_em`. */
+export const janelasDoPix = (vivas: readonly { id: string; subtype?: string }[], guardadas: readonly ContaDoPix[]) =>
+  janelasPorConta(vivas, guardadas, { entra: contaEntraNoPix, marca: c => c.pixLidoEm })
+
+/**
+ * As contas que Despesas lê e a janela de cada uma: "Sim" em Despesas numa conta respondida e presente, desde a marca `despesa_lida_em` e nunca antes do "Desde".
+ * O piso é a meia-noite UTC do dia do "Desde", 3h antes do dia de Brasília: o extrato com a data só com o dia vira meia-noite UTC no corte da leitura, e um piso mais
+ * tarde a deixaria de fora; a saída das 21h à meia-noite do dia anterior que sobra aqui é recusada pelo dia dela (`contaEntraEmDespesas`). `completo` ignora as marcas.
+ */
+export const janelasDeDespesas = (vivas: readonly { id: string; subtype?: string }[], guardadas: readonly ContaDeDespesas[], completo = false) =>
+  janelasPorConta(vivas, guardadas, {
+    entra: contaLidaEmDespesas,
+    marca: c => (completo ? null : c.despesaLidaEm),
+    piso: c => (c.despesaDesde === null ? null : new Date(`${c.despesaDesde}T00:00:00.000Z`)),
+  })
+
+/**
+ * O Salvar zera a marca de Despesas quando a conta passa a ler o que a marca já deu por lido: de "Não" para "Sim", ou "Desde" mais cedo (vazio = desde o começo).
+ * "Sim" que continua "Sim" com o mesmo "Desde" (só o custo do PIX mudou) ou com um "Desde" mais tarde mantém a marca: o que já entrou antes dele fica.
+ */
+export function despesaPedeLerDeNovo(antes: Pick<RespostaDaConta, 'despesa' | 'despesaDesde'>, depois: Pick<RespostaDaConta, 'despesa' | 'despesaDesde'>): boolean {
+  if (!depois.despesa) return false
+  if (!antes.despesa) return true
+  if (depois.despesaDesde === null) return antes.despesaDesde !== null
+  return antes.despesaDesde !== null && depois.despesaDesde < antes.despesaDesde
 }
 
 // Teto da conta, e não o de custoPixDoCampo (99,99%): um "20" digitado no lugar de "0,20" ficaria gravado em cada PIX.
-const TETO_CUSTO_DA_CONTA = 0.1
+export const TETO_CUSTO_DA_CONTA = 0.1
 
 /** Frase da tela quando o custo da conta sai da faixa (texto do protótipo aprovado). */
 export const CUSTO_DA_CONTA_FORA_DA_FAIXA = 'O custo do PIX vai de 0% a 10%.'
@@ -59,8 +140,10 @@ export function custoDaContaDoCampo(texto: string): number | null {
 
 export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
 export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
-// Mesma frase do Editar grupo (grupos/actions.ts): pedido que a tela não monta (campo de outro tipo, conta que não aceita resposta).
+// Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+// Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
+export const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
 
 /** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
 export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string {
@@ -69,6 +152,12 @@ export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string
 
 /** Nome do outro grupo que já tem "Sim" na mesma conta, por pergunta; null quando nenhum tem. */
 export type GrupoComSim = { pix: string | null; despesa: string | null }
+
+/** O outro grupo que já tem "Sim" na conta e a Rede dele. Só os dois nomes: nunca a loja, o CNPJ nem o titular dele. */
+export type OutroGrupoComSim = { grupo: string; rede: string }
+
+/** O que a página do Admin Geral sabe de cada linha: o outro grupo com "Sim" em cada pergunta; null quando nenhum tem. */
+export type TravasDaConta = { pix: OutroGrupoComSim | null; despesa: OutroGrupoComSim | null }
 
 /** O que o Salvar grava. Sem `pixCustoTaxa`, o custo guardado fica como está (PIX "Não" guarda o custo, P4). */
 export type RespostaDaConta = { despesa: boolean; despesaDesde: string | null; pix: boolean; pixCustoTaxa?: string }
@@ -80,8 +169,9 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
- * nunca entra. O servidor decide por esta função, e a tela do Salvar deve usar a mesma. `conta` é a linha como estava guardada: a data só pode ficar nula
- * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo.
+ * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
+ * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo; a pergunta travada
+ * por outro grupo mantém o que está guardado.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
   const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
@@ -105,7 +195,15 @@ export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, gru
     }
   }
 
-  const resposta: RespostaDaConta = { despesa, despesaDesde: desde, pix }
+  // Pergunta travada por outro grupo: o "Não" que a tela manda nela é só enchimento (ela não mostra Sim/Não), e gravá-lo apagaria o "Sim" guardado da linha
+  // legado (a conta que já estava nos dois grupos). O "Sim" pedido nela já foi recusado: aqui só sobra manter o que está guardado.
+  const travadaPix = grupoComSim.pix !== null
+  const travadaDespesa = grupoComSim.despesa !== null
+  const resposta: RespostaDaConta = {
+    despesa: travadaDespesa ? conta.despesa : despesa,
+    despesaDesde: travadaDespesa ? conta.despesaDesde : desde,
+    pix: travadaPix ? conta.pix : pix,
+  }
   if (pix) {
     if (grupoComSim.pix !== null) return recusa(fraseDaTrava('pix', grupoComSim.pix))
     const taxa = typeof custo === 'string' ? custoDaContaDoCampo(custo) : null

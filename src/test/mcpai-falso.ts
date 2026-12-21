@@ -17,9 +17,14 @@ export type CenarioMcpai = {
   cartoes?: { faturas?: unknown[]; lancamentos?: unknown[] }
   /** Extrato por conta (list_transactions); a conta que não está aqui cai nos lançamentos de `cartoes`. */
   extratos?: Record<string, unknown[]>
+  /** Contas cujo extrato volta vazio e com aviso do provedor na página 1: o mcp.ai não respondeu, e o sync a pula. */
+  extratoPulado?: string[]
+  /** Contas cuja leitura do extrato cai: o pedido chega ao falso (e fica em `chamadas`), mas a resposta nunca volta (a rede caiu). */
+  extratoCai?: string[]
 }
 
-export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string; url: string; contaIds?: string[] }
+/** `from`: o início do período pedido no extrato (list_transactions), como o sync o mandou. */
+export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string; url: string; contaIds?: string[]; from?: string }
 
 const sse = (corpo: unknown, sessao?: string) => new Response(
   `event: message\ndata: ${JSON.stringify(corpo)}\n\n`,
@@ -46,12 +51,12 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
     const corpo = JSON.parse(String(req?.body ?? '{}')) as {
       id: number
       method: string
-      params?: { name?: string; arguments?: { type?: 'BANK' | 'CREDIT'; account_id?: string; account_ids?: string[] } }
+      params?: { name?: string; arguments?: { type?: 'BANK' | 'CREDIT'; account_id?: string; account_ids?: string[]; from?: string } }
     }
     const ferramenta = corpo.params?.name
     const argumentos = corpo.params?.arguments
     const contaIds = argumentos?.account_ids ?? (argumentos?.account_id ? [argumentos.account_id] : undefined)
-    chamadas.push({ metodo: corpo.method, ferramenta, tipo: argumentos?.type, url: String(alvo), contaIds })
+    chamadas.push({ metodo: corpo.method, ferramenta, tipo: argumentos?.type, url: String(alvo), contaIds, ...(argumentos?.from ? { from: argumentos.from } : {}) })
 
     if (corpo.method === 'initialize') {
       if (cenario.demora === 'initialize') return naoResponde(req)
@@ -86,7 +91,10 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
 
     if (ferramenta === 'openfinance_list_credit_card_bills') return resultado(corpo.id, { results: cenario.cartoes?.faturas ?? [] })
     if (ferramenta === 'openfinance_list_transactions') {
-      const lancamentos = cenario.extratos?.[argumentos?.account_id ?? ''] ?? cenario.cartoes?.lancamentos ?? []
+      const conta = argumentos?.account_id ?? ''
+      if (cenario.extratoCai?.includes(conta)) throw new Error('a rede caiu')
+      if (cenario.extratoPulado?.includes(conta)) return resultado(corpo.id, { total: 0, totalPages: 1, results: [], warning: 'incidente do provedor' })
+      const lancamentos = cenario.extratos?.[conta] ?? cenario.cartoes?.lancamentos ?? []
       return resultado(corpo.id, { total: lancamentos.length, totalPages: 1, results: lancamentos })
     }
 

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
 import { botao, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { textoVisivel } from '@/test/texto-visivel'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -34,8 +35,6 @@ const nota: NotaResumo = {
   linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null, chave: null, devolucaoViva: false, temDadosDaVenda: true,
 }
 
-/** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/ |&nbsp;/g, ' ').replace(/\s+/g, ' ')
 const textoDoCard = (podeAdministrar: boolean) =>
   textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', onAtualizada: () => {} })))
 
