@@ -7,7 +7,9 @@ import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from '@/lib/notagateway/transporte'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
-import { clicar, digitar, digitarTexto } from '@/test/eventos-dom'
+import { clicar, digitar, digitarTexto, escolher } from '@/test/eventos-dom'
+import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { ehRecusada } from '@/lib/notagateway/status'
 
 const { dom, desmontar } = montarDom()
 after(desmontar)
@@ -63,6 +65,7 @@ const acoesInesperadas = () => ({
   previsualizarNfePropriaAction: async () => preview as PreviaNfe,
   transmitirNfePropriaAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
   corrigirEReenviarNfAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
+  consultarNfePropriaAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
 })
 let acoes = acoesInesperadas()
 // Um só mock de módulo para o arquivo todo; cada teste troca só as ações que espera.
@@ -72,7 +75,8 @@ before(() => {
     previsualizarNfePropriaAction: (...args: unknown[]) => (acoes.previsualizarNfePropriaAction as (...a: unknown[]) => Promise<PreviaNfe>)(...args),
     transmitirNfePropriaAction: (...args: unknown[]) => acoes.transmitirNfePropriaAction(...args),
     corrigirEReenviarNfAction: (...args: unknown[]) => acoes.corrigirEReenviarNfAction(...args),
-    consultarNfePropriaAction: unexpectedAction, salvarFichaMotoAction: unexpectedAction,
+    consultarNfePropriaAction: (...args: unknown[]) => acoes.consultarNfePropriaAction(...args),
+    salvarFichaMotoAction: unexpectedAction,
     salvarCestMotoAction: unexpectedAction, cancelarNfePropriaAction: unexpectedAction,
     cancelarNfeExtemporaneaAction: unexpectedAction, descartarTentativaAction: unexpectedAction,
   } }))
@@ -588,6 +592,316 @@ test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o 
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.equal(chamadas[0][3], 'GARANTIA DA LOJA')
+})
+
+// ─── #991: a nota recusada de novo parte do cadastro que o reenvio gravou ──────────────────────────────────────────────
+type PreviaOk = Extract<PreviaNfe, { ok: true }>
+
+// Simula o servidor: o reenvio grava a correção na venda antes de transmitir, e a prévia seguinte lê o que ficou gravado.
+// `seguintes` são as notas que o 1º, o 2º... reenvio devolvem; `null` é o reenvio que grava a correção e volta só com o erro, sem nota.
+// `ajusta` muda o que a prévia da n-ésima leitura traz além do cadastro.
+function servidorQueGravaNoReenvio(base: PreviaOk, inicial: NotaResumo, seguintes: (NotaResumo | null)[], ajusta: (leitura: number) => Partial<PreviaOk> = () => ({})) {
+  let cadastro = base.correcao
+  let nota = inicial
+  let leituras = 0
+  const envios: unknown[][] = []
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => ({ ...base, correcao: cadastro, notas: [nota], ...ajusta(++leituras) }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => {
+      envios.push(args)
+      const c = args[1] as CorrecaoNf
+      cadastro = { comprador: { ...cadastro.comprador, ...c.comprador, ...c.ieComprador }, moto: c.moto ?? cadastro.moto }
+      const devolvida = seguintes[envios.length - 1]
+      if (!devolvida) return { ok: false, error: 'não consegui transmitir agora' }
+      nota = devolvida
+      return { ok: !ehRecusada(nota.status), error: 'recusada de novo', nota }
+    } }
+  return { envios }
+}
+const campo = (container: Element, id: string) => container.querySelector<HTMLInputElement>(`#${id}`)
+const correcaoDoEnvio = (envio: unknown[]) => envio[1] as CorrecaoNf
+const recusa806: NotaResumo = { ...recusa478, motivoStatus: '806 - Rejeição: CEST ausente para NCM com ICMS-ST' }
+const recusa999: NotaResumo = { ...recusa478, motivoStatus: '999 - Rejeição: outro motivo' }
+
+test('CPF corrigido na 237 e a mesma nota volta com a 806: o formulário traz o CPF gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa806])
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  await click(/^Cliente/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('endereço e CEST corrigidos e a nota volta com outro código: os campos trazem o gravado e o próximo reenvio leva comprador e moto corrigidos (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa478, [recusa999])
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-cep')!, '37500000')
+  await digitar(campo(container, 'corr-rua')!, 'Rua da correção')
+  await digitar(campo(container, 'corr-cest')!, '2100500')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /999 - Rejeição: outro motivo/)
+  assert.equal(campo(container, 'corr-cep')?.value, '37500000')
+  assert.equal(campo(container, 'corr-rua')?.value, 'Rua da correção')
+  assert.equal(campo(container, 'corr-cest')?.value, '2100500')
+  await click(/^Salvar e reenviar/)
+  const c = correcaoDoEnvio(envios[1])
+  assert.equal(c.comprador?.clienteCep, '37500000')
+  assert.equal(c.comprador?.clienteLogradouro, 'Rua da correção')
+  assert.deepEqual(c.moto, { ncm: '87116000', cest: '2100500' })
+})
+
+test('vendedor corrige a IE e a nota volta com outro código: a IE gravada continua na tela e vai no próximo reenvio (#991)', async () => {
+  const juridica: PreviaOk = { ...previaSemRenave, correcao: { ...previaSemRenave.correcao,
+    comprador: { ...previaSemRenave.correcao.comprador, clienteNome: 'Empresa de teste', clienteCpf: '11222333000181', clienteIndicadorIe: 'nao_contribuinte' } } }
+  const recusa210: NotaResumo = { ...recusa478, motivoStatus: '210 - Rejeição: IE do destinatário inválida' }
+  const recusa728: NotaResumo = { ...recusa478, motivoStatus: '728 - Rejeição: falta a IE do destinatário' }
+  const { envios } = servidorQueGravaNoReenvio(juridica, recusa210, [recusa728])
+  const { container, click } = await abrirPainel(false)
+  await escolher(container.querySelector<HTMLSelectElement>('#corr-ind-ie')!, 'contribuinte')
+  await digitar(campo(container, 'corr-ie')!, '123456789')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /Falta a Inscrição Estadual do cliente/)
+  assert.equal(container.querySelector<HTMLSelectElement>('#corr-ind-ie')?.value, 'contribuinte')
+  assert.equal(campo(container, 'corr-ie')?.value, '123456789')
+  await click(/^Salvar e reenviar/)
+  const c = correcaoDoEnvio(envios[1]).comprador
+  assert.equal(c?.clienteIndicadorIe, 'contribuinte')
+  assert.equal(c?.clienteInscricaoEstadual, '123456789')
+})
+
+for (const [quem, podeAdministrar] of [['admin', true], ['vendedor', false]] as const) {
+  test(`denegada 302, ${quem}: depois da IE escolhida, a nova nota denegada mostra a IE gravada e o próximo envio a leva (#991)`, async () => {
+    const comIe: PreviaOk = { ...previaSemRenave, correcao: { ...previaSemRenave.correcao,
+      comprador: { ...previaSemRenave.correcao.comprador, clienteNome: 'Empresa de teste', clienteCpf: '11222333000181', clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '111222333' } } }
+    const denegada: NotaResumo = { ...recusa478, id: 'nota-denegada', status: 'Denegada', motivoStatus: '302 - Uso Denegado: irregularidade fiscal do destinatário' }
+    const outraDenegada: NotaResumo = { ...denegada, id: 'nota-denegada-2', numero: '651' }
+    const { envios } = servidorQueGravaNoReenvio(comIe, denegada, [outraDenegada])
+    const { container, click } = await abrirPainel(podeAdministrar)
+    await digitar(campo(container, 'corr-ie-numero')!, '444555666')
+    await click(/^Salvar e emitir a nova nota/)
+    assert.match(textoDaTela(container), /Nota nº 651/)
+    assert.equal(container.querySelector<HTMLInputElement>('input[type=radio][value=contribuinte]')?.checked, true)
+    assert.equal(campo(container, 'corr-ie-numero')?.value, '444555666')
+    await click(/^Salvar e emitir a nova nota/)
+    assert.equal(envios.length, 2)
+    assert.deepEqual(correcaoDoEnvio(envios[1]).ieComprador, { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '444555666' })
+  })
+}
+
+test('mesma nota, mesmo código e mesmo texto: o formulário segue com o que foi digitado e o 2º reenvio leva o mesmo (#991)', async () => {
+  // O cadastro gravado é o que foi digitado: o formulário que volta depois do envio mostra o mesmo.
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa237])
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.deepEqual(envios[1][1], envios[0][1])
+})
+
+test('o que o operador digitou fora do cadastro (RENAVE, frete, observação e DIFAL) sobrevive à nova leitura da prévia (#991)', async () => {
+  const base: PreviaOk = { ...preview, exigeDifal: true, correcao: compradorEm('SP'), observacaoAnterior: 'EDITADO ANTES',
+    transporteAnterior: { modalidade: modalidade4, enderecoEntrega: entregaDoComprador } }
+  const recusa842: NotaResumo = { ...recusa478, motivoStatus: '842 - Rejeição: Código da espécie de Veículo inexistente' }
+  // A leitura seguinte traz outro RENAVE, outro frete e outra observação: o reenvio leva o que foi digitado, não o que a leitura trouxe.
+  const { envios } = servidorQueGravaNoReenvio(base, recusa237, [recusa842],
+    n => (n === 1 ? {} : { renave: { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, tipoCombustivel: '01' }, transporteAnterior: null, observacaoAnterior: 'OUTRA' }))
+  const { container, click, escolherFrete } = await abrirPainel()
+  await escolherFrete('SemTransporte')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  await click(/^Salvar e reenviar/)
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '06')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  // Argumentos do reenvio: (motoId, correcao, renave, transporte, observacao, difal, anos).
+  const [, , renave, transporte, observacao, difal] = envios[1]
+  assert.equal((renave as { tipoCombustivel: string }).tipoCombustivel, '06')
+  assert.equal((transporte as DadosTransporte).modalidade, 'SemTransporte')
+  assert.equal(observacao, 'EDITADO ANTES')
+  assert.deepEqual(difal, { aliquotaInterna: '12', fcp: '' })
+})
+
+test('o ano digitado sobrevive à nova leitura da prévia (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio({ ...naoCiclomotor }, recusa478, [recusa999],
+    n => (n === 1 ? {} : { anosAnteriores: { anoFabricacao: '1999', anoModelo: '2000' } }))
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Salvar e reenviar/)
+  assert.equal(campoAno(container, 'ano-fabricacao')?.value, '2026')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(envios[1][6], { anoFabricacao: '2026', anoModelo: '2027' })
+})
+
+const FRASE_DA_RELEITURA = /A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido\. Feche e abra a nota antes de corrigir de novo\./
+for (const [falha, leitura] of [
+  ['volta com erro', async () => ({ ok: false, error: 'sem resposta' }) as PreviaNfe],
+  ['lança exceção', async (): Promise<PreviaNfe> => { throw new Error('sem rede') }],
+] as const) {
+  test(`a releitura da prévia ${falha} depois do reenvio recusado: mostra a recusa com o aviso e trava o reenvio até reabrir a nota (#991)`, async () => {
+    const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa806])
+    const leituraNormal = acoes.previsualizarNfePropriaAction
+    let leituras = 0
+    acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? leitura() : leituraNormal()) }
+    const { container, click } = await abrirPainel()
+    await digitar(campo(container, 'corr-doc')!, '52998224725')
+    await click(/^Salvar e reenviar/)
+    assert.match(textoDaTela(container), /Falta o CEST da moto/)
+    assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+    assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+    await click(/^Salvar e reenviar/)
+    assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+    const reaberto = await abrirPainel()
+    assert.doesNotMatch(textoDaTela(reaberto.container), FRASE_DA_RELEITURA)
+    assert.equal(botao(reaberto.container, /^Salvar e reenviar/)?.disabled, false)
+    await reaberto.click(/^Cliente/)
+    assert.equal(campo(reaberto.container, 'corr-doc')?.value, '52998224725')
+    await reaberto.click(/^Salvar e reenviar/)
+    assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+  })
+}
+
+test('a releitura da prévia falha depois da denegada 302 reenviada: o "Salvar e emitir a nova nota" também trava (#991)', async () => {
+  const denegada: NotaResumo = { ...recusa478, id: 'nota-denegada', status: 'Denegada', motivoStatus: '302 - Uso Denegado: irregularidade fiscal do destinatário' }
+  const juridica: PreviaOk = { ...previaSemRenave, correcao: { ...previaSemRenave.correcao,
+    comprador: { ...previaSemRenave.correcao.comprador, clienteNome: 'Empresa de teste', clienteCpf: '11222333000181', clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '111222333' } } }
+  const { envios } = servidorQueGravaNoReenvio(juridica, denegada, [{ ...denegada, id: 'nota-denegada-2', numero: '651' }])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => (++leituras === 2 ? ({ ok: false, error: 'sem resposta' }) as PreviaNfe : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-ie-numero')!, '444555666')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.match(textoDaTela(container), /Nota nº 651/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
+  await click(/^Salvar e emitir a nova nota/)
+  assert.equal(envios.length, 1)
+})
+
+// O reenvio grava a correção e a transmissão falha: a action volta só com o erro, sem nota, e a recusa que fica na tela é a de antes.
+test('o reenvio grava a correção e volta só com o erro, sem nota: a recusa que fica na tela mostra o corrigido e o 2º envio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [null])
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /não consegui transmitir agora/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('o reenvio volta só com o erro e a releitura da prévia falha: o erro da ação aparece, com o aviso, e o reenvio trava até reabrir a nota (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [null])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // A leitura 2 é a que vem logo depois do reenvio que voltou sem nota.
+  acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /não consegui transmitir agora/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+})
+
+// A recusa só chega depois do reenvio: o reenvio volta em andamento e o servidor já gravou a correção. Toda porta que mostra a recusa parte do cadastro gravado.
+const processando: NotaResumo = { ...recusa478, status: 'Processando', motivoStatus: null }
+const presaEmEnvio: NotaResumo = { ...recusa478, status: 'Enviando', motivoStatus: null }
+
+test('reenvio volta Processando e "Consultar agora" traz a recusa: o formulário parte do cadastro gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [processando])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  await click(/Consultar agora/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  await click(/^Cliente/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('reenvio volta Enviando e o "Consultar" do card traz a recusa: o formulário parte do cadastro gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [presaEmEnvio])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /Parada em "Enviando"/)
+  await click(/^\s*Consultar$/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  await click(/^Cliente/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('"Consultar agora" traz a recusa e a releitura da prévia falha: mostra o aviso e trava o reenvio até reabrir a nota (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [processando])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // A leitura 2 é a que vem logo depois de "Consultar agora": o reenvio que volta em andamento não relê.
+  acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  await click(/Consultar agora/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+})
+
+test('a primeira transmissão volta recusada: o formulário parte do cadastro gravado, não do que a abertura leu (#991)', async () => {
+  let cadastro = previaSemRenave.correcao
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, correcao: cadastro }),
+    // Enquanto o envio rodava, o cadastro mudou no servidor (outra tela, outra pessoa): a recusa mostra o que está gravado.
+    transmitirNfePropriaAction: async () => {
+      cadastro = { ...cadastro, comprador: { ...cadastro.comprador, clienteCpf: '52998224725' } }
+      return { ok: false, error: 'recusada', nota: recusa237 }
+    } }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+})
+
+test('o aviso da releitura que falhou some quando a trava desliga: "Reenviar" e a nova recusa voltam sem a frase (#991)', async () => {
+  const recusa539: NotaResumo = { ...recusa478, motivoStatus: '539 - Rejeição: Duplicidade de NF-e' }
+  servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa539])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // Só a leitura 2, a que vem logo depois do reenvio, falha; a 3 (o "Reenviar") e a 4 (a nova recusa) leem o cadastro.
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'recusada de novo', nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  await click(/^Reenviar nº 650/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  assert.doesNotMatch(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
 })
 
 // ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
