@@ -130,6 +130,16 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return p
   }
 
+  // Toda nota que chega depois da abertura (envio, reenvio, consulta) entra no resultado por aqui; só o `carregar` não, porque acabou de ler a prévia.
+  // A recusa mostrada parte do cadastro gravado, e o servidor pode tê-lo mudado desde a abertura: o reenvio grava a correção antes de transmitir,
+  // e a recusa pode chegar só depois, por consulta (#991).
+  async function mostrarNota(nota: NotaResumo, erro?: string) {
+    const releu = !ehRecusada(nota.status) || await relerPrevia().then(p => p.ok, () => false)
+    setCadastroSemReler(!releu)
+    if (!releu) setErroCorrecao(AVISO_SEM_RELEITURA)
+    setResultado({ nota, erro })
+  }
+
   function salvarFicha() {
     if (!ficha) return
     setErro('')
@@ -159,7 +169,6 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setTransmitindo(true)
     startTransition(async () => {
       const r = await transmitirNfePropriaAction(motoId, renave, transporte, observacao, previa?.exigeDifal ? difal : null, anoNota)
-      setTransmitindo(false)
       if (r.nota) {
         if (r.nota.status === 'Autorizada' && r.nota.ambiente === 'Producao') {
           if (r.nota.linkDanfe) window.open(r.nota.linkDanfe, '_blank')
@@ -168,10 +177,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
             if (previa.certificadoBateria) window.open(`/vendas/${previa.vendaId}/certificado-bateria`, '_blank')
           }
         }
-        setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
+        await mostrarNota(r.nota, r.ok ? undefined : r.error)
       } else if (!r.ok) {
         setErro(r.error)
       }
+      setTransmitindo(false)
     })
   }
 
@@ -180,7 +190,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     startTransition(async () => {
       const r = await consultarNfePropriaAction(notaId)
       if (!r.ok) { setErro(r.error); return }
-      setResultado({ nota: r.nota })
+      await mostrarNota(r.nota)
     })
   }
 
@@ -196,13 +206,9 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       const r = podeAdministrar
         ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
         : await corrigirEReenviarNfAction(motoId, c)
-      // O servidor gravou a correção antes de transmitir: a recusa seguinte parte do cadastro gravado, não do da abertura (#991).
-      const releu = !r.nota || !ehRecusada(r.nota.status) || await relerPrevia().then(p => p.ok, () => false)
-      setCadastroSemReler(!releu)
-      setTransmitindo(false)
-      if (!releu) setErroCorrecao(AVISO_SEM_RELEITURA)
-      if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
+      if (r.nota) await mostrarNota(r.nota, r.ok ? undefined : r.error)
       else if (!r.ok) setErroCorrecao(r.error)
+      setTransmitindo(false)
     })
   }
 
@@ -291,7 +297,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} cadastroSemReler={cadastroSemReler} pending={pending}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
-        onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
+        onReconsultar={reconsultar} onAtualizada={nota => startTransition(() => mostrarNota(nota))} onTentarDeNovo={tentarDeNovo}
         onSalvarEReenviar={salvarEReenviar} onVoltar={onVoltar}
       />
       </>
