@@ -1,0 +1,54 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { RegraSaida } from './payload'
+import { origemDeSaida, tributacaoDaNota } from './tributacao'
+
+const REGRA: RegraSaida = {
+  naturezaOperacao: 'Venda de mercadoria',
+  cfopInterno: '5405', cstIcmsInterno: '60',
+  cfopInterestadual: '6404', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '12.00',
+  cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000',
+  cstIpi: '99', cstIbsCbs: '000', classTribIbsCbs: '000001', crt: 3,
+  origemFixa: null, ibptFederal: '13.45', ibptEstadual: '18.00',
+}
+
+const venda = (ufDoComprador: string) => ({
+  ufEmitente: 'MG',
+  cliente: { endereco: { uf: ufDoComprador } },
+  moto: { ncm: '87116000', cest: '2600100', origem: '1' },
+})
+
+test('venda dentro do estado: CFOP e CST internos, sem alíquota de ICMS; origem 1 sai 2', () => {
+  assert.deepEqual(tributacaoDaNota(venda('MG'), REGRA), {
+    naturezaOperacao: 'Venda de mercadoria',
+    cfop: '5405', ncm: '87116000', cest: '2600100', origem: '2',
+    cstIcms: '60', aliquotaIcms: null,
+    cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000',
+    cstIpi: '99', aliquotaIpi: '0',
+    cstIbsCbs: '000', classTribIbsCbs: '000001',
+    ibptFederal: '13.45', ibptEstadual: '18.00',
+  })
+})
+
+test('venda para outro estado: CFOP, CST e alíquota de ICMS da interestadual; a UF vale em minúsculas', () => {
+  const t = tributacaoDaNota(venda('sp'), REGRA)
+  assert.deepEqual([t.cfop, t.cstIcms, t.aliquotaIcms], ['6404', '00', '12.00'])
+})
+
+test('origem fixa da regra vence a da ficha, inclusive a fixa "0"', () => {
+  assert.equal(tributacaoDaNota(venda('MG'), { ...REGRA, origemFixa: '0' }).origem, '0')
+  assert.equal(tributacaoDaNota(venda('MG'), { ...REGRA, origemFixa: null }).origem, '2')
+})
+
+test('IBPT ausente na regra vira nulo, não indefinido', () => {
+  const t = tributacaoDaNota(venda('MG'), { ...REGRA, ibptFederal: undefined, ibptEstadual: undefined })
+  assert.deepEqual([t.ibptFederal, t.ibptEstadual], [null, null])
+})
+
+test('origem de saída segue o contador: 0→0, 1→2, 4→4 (e 2 continua 2)', () => {
+  assert.equal(origemDeSaida('0'), '0')
+  assert.equal(origemDeSaida('1'), '2')
+  assert.equal(origemDeSaida('2'), '2')
+  assert.equal(origemDeSaida('4'), '4')
+  assert.equal(origemDeSaida(null), '0')
+})

@@ -633,3 +633,220 @@ test('salvar e reenviar que traz a venda para dentro do estado não exige o DIFA
   assert.equal(await estadoDaVenda(f), 'MG')
   assert.deepEqual(chavesDeDifal(net.payloads[0]), [])
 })
+
+// #841: retrato da nota inteira, escrito à mão antes de a tributação sair da montagem. A nota que a NG recebe e a
+// que fica gravada têm o mesmo conteúdo, e ele precisa continuar chave a chave igual ao literal. Venda de 1000, moto sem RENAVE.
+const OBSERVACAO_DO_RETRATO = 'OBSERVACAO DO RETRATO'
+type Fixture = Awaited<ReturnType<typeof fixture>>
+
+/** Regra com tudo o que a nota pode levar: PIS e COFINS com alíquota, IPI, IBS/CBS e IBPT. Origem pela ficha. */
+async function regraCompletaEFichaOrigem1(f: Fixture) {
+  await db.execute(sql`update regras_fiscais_saida set natureza_operacao = 'Venda de mercadoria',
+    cst_pis = '01', aliquota_pis = 0.65, cst_cofins = '01', aliquota_cofins = 3, cst_ipi = '99',
+    cst_ibscbs = '000', class_trib_ibscbs = '000001', origem_fixa = null, ibpt_federal = 13.45, ibpt_estadual = 18
+    where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update motos_fiscal set origem = '1', cest = '2600100' where moto_id = ${f.motoId}`)
+}
+
+const COMPRADOR_PF = (uf: string) => ({
+  tipoPessoa: 'F', indicadorContribuinteICMS: 'NaoContribuinte', nome: 'COMPRADOR SINTÉTICO', cpfCnpj: '35281765043',
+  endereco: { uf, cidade: 'Varginha', logradouro: 'Rua Comprador', numero: '10', bairro: 'Centro', cep: '37000000' },
+})
+
+const NOTA_INTERNA = (id: string) => ({
+  id,
+  ambienteEmissao: 'Homologacao',
+  naturezaOperacao: 'Venda de mercadoria',
+  tipoOperacao: 'Saida',
+  finalidade: 'Normal',
+  consumidorFinal: true,
+  enviarPorEmail: false,
+  pedido: { presencaConsumidor: 'OperacaoPresencial', pagamento: { formas: [{ tipo: 'Dinheiro', valor: 1000 }] } },
+  cliente: COMPRADOR_PF('MG'),
+  itens: [{
+    cfop: '5102',
+    codigo: 'DESCRICAO LITERAL TESTE',
+    descricao: 'DESCRICAO LITERAL TESTE',
+    ncm: '87116000',
+    cest: '2600100',
+    quantidade: 1,
+    unidadeMedida: 'UN',
+    valorUnitario: 1000,
+    impostos: {
+      icms: { situacaoTributaria: '00', origem: 2 },
+      pis: { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } },
+      cofins: { situacaoTributaria: '01', porAliquota: { aliquota: 3 } },
+      ipi: { situacaoTributaria: '99', porAliquota: { aliquota: 0 } },
+      percentualAproximadoTributos: {
+        detalhado: {
+          percentualFederal: 13.45, valorFederal: 134.5, percentualEstadual: 18, valorEstadual: 180,
+          percentualMunicipal: 0, valorMunicipal: 0, valorTotal: 314.5,
+        },
+        fonte: 'IBPT',
+      },
+      ibsCbs: { situacaoTributaria: '000', classificacaoTributaria: '000001' },
+    },
+  }],
+  informacoesAdicionais: OBSERVACAO_DO_RETRATO,
+})
+
+const NOTA_INTERESTADUAL_A_CONTRIBUINTE = (id: string) => ({
+  id,
+  ambienteEmissao: 'Homologacao',
+  naturezaOperacao: 'Venda de mercadoria',
+  tipoOperacao: 'Saida',
+  finalidade: 'Normal',
+  consumidorFinal: true,
+  enviarPorEmail: false,
+  pedido: { presencaConsumidor: 'OperacaoPresencial', pagamento: { formas: [{ tipo: 'Dinheiro', valor: 1000 }] } },
+  cliente: {
+    tipoPessoa: 'J', indicadorContribuinteICMS: 'Contribuinte', nome: 'COMPRADOR SINTÉTICO', cpfCnpj: '11222333000181',
+    inscricaoEstadual: '0623079040081',
+    endereco: { uf: 'SP', cidade: 'Varginha', logradouro: 'Rua Comprador', numero: '10', bairro: 'Centro', cep: '37000000' },
+  },
+  itens: [{
+    cfop: '6102',
+    codigo: 'DESCRICAO LITERAL TESTE',
+    descricao: 'DESCRICAO LITERAL TESTE',
+    ncm: '87116000',
+    quantidade: 1,
+    unidadeMedida: 'UN',
+    valorUnitario: 1000,
+    impostos: {
+      icms: { situacaoTributaria: '00', origem: 0, aliquota: 12, baseCalculo: 1000 },
+      pis: { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } },
+      cofins: { situacaoTributaria: '01', porAliquota: { aliquota: 3 } },
+      percentualAproximadoTributos: {
+        detalhado: {
+          percentualFederal: 13.45, valorFederal: 134.5, percentualEstadual: 0, valorEstadual: 0,
+          percentualMunicipal: 0, valorMunicipal: 0, valorTotal: 134.5,
+        },
+        fonte: 'IBPT',
+      },
+      ibsCbs: { classificacaoTributaria: '000001' },
+    },
+  }],
+  informacoesAdicionais: OBSERVACAO_DO_RETRATO,
+})
+
+const NOTA_INTERESTADUAL_COM_DIFAL = (id: string) => ({
+  id,
+  ambienteEmissao: 'Homologacao',
+  naturezaOperacao: 'Venda de mercadoria',
+  tipoOperacao: 'Saida',
+  finalidade: 'Normal',
+  consumidorFinal: true,
+  enviarPorEmail: false,
+  pedido: { presencaConsumidor: 'OperacaoPresencial', pagamento: { formas: [{ tipo: 'Dinheiro', valor: 1000 }] } },
+  cliente: COMPRADOR_PF('SP'),
+  itens: [{
+    cfop: '6102',
+    codigo: 'DESCRICAO LITERAL TESTE',
+    descricao: 'DESCRICAO LITERAL TESTE',
+    ncm: '87116000',
+    cest: '2600100',
+    quantidade: 1,
+    unidadeMedida: 'UN',
+    valorUnitario: 1000,
+    impostos: {
+      icms: {
+        situacaoTributaria: '00', origem: 2, aliquota: 4, baseCalculo: 1000,
+        baseCalculoUFDestinoDifal: 1000, aliquotaUFDestinoDifal: 18, valorUFDestinoDifal: 140, valorUFOrigemDifal: 0,
+        aliquotaInterestadualDifal: 4, percentualPartilhaInterestadualDifal: 100,
+        baseCalculoFundoCombatePobrezaDifal: 1000, percentualFCPDifal: 2, valorFCPDifal: 20,
+      },
+      pis: { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } },
+      cofins: { situacaoTributaria: '01', porAliquota: { aliquota: 3 } },
+      ipi: { situacaoTributaria: '99', porAliquota: { aliquota: 0 } },
+      percentualAproximadoTributos: {
+        detalhado: {
+          percentualFederal: 13.45, valorFederal: 134.5, percentualEstadual: 18, valorEstadual: 180,
+          percentualMunicipal: 0, valorMunicipal: 0, valorTotal: 314.5,
+        },
+        fonte: 'IBPT',
+      },
+      ibsCbs: { situacaoTributaria: '000', classificacaoTributaria: '000001' },
+    },
+  }],
+  informacoesAdicionais: OBSERVACAO_DO_RETRATO,
+})
+
+const DIFAL_DO_RETRATO = { aliquotaInterna: '18', fcp: '2' }
+
+/** O que a NG recebeu e o que ficou gravado na nota da venda: cada um é igual ao retrato (mesmo conteúdo). */
+async function conferirRetrato(f: Fixture, net: ReturnType<typeof network>, esperado: unknown) {
+  assert.equal(net.payloads.length, 1)
+  assert.deepEqual(net.payloads[0], esperado)
+  const gravadas = await rows<{ payload: Payload }>(sql`select payload from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(gravadas.length, 1)
+  assert.deepEqual(gravadas[0].payload, esperado)
+}
+
+test('retrato: transmitir venda interna com a regra completa grava e envia a nota inteira do retrato (#841)', async () => {
+  const f = await fixture(false, {}, 'autopropelido')
+  await regraCompletaEFichaOrigem1(f)
+  user = f.user
+  const net = network(f)
+  const result = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, OBSERVACAO_DO_RETRATO)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  await conferirRetrato(f, net, NOTA_INTERNA(f.externalId))
+})
+
+test('retrato: transmitir interestadual a contribuinte, origem fixa, sem IPI, grava e envia a nota inteira do retrato (#841)', async () => {
+  const f = await fixture(false, {}, 'autopropelido', { aliquotaInterestadual: '12.00' })
+  await db.execute(sql`update regras_fiscais_saida set natureza_operacao = 'Venda de mercadoria', cst_pis = '01', aliquota_pis = 0.65,
+    cst_cofins = '01', aliquota_cofins = 3, class_trib_ibscbs = '000001', origem_fixa = '0', ibpt_federal = 13.45 where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update motos_fiscal set origem = '4' where moto_id = ${f.motoId}`)
+  await db.execute(sql`update vendas set cliente_estado = 'SP', cliente_cpf = '11222333000181', cliente_indicador_ie = 'contribuinte',
+    cliente_inscricao_estadual = '0623079040081' where id = ${f.saleId}`)
+  user = f.user
+  const net = network(f)
+  const result = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, OBSERVACAO_DO_RETRATO)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  await conferirRetrato(f, net, NOTA_INTERESTADUAL_A_CONTRIBUINTE(f.externalId))
+})
+
+test('retrato: transmitir interestadual a não contribuinte com DIFAL e FCP grava e envia a nota inteira do retrato (#841)', async () => {
+  const f = await fixture(false, {}, 'autopropelido', PARA_SP)
+  await regraCompletaEFichaOrigem1(f)
+  user = f.user
+  const net = network(f)
+  const result = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, OBSERVACAO_DO_RETRATO, DIFAL_DO_RETRATO)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  await conferirRetrato(f, net, NOTA_INTERESTADUAL_COM_DIFAL(f.externalId))
+})
+
+test('retrato: reenviar a nota recusada, interestadual com DIFAL, leva o mesmo id, a mesma linha e a nota inteira do retrato (#841)', async () => {
+  const f = await fixture(true, {}, 'autopropelido', PARA_SP)
+  await regraCompletaEFichaOrigem1(f)
+  user = f.user
+  const net = network(f)
+  const result = await actions.corrigirEReenviarNfAction(
+    f.motoId, { moto: { ncm: '87116000', cest: '2600100' } }, null, undefined, OBSERVACAO_DO_RETRATO, DIFAL_DO_RETRATO,
+  )
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(net.payloads[0].id, f.externalId)
+  await conferirRetrato(f, net, NOTA_INTERESTADUAL_COM_DIFAL(f.externalId))
+  const notas = (await snapshot(f)).notes as { id: string }[]
+  assert.equal(notas[0].id, f.noteId)
+})
+
+// #841: a prévia diz "venda para outro estado" pela UF do comprador, não pela comparação dos CFOPs da regra.
+async function previaComCfopsIguais(uf: string) {
+  const f = await fixture(false, {}, 'autopropelido', { uf, aliquotaInterestadual: '4.00' })
+  await db.execute(sql`update regras_fiscais_saida set cfop_interestadual = cfop_interno where grupo_id = ${f.grupoId}`)
+  user = f.user
+  network(f)
+  const resumo = (await previaOk(f.motoId)).resumo
+  assert.ok(resumo)
+  assert.equal(resumo.produto.cfop, '5102')
+  return resumo
+}
+
+test('prévia com os dois CFOPs da regra iguais e comprador de outro estado: diz que a venda é para fora do estado (#841)', async () => {
+  assert.equal((await previaComCfopsIguais('SP')).interestadual, true)
+})
+
+test('prévia com os dois CFOPs da regra iguais e comprador do mesmo estado: não diz que a venda é para fora do estado (#841)', async () => {
+  assert.equal((await previaComCfopsIguais('MG')).interestadual, false)
+})
