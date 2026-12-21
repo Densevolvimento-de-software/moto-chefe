@@ -20,7 +20,7 @@ function resumoDe(porLoja: Map<string | null, number>, porCategoriaPorLoja: Map<
   return {
     total: [...porLoja.values()].reduce((a, b) => a + b, 0),
     porCategoria: [],
-    foraDoCalculo: { compra_moto: 0, retirada_socio: 0, categoria_marcada: 0, transferencia_interna: 0, caixa_nao_despesa: 0, estorno_cliente: 0, ja_lancada_manual: 0 },
+    foraDoCalculo: { compra_moto: 0, retirada_socio: 0, categoria_marcada: 0, transferencia_interna: 0, caixa_nao_despesa: 0, estorno_cliente: 0, ja_lancada_manual: 0, investimento: 0 },
     porLoja,
     porCategoriaGeral: [],
     porCategoriaPorLoja,

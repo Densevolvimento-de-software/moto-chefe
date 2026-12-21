@@ -13,7 +13,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { jeitoDeHojeDoGrupo } from '@/lib/open-finance-config-de-hoje'
 import { contaGuardadaNoJeitoDeHoje, type ContaGuardadaParaTrava } from '@/lib/open-finance-conversao'
-import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
+import { despesaPedeLerDeNovo, FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 
@@ -69,6 +69,8 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
     pixCustoTaxa: r.pixCustoTaxa ?? linha.pixCustoTaxa,
     // A conta que volta a entrar no PIX lê o histórico dela de novo (L4): o "Não" de antes deixou buraco na marca. "Sim" que continua "Sim" (só o custo mudou) mantém a marca.
     ...(r.pix && !linha.pix ? { pixLidoEm: null } : {}),
+    // O mesmo em Despesas: "Não" para "Sim", ou "Desde" mais cedo (ou vazio), faz a conta ler de novo desde o "Desde". Só o custo do PIX mudando mantém a marca.
+    ...(despesaPedeLerDeNovo(linha, r) ? { despesaLidaEm: null } : {}),
     respondidoEm: sql`now()`,
     respondidoPor: usuarioId,
   }).where(and(eq(openFinanceContas.id, linha.id), eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))

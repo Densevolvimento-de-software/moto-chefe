@@ -160,6 +160,17 @@ test('validarCampos: entrada que não é objeto', () => {
   }
 })
 
+test('validarCampos: a classificação do IBS/CBS é obrigatória, com 6 números', () => {
+  const SEM_CLASSIFICACAO = 'A NF de venda saiu sem a classificação tributária do IBS/CBS: a devolução pelo MOVA não sai. Fale com o suporte.'
+  const { classTribIbsCbs: _fora, ...semOCampo } = comCfop()
+  for (const campos of [{ ...comCfop(), classTribIbsCbs: '' }, { ...comCfop(), classTribIbsCbs: '   ' }, semOCampo]) {
+    assert.deepEqual(validarCampos(campos), { ok: false, erro: SEM_CLASSIFICACAO })
+  }
+  assert.deepEqual(validarCampos({ ...comCfop(), classTribIbsCbs: '00001' }), { ok: false, erro: 'Classificação tributária do IBS/CBS: use 6 números' })
+  const ok = validarCampos({ ...comCfop(), classTribIbsCbs: ' 000001 ' })
+  assert.equal(ok.ok && ok.campos.classTribIbsCbs, '000001')
+})
+
 test('validarCampos: tipos errados e chave desconhecida', () => {
   const naoTexto = validarCampos({ ...comCfop(), cstPis: 1 })
   assert.ok(!naoTexto.ok && /CST do PIS/.test(naoTexto.erro))

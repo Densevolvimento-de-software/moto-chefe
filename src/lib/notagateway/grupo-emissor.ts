@@ -1,12 +1,10 @@
-import { and, eq, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type AnyColumn } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, lojas, motos } from '@/lib/db/schema'
+import { linhas, type Executor } from '@/lib/sql-linhas'
 import { plural } from '@/lib/texto'
-
-type Executor = Pick<typeof db, 'execute'>
-
-const linhas = async <T>(exec: Executor, q: SQL) => ((await exec.execute(q)) as unknown as { rows: T[] }).rows
+import { classificacaoIbsCbsValida } from './ibscbs'
 
 export type GrupoEmissor = {
   /** Grupo cujo CNPJ emite a NF de saída. */
@@ -92,6 +90,7 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
 export const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
 export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
 export const SEM_REGRA_FISCAL = 'sem regra fiscal'
+export const SEM_CLASSIFICACAO_IBSCBS = 'sem classificação tributária do IBS/CBS na regra fiscal'
 
 /**
  * O que a emissão e o checklist "O que falta" leem do CNPJ emissor, numa consulta só. `a1` é nulo quando
@@ -102,6 +101,8 @@ export type EstadoDoCnpjParaEmitir = {
   a1: { titular: string; validoAte: string; valido: boolean } | null
   empresa: boolean
   regra: boolean
+  /** A regra existe com a classificação do IBS/CBS válida; sem regra, é falso. */
+  classificacaoIbsCbs: boolean
 }
 
 /** Um CNPJ do grupo: o par que a config, a regra e o A1 amarram (FK composta com o grupo). */
@@ -114,11 +115,12 @@ export type ParDoCnpj = { grupoId: string; cnpjGrupoId: string }
  */
 export async function estadosDosCnpjsParaEmitir(pares: ParDoCnpj[], exec: Executor = db): Promise<EstadoDoCnpjParaEmitir[]> {
   if (pares.length === 0) return []
-  const rows = await linhas<{ temA1: boolean; titular: string; validoAte: string; valido: boolean; empresa: boolean; regra: boolean }>(exec, sql`
+  const rows = await linhas<{ temA1: boolean; titular: string; validoAte: string; valido: boolean; empresa: boolean; regra: boolean; classTribIbsCbs: string | null }>(exec, sql`
     select
       d.grupo_id is not null as "temA1", d.titular, to_char(d.valido_ate at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as "validoAte", d.valido_ate > now() as valido,
       exists (select 1 from notagateway_config n where n.grupo_id = p.grupo_id and n.cnpj_grupo_id = p.cnpj_grupo_id and coalesce(n.empresa_id, '') <> '') as empresa,
-      exists (select 1 from regras_fiscais_saida r where r.grupo_id = p.grupo_id and r.cnpj_grupo_id = p.cnpj_grupo_id) as regra
+      exists (select 1 from regras_fiscais_saida r where r.grupo_id = p.grupo_id and r.cnpj_grupo_id = p.cnpj_grupo_id) as regra,
+      (select r.class_trib_ibscbs from regras_fiscais_saida r where r.grupo_id = p.grupo_id and r.cnpj_grupo_id = p.cnpj_grupo_id) as "classTribIbsCbs"
     from unnest(${sql.param(pares.map(p => p.grupoId))}::uuid[], ${sql.param(pares.map(p => p.cnpjGrupoId))}::uuid[]) with ordinality as p(grupo_id, cnpj_grupo_id, ordem)
     left join certificados_digitais d on d.grupo_id = p.grupo_id and d.cnpj_grupo_id = p.cnpj_grupo_id
     order by p.ordem`)
@@ -131,6 +133,7 @@ export async function estadosDosCnpjsParaEmitir(pares: ParDoCnpj[], exec: Execut
     a1: r.temA1 ? { titular: r.titular, validoAte: r.validoAte, valido: r.valido } : null,
     empresa: !!r.empresa,
     regra: !!r.regra,
+    classificacaoIbsCbs: classificacaoIbsCbsValida(r.classTribIbsCbs),
   }))
 }
 
@@ -144,12 +147,13 @@ export function faltasDe(e: EstadoDoCnpjParaEmitir): string[] {
   if (!e.a1?.valido) faltas.push(SEM_CERTIFICADO_A1)
   if (!e.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
   if (!e.regra) faltas.push(SEM_REGRA_FISCAL)
+  else if (!e.classificacaoIbsCbs) faltas.push(SEM_CLASSIFICACAO_IBSCBS)
   return faltas
 }
 
 /**
- * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal); vazio = pronto.
- * Os três são do CNPJ emissor: o A1 de outro CNPJ do grupo não conta para este.
+ * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal com a classificação do IBS/CBS); vazio = pronto.
+ * Todos são do CNPJ emissor: o A1 de outro CNPJ do grupo não conta para este.
  */
 export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
   return faltasDe(await estadoDoCnpjParaEmitir(grupoId, cnpjGrupoId, exec))

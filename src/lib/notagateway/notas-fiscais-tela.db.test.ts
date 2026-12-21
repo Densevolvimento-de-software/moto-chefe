@@ -66,8 +66,8 @@ async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: s
 
 async function regra(tx: Tx, grupoId: string, cnpjId: string) {
   await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-    values (${grupoId}, ${cnpjId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${grupoId}, ${cnpjId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
 }
 
 /** A1 válido, empresa na Nota Gateway e regra fiscal: o CNPJ fica pronto para emitir. */
@@ -219,6 +219,22 @@ test('as faltas de cada linha são as da emissão (faltasParaEmitir), CNPJ a CNP
     for (const { grupoId, c } of todas) {
       assert.deepEqual(c.faltas, await emissor.faltasParaEmitir(grupoId, c.cnpjGrupoId, tx), c.cnpjGrupoId)
     }
+  })
+})
+
+test('regra gravada sem a classificação do IBS/CBS: a linha mostra a regra como incompleta e o CNPJ falta só a classificação', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L9x' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'L9x')
+    await deixarPronto(tx, g.grupoId, g.cnpj1)
+    await deixarPronto(tx, g.grupoId, g.cnpj2)
+    await linhas(tx, sql`update regras_fiscais_saida set class_trib_ibscbs = null where cnpj_grupo_id = ${g.cnpj2}`)
+    const res = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    const completo = uma(res, g.cnpj1)
+    const incompleto = uma(res, g.cnpj2)
+    assert.deepEqual([completo.regra, completo.classificacaoIbsCbs, completo.faltas], [true, true, []])
+    assert.deepEqual([incompleto.regra, incompleto.classificacaoIbsCbs, incompleto.faltas], [true, false, ['sem classificação tributária do IBS/CBS na regra fiscal']])
+    assert.equal(incompleto.valoresDaRegra?.classTribIbsCbs, '', 'o formulário abre com o campo vazio, para o contador preencher')
   })
 })
 

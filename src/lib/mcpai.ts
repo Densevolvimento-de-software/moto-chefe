@@ -686,24 +686,31 @@ type ResultadoSaidas =
   | { ok: true; transacoes: TransacaoSaida[]; contasPuladas: string[] }
   | { ok: false; erro: string }
 
-export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas))
+// As saídas (débitos) como Despesas as grava, de uma conta ou do grupo todo (o mesmo mapeamento nos dois caminhos).
+const comoSaida = (t: TransacaoBruta): TransacaoSaida => ({
+  contaId: t.contaId,
+  banco: t.banco,
+  transacaoId: t.transacaoId,
+  data: t.data,
+  valor: t.valor,
+  favorecidoNome: t.paymentData?.recipient?.trim() || t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
+  descricao: t.descricao,
+  tipoOperacao: t.operationType,
+})
+
+// `porConta` liga o caminho de Despesas pelas respostas por conta (#634, PR6a). Nele quem chama escolhe as contas, e a regra de qual saída entra (o "Desde" de cada
+// conta) é dele, em `aoLer`: aqui só saem os débitos de cada conta, assim que ela termina. As `liberadas` do jeito de hoje não valem.
+export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[], porConta?: LeituraPorConta<TransacaoSaida>): Promise<ResultadoSaidas> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas), porConta && {
+    url: porConta.url,
+    escolher: porConta.escolher,
+    aoLer: (contaMcpai, brutas) => porConta.aoLer(contaMcpai, brutas.filter(t => t.tipo === 'DEBIT').map(comoSaida)),
+  })
   if (!bruto.ok) return bruto
 
-  const transacoes = bruto.transacoes
-    .filter(t => t.tipo === 'DEBIT' && saidaEntraNaDespesa({ banco: t.banco, contaId: t.contaId, doCnpjDoGrupo: t.doCnpjDoGrupo, data: new Date(t.data) }, liberadas))
-    .map(t => ({
-      contaId: t.contaId,
-      banco: t.banco,
-      transacaoId: t.transacaoId,
-      data: t.data,
-      valor: t.valor,
-      favorecidoNome: t.paymentData?.recipient?.trim() || t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
-      descricao: t.descricao,
-      tipoOperacao: t.operationType,
-    }))
-
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas }
+  const debitos = bruto.transacoes.filter(t => t.tipo === 'DEBIT')
+  const entram = porConta ? debitos : debitos.filter(t => saidaEntraNaDespesa({ banco: t.banco, contaId: t.contaId, doCnpjDoGrupo: t.doCnpjDoGrupo, data: new Date(t.data) }, liberadas))
+  return { ok: true, transacoes: entram.map(comoSaida), contasPuladas: bruto.contasPuladas }
 }
 
 /**

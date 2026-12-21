@@ -65,6 +65,7 @@ export type EntradaDre = {
     compraMercadoria?: number
     transferenciasInternas?: number
     estornosCliente?: number
+    investimentos?: number
   }
 }
 
@@ -130,6 +131,7 @@ export function montarDre(e: EntradaDre): LinhaDre[] {
     linha('memo_mercadoria',     'Compra de mercadoria',       'memo', 1, m?.compraMercadoria ?? 0),
     linha('memo_transferencias', 'Transferências internas',    'memo', 1, m?.transferenciasInternas ?? 0),
     linha('memo_estornos',       'Estornos a cliente',         'memo', 1, m?.estornosCliente ?? 0),
+    linha('memo_investimentos',  'Investimentos (consórcio, aplicação)', 'memo', 1, m?.investimentos ?? 0),
   )
 
   return linhas
@@ -194,6 +196,7 @@ export function somarEntradas(a: EntradaDre, b: EntradaDre): EntradaDre {
       compraMercadoria:       (a.memorando?.compraMercadoria ?? 0) + (b.memorando?.compraMercadoria ?? 0),
       transferenciasInternas: (a.memorando?.transferenciasInternas ?? 0) + (b.memorando?.transferenciasInternas ?? 0),
       estornosCliente:        (a.memorando?.estornosCliente ?? 0) + (b.memorando?.estornosCliente ?? 0),
+      investimentos:          (a.memorando?.investimentos ?? 0) + (b.memorando?.investimentos ?? 0),
     },
   }
 }
