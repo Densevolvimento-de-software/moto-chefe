@@ -20,13 +20,14 @@ import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
-import { ORIGENS } from '@/lib/notagateway/tributacao-editada'
+import { CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
+import { lerRascunho, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 type Props = {
   motoId: string
@@ -58,6 +59,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const [cestEdicao, setCestEdicao] = useState<string | null>(null)
   // Observação editada só para esta nota; nula = sai o texto padrão.
   const [observacao, setObservacao] = useState<string | null>(null)
+  // Tributação digitada só para esta nota (#842): o que a pessoa escreveu, por campo. Nada vai ao banco antes do envio, e "Tentar de novo" não a apaga.
+  const [rascunho, setRascunho] = useState<RascunhoDaTributacao>({})
   // Ciclomotor: os dados do veículo se preenchem aqui e vão junto com a transmissão.
   const [renave, setRenave] = useState<DadosRenave | null>(null)
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
@@ -76,6 +79,9 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
+  const leitura = previa?.tributacao ? lerRascunho(rascunho, previa.tributacao.padrao) : null
+  // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
+  const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
 
   function carregar(abrirRecusa: boolean) {
     setErro('')
@@ -128,7 +134,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setErro('')
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await transmitirNfePropriaAction(motoId, renave, transporte, observacao, previa?.exigeDifal ? difal : null, anoNota)
+      const difalDoEnvio = previa?.exigeDifal ? difal : null
+      const r = edicaoDoEnvio
+        ? await transmitirNfePropriaAction(motoId, renave, transporte, observacao, difalDoEnvio, anoNota, edicaoDoEnvio)
+        : await transmitirNfePropriaAction(motoId, renave, transporte, observacao, difalDoEnvio, anoNota)
       setTransmitindo(false)
       if (r.nota) {
         if (r.nota.status === 'Autorizada' && r.nota.ambiente === 'Producao') {
@@ -163,13 +172,26 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setTransmitindo(true)
     startTransition(async () => {
       // O vendedor reenvia só a IE do comprador: os campos fiscais da administração nem saem da tela (#535).
-      const r = podeAdministrar
-        ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
-        : await corrigirEReenviarNfAction(motoId, c)
+      const r = !podeAdministrar
+        ? await corrigirEReenviarNfAction(motoId, c)
+        : edicaoDoEnvio
+          ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota, edicaoDoEnvio)
+          : await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
       setTransmitindo(false)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
     })
+  }
+
+  // Mudar a tributação desmarca o Conferi: quem confirmou conferiu a nota de antes.
+  function mudarTributacao(campo: CampoEditavel, texto: string) {
+    setRascunho(r => ({ ...r, [campo]: texto }))
+    setConferido(false)
+  }
+
+  function voltarTributacao(campo: CampoEditavel) {
+    setRascunho(r => { const resto = { ...r }; delete resto[campo]; return resto })
+    setConferido(false)
   }
 
   const atualizarRenave = (atualizar: (prev: DadosRenave) => DadosRenave) => setRenave(prev => (prev ? atualizar(prev) : prev))
@@ -255,6 +277,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         podeAdministrar={podeAdministrar}
         papel={papel}
         r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
+        tributacaoAlterada={podeAdministrar && edicaoDoEnvio ? (leitura?.mudados ?? []) : []}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
         onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
@@ -283,6 +306,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const observacaoLida = observacaoDaNota(observacao, padraoTela)
   const faltas: Faltas = {
     veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
+    tributacao: leitura ? CAMPOS_EDITAVEIS.filter(c => leitura.erros[c]).map(c => ROTULO_DO_CAMPO[c]) : [],
     ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
   }
   const motivo = emAbas ? motivoDeNaoEmitir(faltas, conferido) : null
@@ -488,10 +512,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {emAbas && r && previa.tributacao && (
+      {emAbas && r && previa.tributacao && leitura && (
         <ConferenciaEmAbas
           resumo={r} vendaNumero={previa.vendaNumero} comprador={previa.correcao.comprador} chassi={previa.observacaoDados.chassi}
-          tributacao={previa.tributacao} teste={teste} somenteLeitura={bloqueadaProducao}
+          tributacao={previa.tributacao} edicao={{ digitado: rascunho, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao }}
+          teste={teste} somenteLeitura={bloqueadaProducao}
           pedeAdministracao={pedeAdministracao} podeAdministrar={podeAdministrar}
           ano={previa.nfAnoRevisao ? anoDoEnvio : null}
           veiculo={comEtapas && porParte ? { faltamPorParte: porParte, onIr: setPasso } : null}
@@ -693,13 +718,15 @@ function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: Not
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
+function Resultado({ r, teste, previa, erroCorrecao, tributacaoAlterada, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
   r: { nota: NotaResumo; erro?: string }
   podeAdministrar: boolean
   papel: string
   teste: boolean
   previa: Previa | null
   erroCorrecao: string | null
+  /** A tributação editada nesta nota, que o reenvio leva junto (só leitura aqui). */
+  tributacaoAlterada: MudancaDeCampo[]
   difal: EntradaDifal
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
   renave: DadosRenave | null
@@ -764,7 +791,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     <NfeRecusa
       // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
       key={`${nota.id}-${nota.motivoStatus}`}
-      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
+      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar} tributacaoAlterada={tributacaoAlterada}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />

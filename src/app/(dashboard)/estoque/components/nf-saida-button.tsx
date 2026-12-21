@@ -183,8 +183,9 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
         // Chave `nf_tributacao_editavel` do grupo que emite (#842): a janela inteira vira painel; antes da resposta é a de hoje.
         lateral={propria.tributacaoEditavel}
       >
-          {/* Painel com abas: o gatilho das abas (em cima) e o Emitir (embaixo) ficam presos, e o campo com foco não pode ficar atrás deles. */}
-          <div className={cn('flex-1 overflow-y-auto px-4 pt-4', propria.tributacaoEditavel && 'scroll-pt-16 scroll-pb-28')}>
+          {/* Painel com abas: o gatilho das abas (em cima) e o rodapé (embaixo) ficam presos, e o campo com foco não pode ficar atrás deles.
+              O espaço de baixo é a altura do rodapé, que a conferência em abas mede e grava em `scroll-padding-bottom` aqui. */}
+          <div className={cn('flex-1 overflow-y-auto px-4 pt-4', propria.tributacaoEditavel && 'scroll-pt-16')}>
           {etapa === 'verificando' && (
             <p className="py-10 text-center text-sm text-muted-foreground">Verificando o contrato desta venda…</p>
           )}

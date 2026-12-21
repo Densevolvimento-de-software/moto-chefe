@@ -18,6 +18,8 @@ import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/no
 import { DifalForm } from './difal-form'
 import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
+import { DePara } from './conferencia-em-abas'
+import type { MudancaDeCampo } from './rascunho-tributacao'
 
 type Previa = Extract<PreviaNfe, { ok: true }>
 type Comprador = NonNullable<CorrecaoNf['comprador']>
@@ -30,6 +32,8 @@ type Props = {
   podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
+  /** A tributação editada só nesta nota (#842): não se muda aqui, mas o reenvio a leva junto. */
+  tributacaoAlterada: MudancaDeCampo[]
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
@@ -51,7 +55,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const tela = telaDaRecusa(nota, previa.exigeRenave)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
@@ -243,6 +247,14 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
 
       {vendedorSemCampos && tela.tipo !== 'corrigir' && (
         <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{MENSAGEM_ANO_DA_ADMINISTRACAO}</p>
+      )}
+      {tributacaoAlterada.length > 0 && (
+        <div role="group" aria-label="Tributação alterada nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3 text-sm">
+          <p className="font-medium">Tributação alterada nesta nota, vai junto no reenvio</p>
+          {tributacaoAlterada.map(m => (
+            <p key={m.campo} className="pt-2 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></p>
+          ))}
+        </div>
       )}
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
