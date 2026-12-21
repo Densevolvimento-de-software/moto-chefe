@@ -66,6 +66,31 @@ test('a que não é custo sai com o motivo escrito por extenso', () => {
   assert.equal(deposito.motivo, 'Depósito do caixa no banco')
 })
 
+test('investimento (consórcio, aplicação) sai fora do resultado, com o motivo por extenso (#1006)', () => {
+  const fontes: FontesDespesa = {
+    config: {
+      categoriasForaDoCalculo: new Set(['Consórcio']),
+      cnpjsForaDoCalculo: new Map(),
+      motivoPorCategoria: new Map([['Consórcio', 'investimento']]),
+    },
+    banco: [
+      { data: new Date('2026-08-12T03:00:00.000Z'), banco: 'Sicoob Empresas', valor: '-700.00',
+        categoria: 'Consórcio', favorecidoNome: 'Administradora', descricao: null, lojaId: 'loja-1' },
+    ],
+    manuais: [
+      { data: '2026-08-05', valor: '300.00', categoria: 'Consórcio', descricao: null,
+        beneficiario: null, banco: null, formaPagamento: 'PIX', lojaId: 'loja-1' },
+    ],
+    caixa: [],
+  }
+  const linhas = linhasDespesa(fontes, nomeLoja)
+  assert.equal(linhas.length, 2)
+  for (const l of linhas) {
+    assert.equal(l.entraNoResultado, 'Não')
+    assert.equal(l.motivo, 'Investimento (consórcio, aplicação)')
+  }
+})
+
 // O relatório existe para o contador conferir o DRE. Se a soma da coluna de
 // valor das linhas "Sim" não for exatamente o total do card, o relatório
 // desmente a tela — que é o único jeito de ele não servir para nada.
