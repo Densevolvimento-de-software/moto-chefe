@@ -249,6 +249,23 @@ test('ida e volta: o que a tela traz preenchido volta igual (3 casas, DIFAL, int
   for (const k of Object.keys(inicial.difal)) assert.equal(p.itens[0].impostos.icms[k], (i.icms as any)[k], k)
 })
 
+test('devolução de venda com código e alíquota do ICMS editados, com DIFAL, leva o mesmo código, alíquota, base e DIFAL (#843)', () => {
+  const v = venda({
+    cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } },
+    difal: { aliquotaInterna: 18, percentualFcp: 2 } as any,
+  })
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIcms: '00', aliquotaIcms: '7' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const lida = validarCampos({ ...camposIniciais(o.payload), cfop: '2411' })
+  assert.ok(lida.ok)
+  const venda1 = o.payload.itens[0].impostos.icms as Record<string, unknown>
+  const devolvida = devolucao(lida.campos, o).itens[0].impostos.icms
+  assert.deepEqual([venda1.situacaoTributaria, venda1.aliquota, venda1.aliquotaInterestadualDifal], ['00', 7, 7])
+  for (const k of ['situacaoTributaria', 'aliquota', 'baseCalculo', 'aliquotaUFDestinoDifal', 'aliquotaInterestadualDifal', 'valorUFDestinoDifal', 'valorFCPDifal']) {
+    assert.equal(devolvida[k], venda1[k], k)
+  }
+})
+
 test('CST do ICMS esvaziado some do JSON e a origem do original fica', () => {
   const p = devolucao(comCfop({ cstIcms: '' }))
   assert.equal('situacaoTributaria' in p.itens[0].impostos.icms, false)

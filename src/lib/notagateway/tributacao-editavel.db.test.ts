@@ -76,7 +76,7 @@ const transporte: DadosTransporte = {
 }
 const DIFAL = { aliquotaInterna: '18', fcp: '2' }
 
-type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string }
+type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean }
 
 /** Grupo que emite: credencial, empresa, A1 válido e a regra fiscal (CFOP 5102 e 6102, CST 00); a chave só quando pedida. */
 async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
@@ -108,9 +108,10 @@ async function fixture(o: Opcoes = {}) {
   const saleId = await insertId(sql`insert into vendas
     (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf,
       cliente_logradouro, cliente_numero, cliente_bairro, cliente_cidade, cliente_estado, cliente_cep,
-      valor, forma_pagamento, pagamentos, nf_liberada_em)
+      cliente_indicador_ie, cliente_inscricao_estadual, valor, forma_pagamento, pagamentos, nf_liberada_em)
     values (${orderId}, ${motoId}, ${base.lojaId}, ${id}, ${id}, 'Comprador sintético', '35281765043',
-      'Rua Comprador', '10', 'Centro', 'Varginha', ${o.uf ?? 'MG'}, '37000000', 1000, 'dinheiro',
+      'Rua Comprador', '10', 'Centro', 'Varginha', ${o.uf ?? 'MG'}, '37000000',
+      ${o.contribuinte ? 'contribuinte' : null}, ${o.contribuinte ? '110042490114' : null}, 1000, 'dinheiro',
       '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
   const sessao = { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] }
   return { ...base, suffix, empresa, motoId, saleId, user: sessao }
@@ -267,20 +268,21 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
 
   const f = await fixture({ chave: true, origemFixa: '4' })
   const padrao = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '' }
+  // A Nota Gateway não disse o regime da empresa: a prévia também não (cenário 20 do #843).
   user = f.user
   const admin = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(admin.ok)
-  assert.deepEqual(admin.tributacao, { padrao, origemDaRegra: true, editavel: true })
+  assert.deepEqual(admin.tributacao, { padrao, origemDaRegra: true, editavel: true, regime: null })
   user = await entrar(f, 'vendedor')
   const vendedor = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(vendedor.ok)
-  assert.deepEqual(vendedor.tributacao, { padrao, origemDaRegra: true, editavel: false })
+  assert.deepEqual(vendedor.tributacao, { padrao, origemDaRegra: true, editavel: false, regime: null })
 
   const daFicha = await fixture({ chave: true })
   user = daFicha.user
   const previa = await actions.previsualizarNfePropriaAction(daFicha.motoId)
   assert.ok(previa.ok)
-  assert.deepEqual(previa.tributacao, { padrao: { ...padrao, origem: '0' }, origemDaRegra: false, editavel: true })
+  assert.deepEqual(previa.tributacao, { padrao: { ...padrao, origem: '0' }, origemDaRegra: false, editavel: true, regime: null })
 })
 
 test('vendedor com edição forjada é recusado sem nota; igual ao padrão não conta e sem edição emite como hoje (cenário 15)', async () => {
@@ -393,6 +395,165 @@ test('"Salvar e reenviar" leva a edição no mesmo id e na mesma linha; o vended
   assert.deepEqual((await notas(v)).map(n => n.status), ['Negada'])
   assert.equal((await actions.corrigirEReenviarNfAction(v.motoId, {})).ok, true)
   assert.deepEqual(daNota(payloads[1]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
+})
+
+// ICMS editado (#843, PR2): o código e a alíquota da nota, e o DIFAL conferido pela alíquota da NOTA.
+const icmsDaNota = (p: Payload) => p.itens[0].impostos.icms
+const DIFAL_INTERNA_6 = { aliquotaInterna: '6', fcp: '0' }
+const NEGOU_AO_VENDEDOR = 'A tributação da nota é alterada pela administração.'
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#843 chave ligada: ${papel} edita código e alíquota do ICMS na venda interna; a nota leva os dois e a regra fica como estava (cenário 10)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const antes = await fichaERegra(f)
+    const r = await transmitir(f, { cstIcms: '00', aliquotaIcms: '18' })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(icmsDaNota(payloads[0]), { situacaoTributaria: '00', origem: 0, aliquota: 18, baseCalculo: 1000 })
+    assert.deepEqual(await fichaERegra(f), antes)
+  })
+}
+
+test('#843 interestadual com DIFAL: a alíquota editada é a interestadual da nota e a do DIFAL (cenário 11)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP' })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { aliquotaIcms: '7' }, DIFAL)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const icms = icmsDaNota(payloads[0])
+  assert.deepEqual([icms.aliquota, icms.aliquotaInterestadualDifal, icms.valorUFDestinoDifal], [7, 7, 110])
+})
+
+test('#843 o DIFAL é conferido pela alíquota da nota: interna 6 com alíquota editada 7 recusa, sem nota e sem envio (cenário 12)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP' })
+  user = f.user
+  const net = network<Payload>()
+  const r = await transmitir(f, { aliquotaIcms: '7' }, DIFAL_INTERNA_6)
+  assert.equal(erroDe(r), 'A alíquota interna (6%) é menor que a interestadual da nota (7%): confira o valor.')
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+})
+
+test('#843 código que não pede alíquota, sem DIFAL, sai sem alíquota e sem base: CST 40 na interna e CST 60 na interestadual a contribuinte (cenários 13 e 13b)', async () => {
+  const { payloads } = network<Payload>()
+  const obtidos: unknown[] = []
+  for (const [cst, opcoes] of [['40', {}], ['60', { uf: 'SP', contribuinte: true }]] as const) {
+    const f = await fixture({ chave: true, ...opcoes })
+    user = f.user
+    const r = await transmitir(f, { cstIcms: cst })
+    obtidos.push(r.ok ? icmsDaNota(payloads[payloads.length - 1]) : erroDe(r))
+  }
+  assert.deepEqual(obtidos, [{ situacaoTributaria: '40', origem: 0 }, { situacaoTributaria: '60', origem: 0 }])
+})
+
+test('#843 o servidor recusa o ICMS que não fecha, antes de gravar a nota ou chamar a Nota Gateway (cenário 14)', async () => {
+  const interna = await fixture({ chave: true })
+  const interestadual = await fixture({ chave: true, uf: 'SP' })
+  const net = network<Payload>()
+  const bloqueios: [Cenario, unknown, EntradaDifal | null, string][] = [
+    [interna, { cstIcms: '00' }, null, 'Informe a alíquota do ICMS: o CST 00 pede.'],
+    [interna, { aliquotaIcms: '101' }, null, 'Alíquota do ICMS precisa ser um número de 0 a 100'],
+    [interna, { cstIcms: '20' }, null, 'Código do ICMS inválido: escolha um da lista'],
+    [interestadual, { aliquotaIcms: '' }, DIFAL, 'Informe a alíquota do ICMS: o CST 00 pede.'],
+    [interestadual, { cstIcms: '40', aliquotaIcms: '' }, DIFAL, 'Informe a alíquota do ICMS: a venda leva DIFAL.'],
+  ]
+  const obtidas: string[] = []
+  for (const [f, edicao, difal] of bloqueios) {
+    user = f.user
+    obtidas.push(erroDe(await transmitir(f, edicao, difal)))
+  }
+  assert.deepEqual(obtidas, bloqueios.map(b => b[3]))
+  assert.deepEqual([net.payloads.length, (await notas(interna)).length, (await notas(interestadual)).length], [0, 0, 0])
+})
+
+test('#843 editar outro campo não mexe no ICMS: a interestadual de CST 00 segue com 4% e base, como hoje (cenário 15)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP', contribuinte: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  assert.equal((await transmitir(f, { ncm: CINCO.ncm })).ok, true)
+  assert.deepEqual(icmsDaNota(payloads[0]), { situacaoTributaria: '00', origem: 0, aliquota: 4, baseCalculo: 1000 })
+})
+
+test('#843 o CFOP editado não liga nem desliga o DIFAL: a UF decide (cenário 16)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { cfop: '6102' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].itens[0].cfop, '6102')
+  assert.equal(icmsDaNota(payloads[0]).aliquotaUFDestinoDifal, undefined)
+})
+
+test('#843 chave desligada: o código do ICMS no pedido recusa com a frase única, sem nota e sem envio (cenário 17)', async () => {
+  const f = await fixture()
+  user = f.user
+  const net = network<Payload>()
+  assert.equal(erroDe(await transmitir(f, { cstIcms: '40' })), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+})
+
+test('#843 vendedor: o código do ICMS forjado é recusado; a alíquota igual ao padrão não conta e a nota sai (cenário 18)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP', contribuinte: true })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  assert.equal(erroDe(await transmitir(f, { cstIcms: '40' })), NEGOU_AO_VENDEDOR)
+  assert.equal(net.payloads.length, 0)
+  const r = await transmitir(f, { aliquotaIcms: '4' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(icmsDaNota(net.payloads[0]).aliquota, 4)
+})
+
+test('#843 "Salvar e reenviar": a correção do comprador para outro estado com a alíquota editada acima da interna recusa e desfaz a correção (cenário 19)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  await recusar(f)
+  const comprador = {
+    clienteNome: 'Comprador sintético', clienteCpf: '35281765043', clienteCep: '01000000', clienteLogradouro: 'Rua Comprador', clienteNumero: '10',
+    clienteComplemento: null, clienteBairro: 'Centro', clienteCidade: 'São Paulo', clienteEstado: 'SP', clienteIndicadorIe: null, clienteInscricaoEstadual: null,
+  }
+  const antes = await rows(sql`select cliente_estado, cliente_cidade from vendas where id = ${f.saleId}`)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador }, null, undefined, null, DIFAL_INTERNA_6, null, { aliquotaIcms: '7' })
+  assert.equal(erroDe(r), 'A alíquota interna (6%) é menor que a interestadual da nota (7%): confira o valor.')
+  assert.deepEqual(await rows(sql`select cliente_estado, cliente_cidade from vendas where id = ${f.saleId}`), antes)
+  assert.equal(net.payloads.length, 0)
+})
+
+test('#843 a prévia diz o regime da empresa na Nota Gateway: Simples, normal, ou nada quando ela não diz (cenário 20)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const rede = network<Payload>()
+  const regimeDaPrevia = async () => {
+    const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+    assert.ok(previa.ok && previa.tributacao)
+    return previa.tributacao.regime
+  }
+  assert.equal(await regimeDaPrevia(), null)
+  rede.optante = true
+  assert.equal(await regimeDaPrevia(), 'simples')
+  rede.optante = false
+  assert.equal(await regimeDaPrevia(), 'normal')
+})
+
+test('#843 código de outro regime só avisa na tela: o servidor emite CST 00 com a empresa do Simples (cenário 21)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const rede = network<Payload>()
+  rede.optante = true
+  const r = await transmitir(f, { cstIcms: '00', aliquotaIcms: '18' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(icmsDaNota(rede.payloads[0]).situacaoTributaria, '00')
+})
+
+test('#843 Conta B com edição de ICMS na moto da Conta A recebe a resposta de moto inexistente e nada é gravado nem enviado (cenário 22)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  user = b.user
+  const net = network<Payload>()
+  const edicao = { cstIcms: '00', aliquotaIcms: '18' }
+  assert.equal(erroDe(await transmitir(a, edicao)), SEM_VENDA)
+  assert.deepEqual(await transmitir(a, edicao), await transmitir({ ...a, motoId: randomUUID() }, edicao))
+  assert.deepEqual([net.payloads.length, (await notas(a)).length], [0, 0])
 })
 
 /** O que a janela da NF lê para escolher a forma: a chave do grupo que emite, só quando a emissão pelo MOVA está disponível. */

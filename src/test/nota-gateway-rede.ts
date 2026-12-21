@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 /**
  * Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. As flags da
  * rede valem na chamada seguinte: `caida` (toda chamada falha, sem rede), `enviosCaidos` (só o envio), `achaTudo`
- * (a consulta acha id livre sempre), `semUf` (a empresa volta sem UF). `chamadas` conta o que chegou a ela.
+ * (a consulta acha id livre sempre), `semUf` (a empresa volta sem UF), `optante` (a empresa volta com `optanteSimplesNacional`;
+ * ausente, ela não o diz). `chamadas` conta o que chegou a ela.
  */
 export function network<P = { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }>(
   recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>,
@@ -20,6 +21,7 @@ export function network<P = { id: string; cliente?: { inscricaoEstadual?: string
     enviosCaidos: false,
     achaTudo: false,
     semUf: false,
+    optante: undefined as boolean | undefined,
     /** Rota própria (a carta de correção, por ex.): devolve a resposta, ou undefined para seguir o padrão. */
     responder: undefined as ((metodo: string, caminho: string) => Response | undefined) | undefined,
   }
@@ -54,7 +56,7 @@ export function network<P = { id: string; cliente?: { inscricaoEstadual?: string
       return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) {
-      return Response.json({ endereco: rede.semUf ? {} : { uf: 'MG' } })
+      return Response.json({ endereco: rede.semUf ? {} : { uf: 'MG' }, ...(rede.optante === undefined ? {} : { optanteSimplesNacional: rede.optante }) })
     }
     throw new Error('Requisição externa não prevista no teste')
   })
