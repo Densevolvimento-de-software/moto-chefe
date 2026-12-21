@@ -9,6 +9,7 @@ import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, digitarTexto, escolher } from '@/test/eventos-dom'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { ehRecusada } from '@/lib/notagateway/status'
 
 const { dom, desmontar } = montarDom()
 after(desmontar)
@@ -64,6 +65,7 @@ const acoesInesperadas = () => ({
   previsualizarNfePropriaAction: async () => preview as PreviaNfe,
   transmitirNfePropriaAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
   corrigirEReenviarNfAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
+  consultarNfePropriaAction: unexpectedAction as (...args: unknown[]) => Promise<unknown>,
 })
 let acoes = acoesInesperadas()
 // Um só mock de módulo para o arquivo todo; cada teste troca só as ações que espera.
@@ -73,7 +75,8 @@ before(() => {
     previsualizarNfePropriaAction: (...args: unknown[]) => (acoes.previsualizarNfePropriaAction as (...a: unknown[]) => Promise<PreviaNfe>)(...args),
     transmitirNfePropriaAction: (...args: unknown[]) => acoes.transmitirNfePropriaAction(...args),
     corrigirEReenviarNfAction: (...args: unknown[]) => acoes.corrigirEReenviarNfAction(...args),
-    consultarNfePropriaAction: unexpectedAction, salvarFichaMotoAction: unexpectedAction,
+    consultarNfePropriaAction: (...args: unknown[]) => acoes.consultarNfePropriaAction(...args),
+    salvarFichaMotoAction: unexpectedAction,
     salvarCestMotoAction: unexpectedAction, cancelarNfePropriaAction: unexpectedAction,
     cancelarNfeExtemporaneaAction: unexpectedAction, descartarTentativaAction: unexpectedAction,
   } }))
@@ -608,7 +611,7 @@ function servidorQueGravaNoReenvio(base: PreviaOk, inicial: NotaResumo, seguinte
       const c = args[1] as CorrecaoNf
       cadastro = { comprador: { ...cadastro.comprador, ...c.comprador, ...c.ieComprador }, moto: c.moto ?? cadastro.moto }
       nota = seguintes[envios.length - 1]
-      return { ok: false, error: 'recusada de novo', nota }
+      return { ok: !!nota && !ehRecusada(nota.status), error: 'recusada de novo', nota }
     } }
   return { envios }
 }
@@ -779,6 +782,74 @@ test('a releitura da prévia falha depois da denegada 302 reenviada: o "Salvar e
   assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
   await click(/^Salvar e emitir a nova nota/)
   assert.equal(envios.length, 1)
+})
+
+// A recusa só chega depois do reenvio: o reenvio volta em andamento e o servidor já gravou a correção. Toda porta que mostra a recusa parte do cadastro gravado.
+const processando: NotaResumo = { ...recusa478, status: 'Processando', motivoStatus: null }
+const presaEmEnvio: NotaResumo = { ...recusa478, status: 'Enviando', motivoStatus: null }
+
+test('reenvio volta Processando e "Consultar agora" traz a recusa: o formulário parte do cadastro gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [processando])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  await click(/Consultar agora/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  await click(/^Cliente/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('reenvio volta Enviando e o "Consultar" do card traz a recusa: o formulário parte do cadastro gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [presaEmEnvio])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /Parada em "Enviando"/)
+  await click(/^\s*Consultar$/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  await click(/^Cliente/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('"Consultar agora" traz a recusa e a releitura da prévia falha: mostra o aviso e trava o reenvio até reabrir a nota (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [processando])
+  acoes = { ...acoes, consultarNfePropriaAction: async () => ({ ok: true, nota: recusa806 }) }
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // A leitura 2 é a que vem logo depois de "Consultar agora": o reenvio que volta em andamento não relê.
+  acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  await click(/Consultar agora/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+})
+
+test('a primeira transmissão volta recusada: o formulário parte do cadastro gravado, não do que a abertura leu (#991)', async () => {
+  let cadastro = previaSemRenave.correcao
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, correcao: cadastro }),
+    // Enquanto o envio rodava, o cadastro mudou no servidor (outra tela, outra pessoa): a recusa mostra o que está gravado.
+    transmitirNfePropriaAction: async () => {
+      cadastro = { ...cadastro, comprador: { ...cadastro.comprador, clienteCpf: '52998224725' } }
+      return { ok: false, error: 'recusada', nota: recusa237 }
+    } }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
 })
 
 // ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
