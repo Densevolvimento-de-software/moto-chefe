@@ -58,7 +58,8 @@ No código de hoje:
   lojas, o CD, as motos e os lançamentos dos outros. As categorias de despesa e de caixa e os
   valores únicos (comissão vigente, metas) são os dele; as outras listas se somam, sem nome
   repetido.
-- Os outros grupos de origem ficam desativados, sem apagar. O que neles é uma linha por grupo deixa
+- Os outros grupos de origem ficam desativados, sem apagar (*depois da junção validada, são
+  apagados: ver o adendo de 2026-12-21*). O que neles é uma linha por grupo deixa
   de valer: a junção leva antes ao grupo junto o que precisa continuar.
 - Continua do ADR-0026: script em transação, com conferências antes e depois, ensaiado na cópia
   local da produção, e sem volta.
@@ -83,7 +84,8 @@ No código de hoje:
   aparece com o nome novo, porque o log mostra o nome atual do grupo.
 - **Desativar, e não apagar:** apagar o grupo esbarra no log de ações, que aponta para ele sem
   cascata, e levaria junto o que está nas tabelas com cascata. Desativado, o grupo sai do seletor e
-  das rotinas, e o log continua com o nome dele.
+  das rotinas, e o log continua com o nome dele. (*Vale até a junção ser validada: ver o adendo de
+  2026-12-21.*)
 
 ## Alternativas descartadas
 
@@ -136,5 +138,30 @@ No código de hoje:
 
 - Um CD precisar vender, atender cliente (garantia, OS) ou lançar dinheiro, ou ter CNPJ.
 - Quem tem o CD como loja no cadastro precisar fazer caixa ou garantia.
-- Uma Rede pedir para desfazer uma junção: os grupos de origem estão desativados, e os dados deles
-  já estão no grupo junto.
+- Uma Rede pedir para desfazer uma junção: os dados dos grupos de origem já estão no grupo junto, e,
+  depois do adendo de 2026-12-21, os grupos de origem não existem mais; desfazer parte do backup.
+
+## Adendo de 2026-12-21: grupos de origem apagados depois da junção validada
+
+Decisão do Luis em 2026-12-21, depois de duas junções na produção (uma de 8 grupos, em 2026-12-17, e
+uma de 4 grupos em duas Redes, em 2026-12-19). Com a junção validada pela Rede, os grupos de origem
+desativados são apagados, por script em transação, com backup completo do banco antes e conferências
+que desfazem tudo se uma contagem divergir:
+
+- **Log de ações:** passa para o grupo junto. O "acesso do dia" que repetiria pessoa, grupo e dia no
+  índice único sai: o que a pessoa já tem no grupo junto naquele dia e o repetido entre dois grupos
+  de origem (fica o mais antigo). Custo aceito: o histórico do grupo de origem aparece com o nome do
+  grupo junto, como já acontecia com o histórico antigo do grupo que recebe.
+- **Contrato assinado:** o documento guarda o próprio texto (`html_snapshot`); `contrato_grupo_id`
+  passa ao contrato da mesma categoria e versão no grupo junto, só se o texto for idêntico. Sem par
+  idêntico, o script para.
+- **Linha por grupo que deixou de valer** (preços e taxas do grupo, origens de venda sem venda,
+  contratos sem documento, estado da sincronização do Open Finance, liberações revogadas): apagada.
+  Categorias de despesa e de caixa e o CNPJ sem uso do grupo de origem caem em cascata.
+- **Qualquer outra linha apontando para o grupo** (venda, documento sem par, usuário com o grupo no
+  acesso, liberação viva): o script para, e o caso é decidido com o Luis.
+- A Conta de origem que ficou vazia é apagada do mesmo jeito; o log dela passa para a Rede que
+  recebeu.
+
+Antes de validar a junção, segue valendo "Desativar, e não apagar". Desfazer uma junção depois disso
+parte do backup.
