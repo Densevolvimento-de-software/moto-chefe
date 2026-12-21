@@ -26,16 +26,7 @@ import {
   type PreviaNfe, type NotaResumo, type FichaMoto,
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
-
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
-const ROTULO_PAGAMENTO: Record<string, string> = {
-  Dinheiro: 'Dinheiro',
-  PagamentoInstantaneoPix: 'PIX',
-  TransferenciaBancariaCarteiraDigital: 'Transferência',
-  CartaoDeCredito: 'Cartão de crédito',
-  CartaoDeDebito: 'Cartão de débito',
-}
+import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
 
 type Props = {
   motoId: string
@@ -286,6 +277,16 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     />
   )
 
+  // Chave `nf_tributacao_editavel` no grupo que emite (#842): a conferência vira abas. Sem a tributação na prévia, é a tela de hoje.
+  const emAbas = !!(r && previa.tributacao)
+  const deHoje = !emAbas
+  const observacaoLida = observacaoDaNota(observacao, padraoTela)
+  const faltas: Faltas = {
+    veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
+    ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
+  }
+  const motivo = emAbas ? motivoDeNaoEmitir(faltas, conferido) : null
+
   function avancarDoAno() {
     if (!validacaoAno.ok) { setErro(anoPreenchido ? validacaoAno.error : 'Informe o ano de fabricação e o ano do modelo da moto.'); return }
     setErro('')
@@ -337,8 +338,26 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     )
   }
 
+  // O botão de baixo (e o que o acompanha) vai ao fim da janela em toda aba: a raiz ocupa a altura toda e o rodapé usa `mt-auto`, como os passos acima.
+  // Sem abas (chave desligada) a tela é a de hoje.
+  const avisoDeErro = erro && cestEdicao == null
+    ? <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>
+    : null
+  const botaoDeBaixo = !r || bloqueadaProducao ? (
+    <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
+  ) : (
+    <Button
+      onClick={transmitir} wrap className="min-h-12 flex-1 gap-2 text-base"
+      disabled={pending || (emAbas ? motivo != null : !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao)}
+      aria-describedby={emAbas ? ID_DO_MOTIVO : undefined}
+    >
+      <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
+    </Button>
+  )
+  const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
+
   return (
-    <div className="space-y-4">
+    <div className={emAbas ? 'flex min-h-full flex-col gap-4' : 'space-y-4'}>
       {passos || passosAno}
       {teste && (
         <div className="border-l-2 border-l-warning pl-3 text-sm">
@@ -414,7 +433,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {r && (
+      {deHoje && r && (
         <div>
           <p className="text-sm text-muted-foreground">Confira antes de enviar. Toque num bloco para ver tudo.</p>
           <Bloco titulo="Cliente" resumo={r.cliente.nome}>
@@ -469,7 +488,24 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {comEtapas && porParte && (
+      {emAbas && r && previa.tributacao && (
+        <ConferenciaEmAbas
+          resumo={r} vendaNumero={previa.vendaNumero} comprador={previa.correcao.comprador} chassi={previa.observacaoDados.chassi}
+          tributacao={previa.tributacao} teste={teste} somenteLeitura={bloqueadaProducao}
+          pedeAdministracao={pedeAdministracao} podeAdministrar={podeAdministrar}
+          ano={previa.nfAnoRevisao ? anoDoEnvio : null}
+          veiculo={comEtapas && porParte ? { faltamPorParte: porParte, onIr: setPasso } : null}
+          exigeEntrega={exigeEntrega} transporte={transporte} onTransporte={atualizar => setTransporte(prev => atualizar(prev))}
+          difal={previa.exigeDifal ? { dados: difal, onChange: atualizar => setDifal(prev => atualizar(prev)) } : null}
+          // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
+          observacao={{ padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } }}
+          conferiComo={renave ? 'veiculo' : comAno ? 'ano' : null}
+          conferido={conferido} onConferido={setConferido} faltas={faltas} motivo={motivo}
+          historico={historico} outrasFormas={outrasFormas} erro={avisoDeErro} acao={botaoDeBaixo}
+        />
+      )}
+
+      {deHoje && comEtapas && porParte && (
         <div className="space-y-1 text-sm">
           <p className="font-medium">Dados do veículo (RENAVE)</p>
           {PARTES_RENAVE.map((p, i) => (
@@ -480,60 +516,56 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
           ))}
         </div>
       )}
-      {comEtapas && faltamRenave > 0 && (
+      {deHoje && comEtapas && faltamRenave > 0 && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           {faltamRenave === 1 ? 'Falta 1 campo' : `Faltam ${faltamRenave} campos`} nos dados do veículo: volte à etapa marcada.
         </p>
       )}
-      {comEtapas && faltamTransporte && (
+      {deHoje && comEtapas && faltamTransporte && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.
         </p>
       )}
 
-      {r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
+      {deHoje && r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
         <DifalForm dados={difal} onChange={atualizar => setDifal(prev => atualizar(prev))} />
       )}
-      {faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
+      {deHoje && faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe a alíquota interna do estado do comprador antes de transmitir.
         </p>
       )}
 
-      {comAno && faltaAno && (
+      {deHoje && comAno && faltaAno && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.
         </p>
       )}
-      {bloqueiaPelaAdministracao && (
+      {deHoje && bloqueiaPelaAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.
         </p>
       )}
 
-      {erro && cestEdicao == null && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
+      {deHoje && avisoDeErro}
 
-      {r && !bloqueadaProducao && (
+      {deHoje && r && !bloqueadaProducao && (
         <label className="flex cursor-pointer items-start gap-3 py-1">
           <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={conferido} onChange={e => setConferido(e.target.checked)} />
           {renave ? 'Conferi cliente, moto, dados do veículo, valor e pagamentos.' : comAno ? 'Conferi cliente, moto, ano, valor e pagamentos.' : 'Conferi cliente, moto, valor e pagamentos.'}
         </label>
       )}
 
-      {outrasFormas}
+      {deHoje && outrasFormas}
 
-      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />}
+      {deHoje && historico}
 
       {/* Fica preso no rodapé: com os blocos abertos a conferência passa da tela no celular. */}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
-        {!r || bloqueadaProducao ? (
-          <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
-        ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} wrap className="min-h-12 flex-1 gap-2 text-base">
-            <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
-          </Button>
-        )}
-      </div>
+      {deHoje && (
+        <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
+          {botaoDeBaixo}
+        </div>
+      )}
     </div>
   )
 }

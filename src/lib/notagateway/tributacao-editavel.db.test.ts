@@ -394,3 +394,48 @@ test('"Salvar e reenviar" leva a edição no mesmo id e na mesma linha; o vended
   assert.equal((await actions.corrigirEReenviarNfAction(v.motoId, {})).ok, true)
   assert.deepEqual(daNota(payloads[1]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
 })
+
+/** O que a janela da NF lê para escolher a forma: a chave do grupo que emite, só quando a emissão pelo MOVA está disponível. */
+const FORMA_DA_JANELA = (tributacaoEditavel: boolean) => ({ disponivel: true, ambiente: 'Homologacao', aviso: null, tributacaoEditavel })
+
+test('a disponibilidade diz se a janela da NF vira painel: só com a chave ligada no grupo que emite e com a emissão disponível (cenário 22b)', async () => {
+  const desligada = await fixture()
+  user = desligada.user
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(desligada.motoId), FORMA_DA_JANELA(false))
+
+  const ligada = await fixture({ chave: true })
+  user = ligada.user
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(ligada.motoId), FORMA_DA_JANELA(true))
+
+  // Chave ligada, mas o CNPJ que emite não tem configuração na Nota Gateway: a opção some e a janela não vira painel.
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${ligada.grupoId}`)
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(ligada.motoId), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
+})
+
+test('#552: a forma da janela segue o grupo que comprou a moto, nos dois sentidos (cenário 22b)', async () => {
+  const f = await fixture()
+  const entrada = await outroGrupo(f.contaId, { chave: true })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+  user = f.user
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), FORMA_DA_JANELA(true))
+
+  // O inverso: a loja da venda é de um grupo com a chave, mas a moto foi comprada por um grupo sem ela.
+  const g = await fixture()
+  const outra = await outroGrupo(g.contaId, { chave: true })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${g.contaId}`)
+  await db.execute(sql`update vendas set loja_id = ${outra.lojaId} where id = ${g.saleId}`)
+  await db.execute(sql`update pedidos_venda set loja_id = ${outra.lojaId} where moto_id = ${g.motoId}`)
+  await db.execute(sql`update motos set loja_id = ${outra.lojaId} where id = ${g.motoId}`)
+  user = { ...g.user, lojaId: outra.lojaId }
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(g.motoId), FORMA_DA_JANELA(false))
+})
+
+test('Conta B pedindo a disponibilidade da moto da Conta A recebe o mesmo que para moto inexistente, sem a chave (cenário 22b)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  user = b.user
+  const daOutraConta = await actions.nfePropriaDisponivelAction(a.motoId)
+  assert.deepEqual(daOutraConta, await actions.nfePropriaDisponivelAction(randomUUID()))
+  assert.deepEqual(daOutraConta, { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
+})
