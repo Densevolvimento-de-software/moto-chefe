@@ -353,7 +353,7 @@ test('arquivo da Stone com a Rede do CNPJ A escolhida e a Stone só no CNPJ B: r
 // A duplicada é a do mesmo CNPJ: a mesma transação em outro CNPJ do grupo é outra linha. Cada maquininha tem o serial dela
 // (a trava de serial recusa o relatório de um serial já visto em outro CNPJ).
 const importou = (importadas: number, duplicadas: number) =>
-  ({ ok: true, dados: { importadas, duplicadas, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  ({ ok: true, dados: { importadas, duplicadas, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
 const cnpjsDasLinhas = async (grupoId: string, nsu: string) =>
   (await linhas(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${grupoId} and nsu = ${nsu} order by cnpj_grupo_id`))
     .map(l => l.cnpj_grupo_id as string)
