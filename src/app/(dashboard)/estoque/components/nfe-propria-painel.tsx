@@ -15,6 +15,7 @@ import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { NfeRecusa } from './nfe-recusa'
+import { RecusaEmAbas, type BaseDasAbas } from './recusa-em-abas'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -256,6 +257,17 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     ? 'O texto foi editado e não traz o ano informado'
     : null
 
+  // O que as abas mostram da nota é o mesmo na conferência e na recusa (#842): monta-se uma vez, antes de saber qual das duas vai à tela.
+  const baseDasAbas: BaseDasAbas | null = r && previa.tributacao && leitura ? {
+    resumo: r, vendaNumero: previa.vendaNumero, comprador: previa.correcao.comprador, chassi: previa.observacaoDados.chassi,
+    tributacao: previa.tributacao, edicao: { digitado: rascunho, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao },
+    teste, podeAdministrar, ano: previa.nfAnoRevisao ? anoDoEnvio : null,
+    exigeEntrega, transporte, onTransporte: atualizar => setTransporte(prev => atualizar(prev)),
+    // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
+    observacao: { padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } },
+  } : null
+  const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
+
   if (transmitindo) {
     return (
       <div className="flex flex-col items-center gap-2 py-12 text-center">
@@ -269,8 +281,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   if (resultado) {
     return (
       <>
-      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). */}
-      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && (
+      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). Com abas, ele mora na aba Entrega. */}
+      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && !baseDasAbas && (
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
       )}
       <Resultado
@@ -282,6 +294,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
         onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
         onSalvarEReenviar={salvarEReenviar} onVoltar={onVoltar}
+        abas={baseDasAbas} historico={historico}
       />
       </>
     )
@@ -378,7 +391,6 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
     </Button>
   )
-  const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
 
   return (
     <div className={emAbas ? 'flex min-h-full flex-col gap-4' : 'space-y-4'}>
@@ -512,18 +524,12 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {emAbas && r && previa.tributacao && leitura && (
+      {emAbas && baseDasAbas && (
         <ConferenciaEmAbas
-          resumo={r} vendaNumero={previa.vendaNumero} comprador={previa.correcao.comprador} chassi={previa.observacaoDados.chassi}
-          tributacao={previa.tributacao} edicao={{ digitado: rascunho, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao }}
-          teste={teste} somenteLeitura={bloqueadaProducao}
-          pedeAdministracao={pedeAdministracao} podeAdministrar={podeAdministrar}
-          ano={previa.nfAnoRevisao ? anoDoEnvio : null}
+          {...baseDasAbas}
+          somenteLeitura={bloqueadaProducao} pedeAdministracao={pedeAdministracao}
           veiculo={comEtapas && porParte ? { faltamPorParte: porParte, onIr: setPasso } : null}
-          exigeEntrega={exigeEntrega} transporte={transporte} onTransporte={atualizar => setTransporte(prev => atualizar(prev))}
           difal={previa.exigeDifal ? { dados: difal, onChange: atualizar => setDifal(prev => atualizar(prev)) } : null}
-          // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
-          observacao={{ padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } }}
           conferiComo={renave ? 'veiculo' : comAno ? 'ano' : null}
           conferido={conferido} onConferido={setConferido} faltas={faltas} motivo={motivo}
           historico={historico} outrasFormas={outrasFormas} erro={avisoDeErro} acao={botaoDeBaixo}
@@ -718,7 +724,7 @@ function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: Not
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, tributacaoAlterada, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
+function Resultado({ r, teste, previa, erroCorrecao, tributacaoAlterada, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel, abas, historico }: {
   r: { nota: NotaResumo; erro?: string }
   podeAdministrar: boolean
   papel: string
@@ -739,6 +745,9 @@ function Resultado({ r, teste, previa, erroCorrecao, tributacaoAlterada, pending
   onAtualizada: (nota: NotaResumo) => void
   onTentarDeNovo: () => void
   onVoltar: () => void
+  /** Com a chave `nf_tributacao_editavel` ligada, as abas da nota: a recusa se corrige nelas. Nulo, a tela de hoje. */
+  abas: BaseDasAbas | null
+  historico: React.ReactNode
 }) {
   const { nota } = r
   if (nota.status === 'Autorizada') {
@@ -787,6 +796,18 @@ function Resultado({ r, teste, previa, erroCorrecao, tributacaoAlterada, pending
   }
 
   // previa nulo só antes da primeira carga, e o Resultado nunca abre antes dela.
+  if (abas) {
+    return (
+      <RecusaEmAbas
+        // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
+        key={`${nota.id}-${nota.motivoStatus}`}
+        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} tributacaoAlterada={tributacaoAlterada}
+        renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
+        historico={historico} onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo}
+      />
+    )
+  }
+
   return (
     <NfeRecusa
       // Recusa nova depois do reenvio: os campos partem do cadastro de novo.

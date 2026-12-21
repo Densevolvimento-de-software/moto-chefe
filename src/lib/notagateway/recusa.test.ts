@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { codigosDaRecusa, fraseDaRecusa, gruposDaRecusa, telaDaRecusa } from './recusa'
+import { codigosDaRecusa, fraseDaRecusa, gruposDaRecusa, recusaApontaIeDoCliente, telaDaRecusa } from './recusa'
 
 test('lê o código da SEFAZ no início do motivo, com qualquer separador', () => {
   assert.deepEqual(codigosDaRecusa('237 - Rejeição: CPF do destinatário inválido'), ['237'])
@@ -110,4 +110,13 @@ test('806 (ICMS-ST sem CEST) abre só a moto, onde o CEST se corrige (#17)', () 
 
 test('o "Por quê?" do 806 diz que falta o CEST da moto (#17)', () => {
   assert.equal(fraseDaRecusa(M806), 'Falta o CEST da moto.')
+})
+
+test('a recusa aponta a IE do cliente só nos códigos 210, 728 e 690, venham da SEFAZ ou da Nota Gateway (#842)', () => {
+  for (const motivo of ['210 - Rejeição: IE do destinatário inválida', '728 - Rejeição: IE do destinatário não informada', '690: Rejeição: indicador de IE', 'Código: 210\r\nDescrição: x']) {
+    assert.equal(recusaApontaIeDoCliente(motivo), true, motivo)
+  }
+  for (const motivo of ['237 - Rejeição: CPF do destinatário inválido', '806 - Rejeição: sem CEST', '209 - Rejeição: IE do emitente inválida', '302 - Uso denegado: IE do destinatário', null, '']) {
+    assert.equal(recusaApontaIeDoCliente(motivo), false, String(motivo))
+  }
 })

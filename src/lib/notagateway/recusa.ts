@@ -41,6 +41,13 @@ export function gruposDaRecusa(motivo: string | null, exigeRenave = false): Grup
   return aplicaveis.length ? aplicaveis : EDITAVEIS
 }
 
+/** A SEFAZ apontou a Inscrição Estadual do cliente: a tela marca o campo da IE, e não só o grupo do comprador (#842). */
+const CODIGOS_DA_IE_DO_CLIENTE = ['210', '728', '690']
+
+export function recusaApontaIeDoCliente(motivo: string | null): boolean {
+  return codigosDaRecusa(motivo).some(c => CODIGOS_DA_IE_DO_CLIENTE.includes(c))
+}
+
 /** "Por quê?" da tela, em linguagem de loja. Código sem frase: a tela mostra o motivo como veio. */
 const FRASES: Record<string, string> = {
   '208': 'O CNPJ do cliente está errado.',

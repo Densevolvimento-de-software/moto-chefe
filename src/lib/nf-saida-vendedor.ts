@@ -25,7 +25,8 @@ const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe'
 /** O cadastro inteiro que a recusa compara: todo campo do comprador, para que nenhum pedido passe sem referência. */
 export type CadastroDaVenda = { comprador: Partial<Record<keyof CompradorVenda, string | null>>; moto: { ncm: string; cest: string } }
 
-const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
+/** Vazio e nulo contam como igual: o campo que alguém apagou de volta é o que o cadastro tem. */
+export const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
 
 /** Campo que não é IE e muda o cadastro, ou que o cadastro nem tem (campo sem referência não passa). */
 const mudaAlemDaIe = (campos: object | null | undefined, doCadastro: Record<string, unknown>) =>

@@ -5,7 +5,7 @@ import { test, before, after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { montarDom } from '@/test/montar-dom'
-import { montarDialogo, esperar } from '@/test/dialogo-em-tela'
+import { montarDialogo, esperar, apertarEscape, botao, clicar, dialogoAberto, DEPOIS_DA_ANIMACAO_MS } from '@/test/dialogo-em-tela'
 import { SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -58,6 +58,23 @@ test('chave ligada no grupo que emite: a janela vira painel quando a disponibili
   const { act } = await import('react')
   await act(async () => { liberar(comTributacao(true)); await esperar(20) })
   assert.equal(forma(), 'painel')
+})
+
+test('reabrir a mesma janela: até a resposta nova chegar, a janela é a de hoje, não a da abertura anterior (bot do #955)', async () => {
+  disponibilidade = Promise.resolve(comTributacao(true))
+  await abrirJanela()
+  assert.equal(forma(), 'painel', 'a 1ª abertura virou painel')
+  const { act } = await import('react')
+  await act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.ok(!dialogoAberto(), 'a janela fechou')
+
+  let liberar!: (d: DisponibilidadeNf) => void
+  disponibilidade = new Promise(resolve => { liberar = resolve })
+  await act(async () => { clicar(botao('NF Saída')); await esperar(20) })
+  assert.match(document.body.textContent ?? '', /Verificando o contrato/)
+  assert.equal(forma(), null, 'antes da resposta nova, a janela é a de hoje')
+  await act(async () => { liberar(comTributacao(false)); await esperar(20) })
+  assert.equal(forma(), null)
 })
 
 test('chave desligada: a janela segue a de hoje, sem a marca de painel (cenário 22b)', async () => {

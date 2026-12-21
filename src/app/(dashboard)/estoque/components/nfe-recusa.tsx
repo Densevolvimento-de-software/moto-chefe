@@ -236,7 +236,12 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, tribut
 }
 
 /** O título da recusa e as duas caixas de texto (o motivo e o número da nota). */
-export function CabecalhoDaRecusa({ regras: { tela, bloqueada, n, porque }, vendaNumero }: { regras: RegrasDaRecusa; vendaNumero: number }) {
+export function CabecalhoDaRecusa({ regras: { tela, bloqueada, n, porque }, vendaNumero, tituloRef }: {
+  regras: RegrasDaRecusa
+  vendaNumero: number
+  /** Dá ao título um `tabindex=-1` para a recusa em abas levar o foco até ele (o leitor de tela lê a faixa de cima). */
+  tituloRef?: React.Ref<HTMLParagraphElement>
+}) {
   return (
     <>
       <div className="flex items-center gap-3">
@@ -245,7 +250,7 @@ export function CabecalhoDaRecusa({ regras: { tela, bloqueada, n, porque }, vend
           bloqueada ? 'bg-warning/10 text-warning' : 'bg-destructive/10 text-destructive',
         )}>!</span>
         <div>
-          <p className="text-lg font-semibold">{bloqueada ? 'A SEFAZ bloqueou esta nota' : 'A SEFAZ recusou esta nota'}</p>
+          <p ref={tituloRef} tabIndex={tituloRef ? -1 : undefined} className="text-lg font-semibold focus:outline-none">{bloqueada ? 'A SEFAZ bloqueou esta nota' : 'A SEFAZ recusou esta nota'}</p>
           <p className="text-sm text-muted-foreground">{n ? `Nota nº ${n} · ` : ''}venda nº {vendaNumero}</p>
         </div>
       </div>
@@ -363,21 +368,31 @@ export function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
   )
 }
 
-export function Campo({ id, rotulo, valor, onChange, inteiro, inputMode }: {
+export function Campo({ id, rotulo, valor, onChange, inteiro, inputMode, descritoPor }: {
   id: string; rotulo: string; valor: string | null | undefined; onChange: (v: string) => void
   inteiro?: boolean; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']
+  /** Id da dica que descreve o campo para o leitor de tela. */
+  descritoPor?: string
 }) {
   return (
     <div className={cn('space-y-1', inteiro && 'col-span-2')}>
       <Label htmlFor={id} className="text-muted-foreground">{rotulo}</Label>
-      <Input id={id} value={valor ?? ''} onChange={e => onChange(e.target.value)} inputMode={inputMode} className="h-10" />
+      <Input id={id} value={valor ?? ''} onChange={e => onChange(e.target.value)} inputMode={inputMode} aria-describedby={descritoPor} className="h-10" />
     </div>
   )
 }
 
-/** Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535). */
-export function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean }) {
+export const ID_DA_DICA_DA_IE = 'corr-ie-dica'
+
+/**
+ * Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535).
+ * `dicaDaIe`: a SEFAZ apontou a IE do cliente (210, 728, 690); a frase fica vermelha sob o campo e descreve a IE, até ela mudar.
+ */
+export function CamposComprador({ valor: v, onChange, podeAdministrar, dicaDaIe }: {
+  valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean; dicaDaIe?: string | null
+}) {
   const juridica = tipoPessoaDoDocumento(v.clienteCpf) === 'juridica'
+  const descritoPor = dicaDaIe ? ID_DA_DICA_DA_IE : undefined
   return (
     <>
       <fieldset disabled={!podeAdministrar} className="contents">
@@ -400,6 +415,7 @@ export function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor
               id="corr-ind-ie"
               value={v.clienteIndicadorIe ?? 'nao_contribuinte'}
               onChange={e => onChange({ clienteIndicadorIe: e.target.value })}
+              aria-describedby={descritoPor}
               className="h-10 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
             >
               <option value="contribuinte">Tem</option>
@@ -408,8 +424,9 @@ export function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor
             </select>
           </div>
           {v.clienteIndicadorIe === 'contribuinte' && (
-            <Campo id="corr-ie" rotulo="Número da IE" valor={v.clienteInscricaoEstadual} onChange={x => onChange({ clienteInscricaoEstadual: x })} inputMode="numeric" />
+            <Campo id="corr-ie" rotulo="Número da IE" valor={v.clienteInscricaoEstadual} onChange={x => onChange({ clienteInscricaoEstadual: x })} inputMode="numeric" descritoPor={descritoPor} />
           )}
+          {dicaDaIe && <p id={ID_DA_DICA_DA_IE} className="col-span-2 border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">{dicaDaIe}</p>}
         </>
       )}
     </>
@@ -465,7 +482,7 @@ export function IeDoCliente({ comprador, ie, onChange }: {
   )
 }
 
-export function OQueFazerEmpresa({ podeConfigurar }: { podeConfigurar: boolean }) {
+function OQueFazerEmpresa({ podeConfigurar }: { podeConfigurar: boolean }) {
   return (
     <div className="space-y-2">
       <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>

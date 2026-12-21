@@ -1435,3 +1435,459 @@ test('a marca da aba separa erro de mudança pelo desenho, não só pela cor, e 
   assert.equal(erro.getAttribute('role'), 'img')
   assert.equal(mudanca.getAttribute('role'), 'img')
 })
+
+// ─── #842, PR3c: com a chave ligada, a recusa da nota também vira abas ───────────────────────────────────────────────
+// Chave desligada (`tributacao: null`) segue a tela de hoje, coberta pelos testes de recusa acima. As recusas abaixo vêm numa prévia com a chave.
+const recusa210: NotaResumo = { ...recusa478, id: 'nota-210', motivoStatus: '210 - Rejeição: IE do destinatário inválida' }
+const recusa806: NotaResumo = { ...recusa478, id: 'nota-806', motivoStatus: '806 - Rejeição: Operação com ICMS-ST sem informação do CEST' }
+const recusa209: NotaResumo = { ...recusa478, id: 'nota-209', motivoStatus: '209 - Rejeição: IE do emitente inválida' }
+const denegada301: NotaResumo = { ...recusa478, id: 'nota-301', status: 'Denegada', motivoStatus: '301 - Uso denegado: Irregularidade fiscal do emitente' }
+const denegada302: NotaResumo = { ...recusa478, id: 'nota-302', status: 'Denegada', motivoStatus: '302 - Uso denegado: Irregularidade fiscal do destinatário' }
+const recusaEmAbas = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}) => comAbas({ notas: [nota], ...extra })
+const ciclomotorEmAbas = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}) => recusaEmAbas(nota, {
+  exigeRenave: true, renave: RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporteAnterior: { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }, ...extra,
+})
+const compradorPj = (indicador: string | null, numero: string | null) => ({
+  ...previaSemRenave.correcao,
+  comprador: { ...previaSemRenave.correcao.comprador, clienteCpf: '11222333000181', clienteNome: 'Comprador PJ', clienteIndicadorIe: indicador, clienteInscricaoEstadual: numero },
+})
+const registrarReenvios = () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, corrigirEReenviarNfAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  return chamadas
+}
+const faixaDaRecusa = (container: Element) => container.querySelector<HTMLElement>('[aria-label="Recusa da nota"]')
+const tituloDaFaixa = (container: Element) => [...(faixaDaRecusa(container)?.querySelectorAll('p') ?? [])].find(p => /^A SEFAZ (recusou|bloqueou) esta nota$/.test(p.textContent ?? ''))
+const motivoDoBotao = (container: Element) => container.querySelector('#motivo-emitir')?.textContent ?? ''
+const semConferi = (container: Element) => container.querySelector('input[type=checkbox]') === null
+const DICA_DA_IE = 'A SEFAZ recusou esta IE. Confira com o cliente.'
+
+test('chave desligada, toda recusa: nenhuma aba e a tela de hoje, para quem administra e para quem não (cenário 31, guarda)', async () => {
+  for (const administra of [true, false]) {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [recusa237] }) }
+    const { container } = await abrirPainel(administra)
+    assert.equal(container.querySelectorAll('[role=tab]').length, 0)
+    assert.ok(container.querySelector('#corr-doc'), 'o grupo Cliente de hoje')
+    assert.ok(botao(container, /^Fechar$/), 'o Fechar de hoje')
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('recusa 237, aux_adm: abre na aba Comprador com a faixa, a marca e os campos; sem Conferi; reenvia o comprador corrigido (cenário 32)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237) }
+  const { container, click } = await abrirPainel()
+
+  assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação'])
+  const faixa = faixaDaRecusa(container)
+  assert.ok(faixa, 'a faixa da recusa está na tela')
+  assert.match(faixa.textContent ?? '', /A SEFAZ recusou esta nota/)
+  assert.match(faixa.textContent ?? '', /Nota nº 650 · venda nº 1/)
+  assert.match(faixa.textContent ?? '', /Por quê\? O CPF do cliente está errado\./)
+  assert.match(faixa.textContent ?? '', /E o número 650\?/)
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), 'a SEFAZ apontou o comprador')
+  assert.equal(container.querySelector<HTMLInputElement>('#corr-doc')?.closest('fieldset')?.disabled, false)
+  assert.ok(semConferi(container), 'na recusa não há Conferi')
+  assert.equal(botao(container, /^Fechar$/), undefined, 'o Fechar de hoje sai: o X, o Voltar e o Escape da janela fecham')
+  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1 e a ficha fiscal da moto\./)
+
+  await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas.length, 1)
+  assert.equal((chamadas[0][1] as { comprador: { clienteCpf: string } }).comprador.clienteCpf, '52998224725')
+})
+
+test('recusa 210 de PJ, vendedor: na aba Comprador só a IE é editável, com a dica vermelha até ela mudar; o reenvio leva só a correção (cenário 33)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa210, { tributacao: tributacaoDoGrupo(false), correcao: compradorPj('contribuinte', '123456') }) }
+  const { container, click } = await abrirPainel(false)
+
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(container.querySelector<HTMLInputElement>('#corr-doc')?.closest('fieldset')?.disabled, true, 'o resto do cadastro é da administração')
+  const ie = container.querySelector<HTMLInputElement>('#corr-ie')
+  assert.ok(ie, 'o número da IE aparece')
+  assert.equal(ie.closest('fieldset:disabled'), null, 'a IE é editável')
+  const dica = [...container.querySelectorAll('p')].find(p => p.textContent === DICA_DA_IE)
+  assert.ok(dica?.id, 'a dica da IE está na tela')
+  assert.ok((ie.getAttribute('aria-describedby') ?? '').split(' ').includes(dica.id), 'a dica descreve o campo da IE')
+  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.doesNotMatch(container.textContent ?? '', /ficha fiscal/)
+
+  await digitar(ie, '999')
+  assert.ok(![...container.querySelectorAll('p')].some(p => p.textContent === DICA_DA_IE), 'mudada a IE, a dica some')
+  assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null, 'e a marca da aba também (P4)')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas[0].length, 2, 'o reenvio do vendedor leva só a correção')
+  assert.equal((chamadas[0][1] as { comprador: { clienteInscricaoEstadual: string } }).comprador.clienteInscricaoEstadual, '999')
+})
+
+test('recusa 237 não leva a dica da IE: ela é só dos códigos que apontam a IE (210, 728 e 690) (cenário 33)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237, { correcao: compradorPj('contribuinte', '123456') }) }
+  const { container } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.ok(container.querySelector('#corr-ie'), 'a IE está na aba')
+  assert.ok(![...container.querySelectorAll('p')].some(p => p.textContent === DICA_DA_IE))
+})
+
+test('denegada 302, vendedor: a aba Comprador pergunta pela IE, o botão espera a resposta e o motivo diz o que falta; envia o indicador (cenário 34)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(denegada302, { tributacao: tributacaoDoGrupo(false), correcao: compradorPj(null, null) }) }
+  const { container, click } = await abrirPainel(false)
+
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.match(container.textContent ?? '', /O cliente tem Inscrição Estadual\?/)
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /A SEFAZ bloqueou esta nota/)
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
+  assert.match(motivoDoBotao(container), /Diga se o cliente tem Inscrição Estadual\./)
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.getAttribute('aria-describedby'), 'motivo-emitir')
+
+  await clicar(container.querySelector('input[name=corr-ie-indicador][value=nao_contribuinte]'))
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, false)
+  assert.equal(motivoDoBotao(container), '')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.equal(chamadas[0].length, 2)
+  assert.deepEqual(chamadas[0][1], { ieComprador: { clienteIndicadorIe: 'nao_contribuinte', clienteInscricaoEstadual: null } })
+})
+
+test('recusa 806 (CEST), aux_adm: marca Moto e tributação, a tributação é só leitura e o CEST se corrige no grupo da ficha, que o reenvio leva (cenário 35)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa806) }
+  const { container, click } = await abrirPainel()
+
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null)
+  assert.equal(entradaDe(container, 'ncm'), null, 'na recusa a tributação não se edita')
+  assert.equal(entradaDe(container, 'cfop'), null)
+  assert.equal(valorDa(container, 'NCM'), '87116000')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto/)
+  assert.match(painelDaAba(container)?.textContent ?? '', /Corrigir aqui/)
+  await digitar(container.querySelector<HTMLInputElement>('#corr-cest')!, '2600100')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.deepEqual((chamadas[0][1] as { moto: unknown }).moto, { ncm: '87116000', cest: '2600100' })
+  assert.equal(chamadas[0].length, 7, 'sem edição da tributação, os 7 argumentos de hoje')
+})
+
+test('recusa 806 depois de editar o NCM na tributação: o grupo da ficha diz que a nota leva o NCM editado e o reenvio o leva no 8º argumento (cenário 35b)', async () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: { ...recusa806, id: 'nota-806-nova' } }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Esta nota leva o NCM da tributação editada \(87116010\); a ficha muda para as próximas\./)
+  assert.equal(valorDa(container, 'NCM'), '87116010', 'a aba mostra o valor que vai, não o padrão')
+  assert.ok(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), 'o cartão só leitura vai no rodapé')
+  await click(/^Salvar e reenviar/)
+  assert.equal(chamadas[0].length, 8)
+  assert.deepEqual(chamadas[0][7], { ncm: '87116010' })
+})
+
+test('recusa 841 de ciclomotor, aux_adm: o RENAVE completo está na aba Moto e tributação, campo vazio liga o motivo e o reenvio leva o corrigido (cenário 36)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa841, { renave: { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, numeroMotor: '' } }) }
+  const { container, click } = await abrirPainel()
+
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.ok(container.querySelector('select#renave-tipoCombustivel'), 'o RENAVE inteiro está na aba')
+  assert.equal(botao(container, /^Salvar e reenviar nº 9/)?.disabled, true)
+  assert.match(motivoDoBotao(container), /Falta 1 campo nos dados do veículo: preencha na aba Moto e tributação\./)
+  assert.doesNotMatch(motivoDoBotao(container), /etapa/)
+  assert.equal(botao(container, /^Salvar e reenviar nº 9/)?.getAttribute('aria-describedby'), 'motivo-emitir')
+
+  await digitar(container.querySelector<HTMLInputElement>('#renave-numeroMotor')!, 'M123')
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '06')
+  assert.equal(botao(container, /^Salvar e reenviar nº 9/)?.disabled, false)
+  await click(/^Salvar e reenviar nº 9/)
+  assert.deepEqual(chamadas[0][2], { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, numeroMotor: 'M123', tipoCombustivel: '06' })
+})
+
+test('recusa 842 depois do reenvio mantém o RENAVE digitado, e a aba Entrega leva o frete só para quem administra (cenário 36)', async () => {
+  const nova: NotaResumo = { ...recusa841, id: 'nota-841-b', motivoStatus: '842 - Rejeição: Código da espécie de Veículo inexistente' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa841),
+    corrigirEReenviarNfAction: async () => ({ ok: false, error: 'recusada de novo', nota: nova }) }
+  const { container, click } = await abrirPainel()
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '06')
+  await click(/^Salvar e reenviar nº 9/)
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /espécie/)
+  assert.equal(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')?.value, '06')
+
+  await irPara(container, 'Entrega')
+  assert.equal(container.querySelectorAll('select#modalidade-frete').length, 1, 'o frete está na aba, não acima dela')
+  assert.equal(container.querySelector<HTMLSelectElement>('select#modalidade-frete')?.value, modalidade4)
+})
+
+test('recusa de ciclomotor, vendedor: a aba Entrega não traz o formulário do frete, porque o reenvio dele não manda transporte (cenário 36)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa237, { tributacao: tributacaoDoGrupo(false) }) }
+  const { container } = await abrirPainel(false)
+  await irPara(container, 'Entrega')
+  assert.equal(container.querySelector('select#modalidade-frete'), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /peça à administração/)
+})
+
+test('recusa 237 com a UF trocada para SP: a aba DIFAL aparece, o botão espera a alíquota e o reenvio a leva no 6º argumento (cenário 37)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237) }
+  const { container, click } = await abrirPainel()
+  assert.ok(!nomesDasAbas(container).includes('DIFAL'))
+
+  await digitar(container.querySelector<HTMLInputElement>('#corr-uf')!, 'SP')
+  assert.ok(nomesDasAbas(container).includes('DIFAL'), 'a UF corrigida tornou a venda interestadual')
+  assert.ok(marcaDaAba(container, 'DIFAL', 'tem campo a corrigir'))
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  assert.match(motivoDoBotao(container), /alíquota interna/)
+  await irPara(container, 'DIFAL')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(chamadas[0][5], { aliquotaInterna: '12', fcp: '' })
+})
+
+test('recusa 237 com a UF de SP trazida de volta para MG: a aba DIFAL some e o reenvio não leva DIFAL (cenário 37)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237, { exigeDifal: true, correcao: compradorEm('SP') }) }
+  const { container, click } = await abrirPainel()
+  assert.ok(nomesDasAbas(container).includes('DIFAL'))
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+
+  await digitar(container.querySelector<HTMLInputElement>('#corr-uf')!, 'MG')
+  assert.ok(!nomesDasAbas(container).includes('DIFAL'))
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
+  await click(/^Salvar e reenviar/)
+  assert.equal(chamadas[0][5], null)
+})
+
+test('recusa de empresa (209) com DIFAL, aux_adm: a aba DIFAL e a Observação são só leitura, sem "peça à administração" (cenário 38, P5)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa209, { exigeDifal: true, correcao: compradorEm('SP') }) }
+  const { container } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Venda')
+  await irPara(container, 'DIFAL')
+  assert.equal(campoDifal(container, 'aliquotaInterna'), null)
+  assert.equal(valorDa(container, 'Alíquota interna'), '—')
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /peça à administração/)
+  await irPara(container, 'Observação')
+  assert.equal(caixaDaObservacao(container), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /GARANTIA PADRAO/)
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /peça à administração/)
+})
+
+test('recusa 209 (empresa): a faixa traz os passos de hoje e "Reenviar nº 650" volta à conferência em abas, sem faixa e com a edição da tributação (cenário 38)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ podeConfigurarFiscal: true }),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: { ...recusa209, id: 'nota-209-nova' } }) }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+
+  assert.deepEqual(passosDe(container), ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'])
+  assert.ok(faixaDaRecusa(container)?.querySelector('a[href="/admin/notas-fiscais"]'), 'o link só vale para quem configura o fiscal')
+  assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null, 'a recusa de empresa não aponta campo da venda')
+  await click(/^Reenviar nº 650/)
+  assert.equal(faixaDaRecusa(container), null)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+})
+
+test('recusa 539 (duplicidade): os 4 passos de quem grava a numeração e o link vêm na faixa; quem não grava pede ao Admin Geral (cenário 38)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(duplicidade({ id: 'nota-539' }), SO_O_ADMIN) }
+  const { container } = await abrirPainel()
+  assert.equal(passosDe(container).length, 4)
+  assert.ok(faixaDaRecusa(container)?.querySelector('a[href="/admin/notas-fiscais"]'))
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /Já é de outra nota/)
+  assert.equal(botao(container, /^Reenviar nº 650/)?.disabled, false)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(duplicidade({ id: 'nota-539' }), { tributacao: tributacaoDoGrupo(false) }) }
+  const vendedor = await abrirPainel(false)
+  assert.equal(passosDe(vendedor.container).length, 3)
+  assert.equal(faixaDaRecusa(vendedor.container)?.querySelector('a'), null)
+})
+
+for (const [quem, nota] of [['empresa', recusa209], ['duplicidade', duplicidade({ id: 'nota-539' })]] as const) {
+  for (const [venda, extra] of [['exige DIFAL', { exigeDifal: true, correcao: compradorEm('SP') }], ['tem ano da nota', { nfAnoRevisao: true }]] as const) {
+    test(`recusa de ${quem}, vendedor, venda que ${venda}: o Reenviar fica desligado e o motivo manda pedir à administração (cenário 38)`, async () => {
+      acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, { tributacao: tributacaoDoGrupo(false), ...extra }) }
+      const { container } = await abrirPainel(false)
+      assert.equal(botao(container, /^Reenviar/)?.disabled, true)
+      assert.match(motivoDoBotao(container), /Peça à administração/)
+      assert.ok(semConferi(container))
+    })
+  }
+}
+
+test('denegada 301 (empresa): a faixa diz que a SEFAZ bloqueou, que o número não volta, e "Emitir a nova nota" volta à conferência (cenário 39)', async () => {
+  let cargas = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => { cargas += 1; return cargas === 1 ? recusaEmAbas(denegada301) : comAbas() } }
+  const { container, click } = await abrirPainel()
+  assert.match(tituloDaFaixa(container)?.textContent ?? '', /A SEFAZ bloqueou esta nota/)
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /Fica bloqueado e não volta/)
+  assert.equal(abaAberta(container), 'Venda')
+  await click(/^Emitir a nova nota/)
+  assert.equal(faixaDaRecusa(container), null)
+  assert.equal(cargas, 2)
+  assert.ok(botao(container, /Transmitir teste/))
+})
+
+test('foco: ao abrir com a recusa e ao voltar recusada do Emitir, o foco vai ao título da faixa (cenário 40)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237) }
+  const aberta = await abrirPainel()
+  const titulo = tituloDaFaixa(aberta.container)
+  assert.ok(titulo, 'a faixa tem título')
+  assert.equal(titulo.getAttribute('tabindex'), '-1')
+  assert.equal(document.activeElement, titulo)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: recusaNova }) }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.ok(tituloDaFaixa(container))
+  assert.equal(document.activeElement, tituloDaFaixa(container))
+})
+
+test('"Corrigir em ..." na faixa abre a aba apontada e põe o foco no primeiro campo dela (cenário 40)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478) }
+  const { container, click } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  await click(/^Corrigir em Moto e tributação/)
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.equal(document.activeElement?.id, 'corr-ncm')
+  await click(/^Corrigir em Comprador/)
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.equal(document.activeElement?.id, 'corr-doc')
+})
+
+test('a marca da aba some quando a pessoa muda um campo do grupo apontado; a do RENAVE incompleto fica até resolver (cenário 41)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa237, { renave: { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, numeroMotor: '' } }) }
+  const { container } = await abrirPainel()
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'o RENAVE incompleto trava o botão')
+  await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
+  assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null)
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '35281765043')
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), 'voltando ao valor de antes, a SEFAZ ainda aponta o campo')
+})
+
+const botoesCorrigirEm = (container: Element) => [...(faixaDaRecusa(container)?.querySelectorAll('button') ?? [])].filter(b => /^Corrigir em /.test(b.textContent ?? ''))
+const PEDE_A_ADMINISTRACAO = 'Para corrigir, peça à administração.'
+
+test('vendedor sem campo para o grupo apontado (806 da moto, 841 do veículo, 237 de PF): a faixa pede à administração em vez de oferecer "Corrigir em ..." (cenário 40)', async () => {
+  const semTributacaoEditavel = { tributacao: tributacaoDoGrupo(false) }
+  const casos: [string, Extract<PreviaNfe, { ok: true }>][] = [
+    ['806', recusaEmAbas(recusa806, semTributacaoEditavel)],
+    ['841', ciclomotorEmAbas(recusa841, semTributacaoEditavel)],
+    ['237 de PF', recusaEmAbas(recusa237, semTributacaoEditavel)],
+  ]
+  for (const [codigo, previa] of casos) {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => previa }
+    const { container } = await abrirPainel(false)
+    assert.equal(botoesCorrigirEm(container).length, 0, `${codigo}: sem botão que leva a um campo que o vendedor não tem`)
+    assert.ok(faixaDaRecusa(container)?.textContent?.includes(PEDE_A_ADMINISTRACAO), `${codigo}: a faixa pede à administração`)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('quem tem campo para o grupo apontado segue com "Corrigir em ...", sem pedir à administração: admin em 806 e vendedor em 210 de PJ (cenário 40)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa806) }
+  const admin = await abrirPainel()
+  assert.deepEqual(botoesCorrigirEm(admin.container).map(b => b.textContent), ['Corrigir em Moto e tributação'])
+  assert.ok(!faixaDaRecusa(admin.container)?.textContent?.includes(PEDE_A_ADMINISTRACAO))
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa210, { tributacao: tributacaoDoGrupo(false), correcao: compradorPj('contribuinte', '123456') }) }
+  const vendedor = await abrirPainel(false)
+  assert.deepEqual(botoesCorrigirEm(vendedor.container).map(b => b.textContent), ['Corrigir em Comprador'])
+  assert.ok(!faixaDaRecusa(vendedor.container)?.textContent?.includes(PEDE_A_ADMINISTRACAO))
+  await vendedor.click(/^Corrigir em Comprador/)
+  assert.equal(document.activeElement?.id, 'corr-ind-ie', 'o foco vai ao primeiro campo que o vendedor edita: a IE')
+})
+
+test('2ª recusa de RENAVE com o RENAVE já mexido na 1ª: a aba Moto leva a marca e o "Corrigir em ..." da recusa atual, e a marca some ao mexer de novo (cenário 41)', async () => {
+  const nova: NotaResumo = { ...recusa841, id: 'nota-841-b', motivoStatus: '842 - Rejeição: Código da espécie de Veículo inexistente' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa841),
+    corrigirEReenviarNfAction: async () => ({ ok: false, error: 'recusada de novo', nota: nova }) }
+  const { container, click } = await abrirPainel()
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'na 1ª recusa a marca está lá')
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '06')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null, 'mexido o RENAVE, a marca da 1ª recusa some')
+  await click(/^Salvar e reenviar nº 9/)
+
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /espécie/)
+  assert.equal(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')?.value, '06', 'o RENAVE digitado ficou')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'a SEFAZ apontou o veículo de novo: a marca volta')
+  assert.deepEqual(botoesCorrigirEm(container).map(b => b.textContent), ['Corrigir em Moto e tributação'])
+  await trocar(container.querySelector<HTMLSelectElement>('select#renave-tipoCombustivel')!, '07')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null, 'mexido de novo, a marca da 2ª recusa some')
+  assert.equal(botoesCorrigirEm(container).length, 0)
+})
+
+test('erro da correção sem nota: a frase aparece no rodapé com role=alert e o botão volta a ligar (cenário 42)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237),
+    corrigirEReenviarNfAction: async () => ({ ok: false, error: 'A venda mudou: recarregue a tela.' }) }
+  const { container, click } = await abrirPainel()
+  await click(/^Salvar e reenviar nº 650/)
+  const alerta = [...container.querySelectorAll('[role=alert]')].find(a => a.textContent === 'A venda mudou: recarregue a tela.')
+  assert.ok(alerta, 'a frase do erro está num role=alert')
+  assert.equal(alerta.closest('[aria-label="Recusa da nota"]'), null, 'fora da faixa')
+  assert.ok(abaDe(container, 'Comprador'), 'a recusa segue em abas')
+  assert.ok(alerta.closest('.sticky'), 'o erro mora no rodapé preso')
+  assert.equal(botao(container, /^Salvar e reenviar nº 650/)?.disabled, false)
+})
+
+test('com a chave ligada, o que não é recusa segue como hoje: "ainda não respondeu" e a nota descartada com "Tentar de novo" (cenário 45, guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'Sem resposta', nota: { ...recusa478, id: 'nota-processando', status: 'Processando', motivoStatus: null } }) }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.match(container.textContent ?? '', /A SEFAZ ainda não respondeu/)
+  assert.equal(container.querySelectorAll('[role=tab]').length, 0)
+  assert.equal(faixaDaRecusa(container), null)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'Descartada', nota: { ...recusa478, id: 'nota-descartada', status: 'Descartada', motivoStatus: null } }) }
+  const descartada = await abrirPainel()
+  await marcarConferido(descartada.container)
+  await descartada.click(/Transmitir teste/)
+  assert.ok(botao(descartada.container, /^Tentar de novo$/))
+  assert.equal(descartada.container.querySelectorAll('[role=tab]').length, 0)
+})
+
+test('recusa 523 (comprador e empresa): a faixa traz os passos da configuração fiscal, a aba Comprador abre com os campos e o reenvio leva a correção (cenário 38)', async () => {
+  const recusa523: NotaResumo = { ...recusa478, id: 'nota-523', motivoStatus: '523 - Rejeição: Inscrição Estadual do destinatário inválida' }
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa523, SO_O_ADMIN) }
+  const { container, click } = await abrirPainel()
+
+  assert.equal(abaAberta(container), 'Comprador')
+  assert.deepEqual([...(faixaDaRecusa(container)?.querySelectorAll('ol > li') ?? [])].map(li => li.textContent),
+    ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'])
+  assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas.length, 1)
+  assert.equal((chamadas[0][1] as { comprador: { clienteCpf: string } }).comprador.clienteCpf, '52998224725', 'o reenvio leva o CPF corrigido na aba Comprador')
+})
