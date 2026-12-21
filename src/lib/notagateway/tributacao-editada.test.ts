@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
-  aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, conferirIcms, lerEdicao, lerPercentual, ordenarCodigosIcms,
+  aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, conferirIcms, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms,
   ORIGENS, padraoEditavel,
 } from './tributacao-editada'
 
@@ -306,6 +306,11 @@ test('CODIGOS_ICMS tem os 9 códigos da lista e só o CST 00 pede alíquota', ()
   assert.deepEqual(CODIGOS_ICMS.map(c => c.codigo), ['00', '40', '41', '60', '102', '103', '300', '400', '500'])
   assert.deepEqual(CODIGOS_ICMS.filter(c => c.pedeAliquota).map(c => c.codigo), ['00'])
   assert.ok(CODIGOS_ICMS.every(c => c.nome.trim()), 'todo código tem o significado para a tela')
+})
+
+test('ehCodigoIcms aceita só os 9 códigos da lista, em texto exato', () => {
+  assert.ok(CODIGOS_ICMS.every(c => ehCodigoIcms(c.codigo)))
+  for (const fora of ['', '0', '10', '61', ' 00', '00 ', '101', 0, null, undefined]) assert.equal(ehCodigoIcms(fora), false, JSON.stringify(fora))
 })
 
 test('ordenarCodigosIcms põe os códigos do regime da empresa primeiro, sem perder nenhum', () => {

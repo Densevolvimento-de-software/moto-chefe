@@ -43,6 +43,9 @@ export const CODIGOS_ICMS: readonly CodigoIcms[] = [
   { codigo: '500', nome: 'ICMS cobrado anteriormente por substituição tributária (substituído) ou por antecipação', pedeAliquota: false },
 ]
 
+/** O código está na lista da nota: a leitura do pedido e a conferência do ICMS perguntam a mesma coisa. */
+export const ehCodigoIcms = (codigo: unknown): boolean => CODIGOS_ICMS.some(c => c.codigo === codigo)
+
 /** Código da lista que pede alíquota. Código fora da lista (o da regra, quando não é um destes) não pede. */
 export const codigoIcmsPedeAliquota = (codigo: string): boolean => CODIGOS_ICMS.find(c => c.codigo === codigo)?.pedeAliquota ?? false
 
@@ -94,7 +97,7 @@ const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   ncm: t => { const n = normalizarNcm(t); return n.ok ? { ok: true, valor: n.ncm } : { ok: false, erro: n.error } },
   cest: t => { const c = normalizarCest(t); return c.ok ? { ok: true, valor: c.cest ?? '' } : { ok: false, erro: c.error } },
   origem: t => (ehOrigem(t) ? { ok: true, valor: t } : { ok: false, erro: 'Origem fiscal inválida' }),
-  cstIcms: t => (CODIGOS_ICMS.some(c => c.codigo === t) ? { ok: true, valor: t } : { ok: false, erro: 'Código do ICMS inválido: escolha um da lista' }),
+  cstIcms: t => (ehCodigoIcms(t) ? { ok: true, valor: t } : { ok: false, erro: 'Código do ICMS inválido: escolha um da lista' }),
   aliquotaIcms: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaIcms),
 }
 
@@ -169,7 +172,7 @@ export function conferirIcms(
     const erro = pede ? `Informe a alíquota do ICMS: o CST ${cst} pede.` : 'Informe a alíquota do ICMS: a venda leva DIFAL.'
     return { ok: false, erro, campo: 'aliquotaIcms' }
   }
-  if (!pede && !ctx.exigeDifal && CODIGOS_ICMS.some(c => c.codigo === cst)) return { ok: true, edicao: { ...edicao, aliquotaIcms: '' } }
+  if (!pede && !ctx.exigeDifal && ehCodigoIcms(cst)) return { ok: true, edicao: { ...edicao, aliquotaIcms: '' } }
   return { ok: true, edicao }
 }
 
