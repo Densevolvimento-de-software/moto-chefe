@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraSaida } from './payload'
-import { origemDeSaida, tributacaoDaNota } from './tributacao'
+import { origemDeSaida, tributacaoDaNota, tributosAproximados } from './tributacao'
 
 const REGRA: RegraSaida = {
   naturezaOperacao: 'Venda de mercadoria',
@@ -51,4 +51,24 @@ test('origem de saída segue o contador: 0→0, 1→2, 4→4 (e 2 continua 2)', 
   assert.equal(origemDeSaida('2'), '2')
   assert.equal(origemDeSaida('4'), '4')
   assert.equal(origemDeSaida(null), '0')
+})
+
+// Cenário 7: o total aproximado (IBPT) sai de um lugar só, que a nota e a tela leem.
+test('tributosAproximados: percentuais e valores em reais sobre o valor da venda, ao centavo', () => {
+  // Valores conferidos na NF 3003 de homologação: 4104,84 + 1558,80 = 5663,64.
+  assert.deepEqual(tributosAproximados(12990, 31.6, 12), {
+    percentualFederal: 31.6, valorFederal: 4104.84,
+    percentualEstadual: 12, valorEstadual: 1558.8,
+    percentualMunicipal: 0, valorMunicipal: 0,
+    valorTotal: 5663.64,
+  })
+  assert.equal(tributosAproximados(10000, 20, 10)?.valorTotal, 3000)
+})
+
+test('tributosAproximados: só um dos percentuais vale o outro 0; nenhum dos dois, sem total', () => {
+  const soFederal = tributosAproximados(10000, 20, undefined)
+  assert.deepEqual([soFederal?.valorFederal, soFederal?.percentualEstadual, soFederal?.valorEstadual, soFederal?.valorTotal], [2000, 0, 0, 2000])
+  assert.equal(tributosAproximados(10000, undefined, 10)?.valorTotal, 1000)
+  assert.equal(tributosAproximados(10000, 0, 0)?.valorTotal, 0, 'zero é um percentual: o total sai 0')
+  assert.equal(tributosAproximados(10000, undefined, undefined), undefined)
 })
