@@ -4,6 +4,7 @@ import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { COLUNAS_VENDAS, celulasDaVenda, nomeDaLoja, type LinhaEstoquePainel, type LojaPainel, type VendaPainel } from '@/lib/painel-fabrica'
 import { montarDom } from '@/test/montar-dom'
+import { textoVisivel } from '@/test/texto-visivel'
 
 const { desmontar } = montarDom()
 after(desmontar)
@@ -27,8 +28,6 @@ const filtro = { lojas: [], modelos: [], cores: [] }
 const props = { lojas, periodo: '01/10/2026 a 31/10/2026', filtro, de: '2026-10-01', ate: '2026-10-31' }
 const TRAVESSAO = '—'
 
-/** Texto que a pessoa lê: o HTML sem as tags (o id da loja pode estar só no href); o espaço fixo do R$ vira espaço. */
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\u00a0|&nbsp;/g, ' ')
 /** Textos das células de cada linha (`<tr>`) da tabela, sem as tags. */
 const linhas = (html: string) =>
   [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(tr => [...tr[1].matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map(c => textoVisivel(c[1]).trim()))

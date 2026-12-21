@@ -9,6 +9,7 @@ import {
   notasEntrada, pecasCatalogo, pecasVinculoFornecedor, servicosCatalogo, usuarios, veiculosHistorico,
 } from '@/lib/db/schema'
 import { registrarAcao, type Origem } from '@/lib/log-acoes'
+import { linhas } from '@/lib/sql-linhas'
 import { ehUuid } from '@/lib/uuid'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -40,7 +41,7 @@ export type PreviaMover = {
 
 
 const contar = async (exec: Leitor, q: ReturnType<typeof sql>) =>
-  Number(((await exec.execute(q)) as unknown as { rows: { n: number }[] }).rows[0].n)
+  Number((await linhas<{ n: number }>(exec, q))[0].n)
 
 export function temConflito(c: ConflitosMover): boolean {
   return Object.values(c).some(l => l.length > 0)
@@ -61,7 +62,7 @@ export async function previaMoverGrupo(exec: Leitor, grupoId: string, destinoId:
     : irmaos > 0 ? `A Conta ${g.contaNome} tem outros ${irmaos} grupo(s): só se move grupo de Conta com um grupo só`
     : null
 
-  const rows = async <T>(q: ReturnType<typeof sql>) => ((await exec.execute(q)) as unknown as { rows: T[] }).rows
+  const rows = <T>(q: ReturnType<typeof sql>) => linhas<T>(exec, q)
   const conflitos: ConflitosMover = {
     clientes: (await rows<{ cpf: string; a: string; b: string }>(sql`
       select o.cpf_cnpj cpf, o.nome a, d.nome b from clientes o join clientes d on d.cpf_cnpj = o.cpf_cnpj and d.conta_id = ${d.id}

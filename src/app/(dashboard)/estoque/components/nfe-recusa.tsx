@@ -20,6 +20,9 @@ import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 
 type Previa = Extract<PreviaNfe, { ok: true }>
+
+const AVISO_SEM_RELEITURA = 'A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.'
+
 type Comprador = NonNullable<CorrecaoNf['comprador']>
 
 type Props = {
@@ -30,6 +33,8 @@ type Props = {
   podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
+  /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
+  cadastroSemReler: boolean
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
@@ -51,7 +56,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadastroSemReler, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const tela = telaDaRecusa(nota, previa.exigeRenave)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
@@ -234,6 +239,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
 
       {pedeDifal && <DifalForm dados={difal} onChange={onDifal} />}
 
+      {/* O aviso sai da trava na hora de mostrar: desligá-la o apaga, sem estado próprio para limpar. */}
+      {cadastroSemReler && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{AVISO_SEM_RELEITURA}</p>}
       {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
       <details className="text-xs text-muted-foreground">
@@ -247,13 +254,13 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}

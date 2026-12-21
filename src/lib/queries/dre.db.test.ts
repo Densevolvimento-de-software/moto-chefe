@@ -130,7 +130,8 @@ describe('DRE de outubro/2026 com semente completa', () => {
     await db.execute(sql`insert into categorias_despesa (grupo_id, nome, grupo_dre, conta_como_despesa, motivo_nao_operacional)
       values (${g.grupoId}, 'Aluguel', 'ocupacao', true, null),
              (${g.grupoId}, 'Marketing', 'comerciais', true, null),
-             (${g.grupoId}, 'Retirada de sócio', null, false, 'retirada_socio')`)
+             (${g.grupoId}, 'Retirada de sócio', null, false, 'retirada_socio'),
+             (${g.grupoId}, 'Consórcio', null, false, 'investimento')`)
 
     // Loja 1 (G): moto de 5000 com custo 3000; OS de 200 em serviço e 50 em peça, com 6 de taxa de cartão; peça de 100;
     // despesa de 40 (banco 30 + manual 10) em Aluguel; caixa de 10 em Luz (fora do catálogo).
@@ -146,20 +147,23 @@ describe('DRE de outubro/2026 com semente completa', () => {
     await despesas.semearDespesa(db, { grupoId: g.grupoId, usuarioId: usuarioG, categoria: 'Aluguel', lojaId: g.lojaId, valor: '10.00', data: '2026-10-07' })
     await despesas.semearLancamentoCaixa(db, { lojaId: g.lojaId, usuarioId: usuarioG, categoria: 'Luz', data: '2026-10-08' })
 
-    // Loja 2 (G): peça de 60; despesa de 70 em Marketing (banco 30 + manual 40); retirada de sócio de 200 (só memorando).
+    // Loja 2 (G): peça de 60; despesa de 70 em Marketing (banco 30 + manual 40); retirada de sócio de 200 e consórcio
+    // (investimento) de 300 (só memorando).
     const l2b = { lojaId: l2, usuarioId: usuarioG, em: EM }
     await alvos.semearVendaPeca(db, l2b, [{ tipo: 'dinheiro', valor: 60 }])
     await despesas.semearSaidaDoExtrato(db, { grupoId: g.grupoId, categoria: 'Marketing', lojaId: l2, data: '2026-10-10' })
     await despesas.semearDespesa(db, { grupoId: g.grupoId, usuarioId: usuarioG, categoria: 'Marketing', lojaId: l2, valor: '40.00', data: '2026-10-11' })
     await despesas.semearDespesa(db, { grupoId: g.grupoId, usuarioId: usuarioG, categoria: 'Retirada de sócio', lojaId: l2, valor: '200.00', data: '2026-10-11' })
+    await despesas.semearDespesa(db, { grupoId: g.grupoId, usuarioId: usuarioG, categoria: 'Consórcio', lojaId: l2, valor: '300.00', data: '2026-10-11' })
 
     // Loja 3 (G), inativa, com movimento: OS de serviço de 100.
     await alvos.semearOs(db, { lojaId: l3, usuarioId: usuarioG, em: EM }, [{ tipo: 'dinheiro', valor: 100 }],
       [{ tipo: 'servico', valorUnitario: '100' }])
 
-    // Geral (sem loja): 30 de Internet (fora do catálogo) e retirada de sócio de 500 (só memorando).
+    // Geral (sem loja): 30 de Internet (fora do catálogo), retirada de sócio de 500 e consórcio de 30 do extrato (só memorando).
     await despesas.semearSaidaDoExtrato(db, { grupoId: g.grupoId, categoria: 'Internet', lojaId: null, data: '2026-10-09' })
     await despesas.semearDespesa(db, { grupoId: g.grupoId, usuarioId: usuarioG, categoria: 'Retirada de sócio', lojaId: null, valor: '500.00', data: '2026-10-12' })
+    await despesas.semearSaidaDoExtrato(db, { grupoId: g.grupoId, categoria: 'Consórcio', lojaId: null, data: '2026-10-13' })
 
     // Conta B: mesmo mês e mesmas categorias, para provar que nada vaza para o grupo G.
     await despesas.semearSaidaDoExtrato(db, { grupoId: grupos.b, categoria: 'Aluguel', lojaId: lojas.b, data: '2026-10-06' })
@@ -216,9 +220,9 @@ describe('DRE de outubro/2026 com semente completa', () => {
     assert.deepEqual([...semGrupo].sort(), ['Internet', 'Luz'])
   })
 
-  test('Todas as lojas: o TOTAL leva o memorando inteiro do grupo (retiradas de sócio de loja e do Geral)', async () => {
+  test('Todas as lojas: o TOTAL leva o memorando inteiro do grupo (retiradas de sócio e consórcio, de loja e do Geral)', async () => {
     const { colunas } = await todasComGeral()
-    assert.deepEqual(colunas.at(-1)?.entrada.memorando, { retiradasSocios: 700, compraMercadoria: 0, transferenciasInternas: 0, estornosCliente: 0 })
+    assert.deepEqual(colunas.at(-1)?.entrada.memorando, { retiradasSocios: 700, compraMercadoria: 0, transferenciasInternas: 0, estornosCliente: 0, investimentos: 330 })
   })
 
   test('Todas as lojas: a soma das lojas e do Geral bate com o TOTAL em cada receita e em cada grupo de despesa', async () => {
@@ -242,7 +246,7 @@ describe('DRE de outubro/2026 com semente completa', () => {
       receitaMotos: 5000, receitaServicos: 300, receitaPecas: 210, cmvMotos: 3000, taxasCartao: 6, tarifaPix: 0, custoPix: 0,
       despesas: { ocupacao: 40, comerciais: 70, outras: 40 },
     })
-    assert.deepEqual(outubro.memorando, { retiradasSocios: 700, compraMercadoria: 0, transferenciasInternas: 0, estornosCliente: 0 })
+    assert.deepEqual(outubro.memorando, { retiradasSocios: 700, compraMercadoria: 0, transferenciasInternas: 0, estornosCliente: 0, investimentos: 330 })
     assert.ok(evolucao.slice(0, -1).every(c => valores(c.entrada).receitaMotos === 0 && Object.keys(c.entrada.despesasPorGrupo).length === 0))
   })
 
@@ -310,7 +314,7 @@ describe('DRE de outubro/2026 com semente completa', () => {
     assert.ok(memorandos.every(v => !v))
   })
 
-  // A loja 2 tem a retirada de sócio de 200: é ela que o corte com loja precisa segurar (P2 = A, #705).
+  // A loja 2 tem a retirada de sócio de 200 e o consórcio de 300: são eles que o corte com loja precisa segurar (P2 = A, #705).
   test('a visão da loja 2, que tem a retirada de 200, sai sem memorando no Por loja e na Evolução', async () => {
     const porLoja = await porLojaDaLoja(l2)
     assert.deepEqual(porLoja.colunas.map(c => c.chave), [l2])

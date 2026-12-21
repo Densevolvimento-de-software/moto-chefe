@@ -30,6 +30,10 @@ export type MotivoForaDoCalculo =
   // Não é que o gasto não exista — ele existe e conta, só que pelo outro lado.
   // Deixar a linha do extrato contar também soma o mesmo dinheiro duas vezes.
   | 'ja_lancada_manual'
+  // Consórcio e aplicação: saída real de dinheiro que vira patrimônio (cota, ativo
+  // financeiro), não custo de operar a loja. Fica fora das despesas e aparece no
+  // memorando do DRE com linha própria.
+  | 'investimento'
 
 /**
  * Como cada motivo é escrito para gente. Fica aqui, junto do tipo, porque o card
@@ -44,6 +48,7 @@ export const ROTULO_MOTIVO_FORA: Record<MotivoForaDoCalculo, string> = {
   caixa_nao_despesa:     'Depósito do caixa no banco',
   estorno_cliente:       'Estorno ao cliente',
   ja_lancada_manual:     'Já lançada manualmente',
+  investimento:          'Investimento (consórcio, aplicação)',
 }
 
 export type SaidaBanco = {
@@ -226,6 +231,7 @@ export function somarDespesas(
     caixa_nao_despesa: 0,
     estorno_cliente: 0,
     ja_lancada_manual: 0,
+    investimento: 0,
   }
   let total = 0
 

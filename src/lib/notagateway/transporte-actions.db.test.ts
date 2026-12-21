@@ -72,8 +72,8 @@ async function fixture(rejected = false, rejectedPayload: unknown = {}, categori
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${base.grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, cst_cofins)
-    values (${base.grupoId}, 'Venda', '5102', '00', '6102', '00', ${opcoes.aliquotaInterestadual ?? null}, '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${base.grupoId}, 'Venda', '5102', '00', '6102', '00', ${opcoes.aliquotaInterestadual ?? null}, '49', '49', '000001')`)
   const modelId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${suffix}, ${categoria}, '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
     values (${suffix}, ${modelId}, ${base.lojaId}, 'PRETA', '1', 'vendida') returning id`)

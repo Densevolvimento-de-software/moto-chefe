@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
 import { botao, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { textoVisivel } from '@/test/texto-visivel'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -34,8 +35,6 @@ const nota: NotaResumo = {
   linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null, chave: null, devolucaoViva: false, temDadosDaVenda: true,
 }
 
-/** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/ |&nbsp;/g, ' ').replace(/\s+/g, ' ')
 const textoDoCard = (podeAdministrar: boolean) =>
   textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', onAtualizada: () => {} })))
 
@@ -139,7 +138,7 @@ const previaDaNota = {
   original: { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Comprador sintético', chassi: 'CHASSI-SINTETICO-0001', valor: 9990, emitente: 'Grupo Exemplo' },
   campos: {
     natureza: 'Devolução de venda', cfop: '', cstIcms: '60', aliquotaIcms: '0', baseIcms: '', cstPis: '98', aliquotaPis: '0',
-    cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false,
+    cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '000', classTribIbsCbs: '000001', difal: {}, levarVeiculo: false,
   },
   interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null,
 }

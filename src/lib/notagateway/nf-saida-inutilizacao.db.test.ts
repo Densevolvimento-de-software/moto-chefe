@@ -1135,7 +1135,7 @@ test('rotina: NG sem resposta no tempo limite, grupo sem credencial ou credencia
   })
 })
 
-test('rotina: a NG ainda processando segue pendente e só conta como consultada; 404 depois do prazo grava negada, como no clique; sem vencida, nada vai à NG', async t => {
+test('rotina: a NG ainda processando segue pendente e só conta como consultada; pedido que a NG não conhece depois do prazo grava negada, como no clique; sem vencida, nada vai à NG', async t => {
   await emTransacaoDesfeita(async tx => {
     await semPendenteVencidaDeFora(tx)
     t.mock.method(console, 'info', () => {})
@@ -1177,7 +1177,7 @@ test('rotina: passado o orçamento de tempo, não começa outra consulta; as out
   })
 })
 
-test('consulta com 404 da NG (D3): dentro do prazo segue pendente sem gravar; vencido grava negada com o motivo', async () => {
+test('consulta de pedido que a NG não conhece (D3): dentro do prazo segue pendente sem gravar; vencido grava negada com o motivo', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearContaFaixa(tx, 'A', '00000000066001')
     const f = await faixaPendente(tx, a)
@@ -1383,7 +1383,7 @@ test('aviso de pendente: grava o que a consulta devolveu, não o corpo; o consol
   })
 })
 
-test('aviso com a consulta ainda pendente (Processando, ou 404 dentro do prazo): 500 para a NG reenviar, e a linha segue pendente (decisão do Luis)', async t => {
+test('aviso com a consulta ainda pendente (Processando, ou pedido que a NG não conhece dentro do prazo): 500 para a NG reenviar, e a linha segue pendente (decisão do Luis)', async t => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearContaFaixa(tx, 'A', '00000000066001')
     const processando = await faixaPendente(tx, a, CHAVE_1)

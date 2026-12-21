@@ -4,7 +4,7 @@
 // as respostas, o marcador e o log. Recusa ou falha não gravam nada, nem a lista.
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { openFinanceContas, openFinanceConversoes, pixMcpSyncStatus } from '@/lib/db/schema'
+import { despesasOfSyncStatus, openFinanceContas, openFinanceConversoes, pixMcpSyncStatus } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
@@ -128,6 +128,14 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       if (marcaDoGrupo) {
         await tx.update(openFinanceContas).set({ pixLidoEm: marcaDoGrupo.em })
           .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.pix, true)))
+      }
+
+      // O mesmo para Despesas: as contas com "Sim" herdam a marca do grupo (a última leitura completa de hoje), e a 1ª leitura nova não deixa buraco nem repete saída.
+      // Sem marca do grupo, a conta lê desde o "Desde" dela.
+      const [marcaDeDespesas] = await tx.select({ em: despesasOfSyncStatus.ultimaSincronizacao }).from(despesasOfSyncStatus).where(eq(despesasOfSyncStatus.grupoId, grupo.id))
+      if (marcaDeDespesas) {
+        await tx.update(openFinanceContas).set({ despesaLidaEm: marcaDeDespesas.em })
+          .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.despesa, true)))
       }
 
       // A conferência que vale é a das linhas gravadas, relidas: o que as telas da loja vão ler, não as variáveis do cálculo.
