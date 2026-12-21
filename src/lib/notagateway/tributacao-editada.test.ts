@@ -45,7 +45,7 @@ function aceita(entrada: unknown) {
 test('lerEdicao devolve só os campos de produto editados, normalizados, e ignora o resto do pedido', () => {
   const forjado = JSON.parse(
     `{"naturezaOperacao":"  Venda de moto elétrica ","cfop":"6102","ncm":"87116010","cest":"2600101","origem":"2",`
-    + `"cstPis":"99","classTribIbsCbs":"000999","grupoId":"outro-grupo","__proto__":{"cfop":"1102"}}`,
+    + `"aliquotaCbs":"9","grupoId":"outro-grupo","__proto__":{"cfop":"1102"}}`,
   )
   assert.deepEqual(aceita(forjado), COMPLETA)
 })

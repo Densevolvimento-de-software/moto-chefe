@@ -250,10 +250,10 @@ test('campo fora da lista no pedido forjado não chega à nota: sai o NCM editad
   user = f.user
   const { payloads } = network<Payload>()
   const outroGrupoId = randomUUID()
-  const r = await transmitir(f, { ncm: CINCO.ncm, cstPis: '99', classTribIbsCbs: '000999', grupoId: outroGrupoId })
+  const r = await transmitir(f, { ncm: CINCO.ncm, aliquotaCbs: '9', grupoId: outroGrupoId })
   assert.equal(r.ok, true, JSON.stringify(r))
-  const { pis, ibsCbs } = payloads[0].itens[0].impostos
-  assert.deepEqual([payloads[0].itens[0].ncm, pis.situacaoTributaria, ibsCbs?.classificacaoTributaria], [CINCO.ncm, '49', '000001'])
+  const { ibsCbs } = payloads[0].itens[0].impostos
+  assert.deepEqual([payloads[0].itens[0].ncm, ibsCbs], [CINCO.ncm, { classificacaoTributaria: '000001' }])
   assert.deepEqual((await notas(f)).map(n => n.grupo_id), [f.grupoId])
 })
 
