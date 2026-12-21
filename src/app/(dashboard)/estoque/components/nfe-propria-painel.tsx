@@ -20,6 +20,7 @@ import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { ORIGENS } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
@@ -35,18 +36,6 @@ const ROTULO_PAGAMENTO: Record<string, string> = {
   CartaoDeCredito: 'Cartão de crédito',
   CartaoDeDebito: 'Cartão de débito',
 }
-
-const ORIGENS: [string, string][] = [
-  ['0', '0 — Nacional'],
-  ['1', '1 — Estrangeira, importação direta'],
-  ['2', '2 — Estrangeira, adquirida no mercado interno'],
-  ['3', '3 — Nacional, conteúdo importado 40–70%'],
-  ['4', '4 — Nacional, processo produtivo básico'],
-  ['5', '5 — Nacional, conteúdo importado até 40%'],
-  ['6', '6 — Estrangeira direta, sem similar'],
-  ['7', '7 — Estrangeira interna, sem similar'],
-  ['8', '8 — Nacional, conteúdo importado acima de 70%'],
-]
 
 type Props = {
   motoId: string
