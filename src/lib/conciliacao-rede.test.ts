@@ -27,6 +27,16 @@ test('venda à vista: uma linha vira uma transação com data da venda, valores,
   }])
 })
 
+test('parcelado completo: as parcelas viram UMA venda com bruto e líquido somados (1ª parcela com centavos a mais)', () => {
+  const linhas = vendaParceladaRede(3, { 'valor bruto da parcela original': '33,33', 'valor líquido da parcela': '32,66' })
+  linhas[0] = { ...linhas[0], 'valor bruto da parcela original': '33,34', 'valor líquido da parcela': '32,68' }
+  const { transacoes } = lido(lerRelatorioRede(montarRelatorioRede(linhas), HOJE))
+  assert.equal(transacoes.length, 1)
+  assert.equal(transacoes[0].valorBruto, 100)
+  assert.equal(transacoes[0].valorLiquido, 98)
+  assert.equal(transacoes[0].parcelas, 3)
+})
+
 test('agendada com data do recebimento anterior a hoje entra igual à paga', () => {
   const agendada = lido(lerRelatorioRede(montarRelatorioRede([parcelaRede({ status: 'agendada', 'data do recebimento': '05/11/2026' })]), HOJE))
   const paga = lido(lerRelatorioRede(montarRelatorioRede([parcelaRede()]), HOJE))
