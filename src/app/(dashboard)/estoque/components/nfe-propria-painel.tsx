@@ -128,12 +128,17 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return p
   }
 
+  // A recusa na tela parte do cadastro gravado: se a releitura falha, a trava impede reenviar o de antes (#991).
+  async function relerOuTravar() {
+    setCadastroSemReler(!await relerPrevia().then(p => p.ok, () => false))
+  }
+
   // Toda nota que chega depois da abertura (envio, reenvio, consulta) entra no resultado por aqui; só o `carregar` não, porque acabou de ler a prévia.
   // A recusa mostrada parte do cadastro gravado, e o servidor pode tê-lo mudado desde a abertura: o reenvio grava a correção antes de transmitir,
   // e a recusa pode chegar só depois, por consulta (#991).
   async function mostrarNota(nota: NotaResumo, erro?: string) {
-    const releu = !ehRecusada(nota.status) || await relerPrevia().then(p => p.ok, () => false)
-    setCadastroSemReler(!releu)
+    if (ehRecusada(nota.status)) await relerOuTravar()
+    else setCadastroSemReler(false)
     setResultado({ nota, erro })
   }
 
@@ -204,7 +209,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
         : await corrigirEReenviarNfAction(motoId, c)
       if (r.nota) await mostrarNota(r.nota, r.ok ? undefined : r.error)
-      else if (!r.ok) setErroCorrecao(r.error)
+      else if (!r.ok) {
+        setErroCorrecao(r.error)
+        // Sem nota, a correção pode já estar gravada (a transação fecha antes de transmitir): a recusa que fica na tela parte dela.
+        await relerOuTravar()
+      }
       setTransmitindo(false)
     })
   }
