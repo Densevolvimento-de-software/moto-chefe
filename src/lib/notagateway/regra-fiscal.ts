@@ -8,6 +8,7 @@ import { configNotaGatewayDoCnpj, type CadastroDaEmpresaNg, type ConfigNotaGatew
 import { avisoDoRegime } from './avisos-cadastro'
 import { grupoQueOUsuarioVe } from './grupo-visivel'
 import { converterCamposNumericos } from './regra-fiscal-numeros'
+import { classificacaoIbsCbsValida, FRASE_CLASSIFICACAO_IBSCBS_FORMATO, NOME_CLASSIFICACAO_IBSCBS } from './ibscbs'
 
 /**
  * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
@@ -70,9 +71,11 @@ export async function salvarRegraFiscal(
     ['CST do ICMS fora da UF', data.cstIcmsInterestadual],
     ['CST do PIS', data.cstPis],
     ['CST da COFINS', data.cstCofins],
+    [NOME_CLASSIFICACAO_IBSCBS, data.classTribIbsCbs],
   ]
   const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
   if (faltando.length) return { ok: false, erro: `Preencha: ${faltando.join(', ')}` }
+  if (!classificacaoIbsCbsValida(data.classTribIbsCbs)) return { ok: false, erro: FRASE_CLASSIFICACAO_IBSCBS_FORMATO }
 
   const numericos = converterCamposNumericos(data)
   if (!numericos.ok) return numericos
@@ -96,7 +99,7 @@ export async function salvarRegraFiscal(
     aliquotaCofins: numericos.valores.aliquotaCofins,
     cstIpi: ouNulo(data.cstIpi),
     cstIbsCbs: ouNulo(data.cstIbsCbs),
-    classTribIbsCbs: ouNulo(data.classTribIbsCbs),
+    classTribIbsCbs: data.classTribIbsCbs.trim(),
     ...(data.crt === undefined ? {} : { crt: data.crt }),
     origemFixa: ouNulo(data.origemFixa),
     ibptFederal: numericos.valores.ibptFederal,

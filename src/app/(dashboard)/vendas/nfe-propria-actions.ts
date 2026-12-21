@@ -8,11 +8,11 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { faltasParaEmitir, grupoEmissorDaVenda, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { faltasParaEmitir, grupoEmissorDaVenda, SEM_CLASSIFICACAO_IBSCBS, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { classificacaoIbsCbsValida } from '@/lib/notagateway/ibscbs'
 import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
-import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
-import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
@@ -32,7 +32,7 @@ import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpr
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde, ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
-import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
+import { devolucoesDaNota, devolucoesDasNotas } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { motivoDoErro } from '@/lib/erro-motivo'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, nfDaVendaEhDoBling, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
@@ -252,6 +252,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     .limit(1)
   // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF não sai.
   if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
+  if (!classificacaoIbsCbsValida(regraRow.classTribIbsCbs)) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_CLASSIFICACAO_IBSCBS], podeAdministrar))
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
@@ -987,19 +988,15 @@ const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => 
 /** A NF devolvida e a NF de devolução que liberam o "Cancelar venda" (#713), com o número de cada uma. */
 export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: string | null }
 
-/**
- * A trava com a liberação que a leu. O cancelamento recebe `liberacaoGradualLigada` daqui, em vez de lê-la de novo.
- * É export porque o `cancelarVendaCompletaAction` (outro arquivo 'use server') a usa; a tela usa `travaDoCancelamentoDaVendaAction`.
- */
-export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean; nfDoBling: boolean } | { ok: false; error: string }> {
+/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada, para a tela. */
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; nfDoBling: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    const liberacaoGradualLigada = await liberadaParaLoja(CHAVE_CANCELAR_VENDA_DEVOLVIDA, venda.lojaId)
     let notas = await notasDaVenda(vendaId)
-    const devolucoes = await devolucoesDaTravaDaVenda(db, usuario, notas.map(n => n.id), liberacaoGradualLigada)
+    const devolucoes = await devolucoesDasNotas(db, usuario, notas.map(n => n.id))
     let r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     if (r?.trava === 'sem_data') {
       // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
@@ -1016,26 +1013,19 @@ export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): P
     const travada = r
     // NF viva da própria Conta trava com a orientação dela, e aí o aviso do Bling não entra junto (#746). NF de outra Conta não muda o aviso (#536).
     const travadaPelaNfDaConta = !!travada && daConta.some(n => n.id === travada.nota.id)
-    // A devolução só libera a NF que é a da venda (#746). Com a NF do Bling, o aviso do Bling vale com ou sem a liberação.
+    // A devolução só libera a NF que é a da venda (#746). Com a NF do Bling, o aviso do Bling vale mesmo com a devolução.
     const devolvida = nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null, venda.blingNfeId)
     const trava = travada
       ? (travadaPelaNfDaConta ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, devolvida)
     const nfDoBling = !travadaPelaNfDaConta && nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta)
     return {
-      ok: true, trava, nfDoBling, liberacaoGradualLigada,
+      ok: true, trava, nfDoBling,
       devolucaoQueLibera: devolvida && liberadora ? { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } : null,
     }
   } catch (err) {
     return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar-venda]') }
   }
-}
-
-/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada, para a tela. */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; nfDoBling: boolean } | { ok: false; error: string }> {
-  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
-  if (!t.ok) return t
-  return { ok: true, trava: t.trava, devolucaoQueLibera: t.devolucaoQueLibera, nfDoBling: t.nfDoBling }
 }
 
 const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, string> = {

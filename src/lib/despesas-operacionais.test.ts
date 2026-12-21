@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   motivoForaDoCalculo,
+  ROTULO_MOTIVO_FORA,
   somarDespesas,
   valorDespesa,
   soDigitos,
@@ -491,4 +492,58 @@ test('a soma separa a varredura da despesa real da mesma conta', () => {
   assert.equal(r.total, 1200)
   assert.equal(r.foraDoCalculo.transferencia_interna, 50000)
   assert.equal(r.foraDoCalculo.compra_moto, 31579.24)
+})
+
+// ── investimento (#1006) ─────────────────────────────────────────────────────
+// Consórcio e aplicação são saída real que vira patrimônio, não custo de operar.
+
+const CONFIG_INVESTIMENTO: ConfigDespesas = {
+  categoriasForaDoCalculo: new Set(['Consórcio']),
+  cnpjsForaDoCalculo: new Map(),
+  motivoPorCategoria: new Map<string, 'investimento'>([['Consórcio', 'investimento']]),
+}
+
+test('saída do banco e lançamento manual de categoria de investimento ficam fora das operacionais', () => {
+  const r = somarDespesas(
+    [
+      saida({ valor: '-300.00', categoria: 'Consórcio' }),
+      saida({ valor: '-80.00', categoria: 'Aluguel' }),
+    ],
+    [{ valor: '200.00', categoria: 'Consórcio' }],
+    CONFIG_INVESTIMENTO,
+  )
+  assert.equal(r.total, 80)
+  assert.deepEqual(r.porCategoria, [{ categoria: 'Aluguel', total: 80 }])
+  assert.equal(r.foraDoCalculo.investimento, 500)
+  assert.equal(r.foraDoCalculo.categoria_marcada, 0)
+  assert.deepEqual(r.foraPorCategoria, [{ motivo: 'investimento', categoria: 'Consórcio', total: 500 }])
+})
+
+test('sem lançamento de investimento o total do motivo é zero, não indefinido', () => {
+  const r = somarDespesas([saida({ valor: '-80.00', categoria: 'Aluguel' })], [], CONFIG_INVESTIMENTO)
+  assert.equal(r.foraDoCalculo.investimento, 0)
+})
+
+test('os rótulos dos motivos de antes seguem iguais e o investimento tem o seu', () => {
+  assert.deepEqual(
+    {
+      compra_moto: ROTULO_MOTIVO_FORA.compra_moto,
+      retirada_socio: ROTULO_MOTIVO_FORA.retirada_socio,
+      transferencia_interna: ROTULO_MOTIVO_FORA.transferencia_interna,
+      categoria_marcada: ROTULO_MOTIVO_FORA.categoria_marcada,
+      caixa_nao_despesa: ROTULO_MOTIVO_FORA.caixa_nao_despesa,
+      estorno_cliente: ROTULO_MOTIVO_FORA.estorno_cliente,
+      ja_lancada_manual: ROTULO_MOTIVO_FORA.ja_lancada_manual,
+    },
+    {
+      compra_moto: 'Compra de moto',
+      retirada_socio: 'Retirada de sócio',
+      transferencia_interna: 'Transferência entre empresas do grupo',
+      categoria_marcada: 'Categoria fora do cálculo',
+      caixa_nao_despesa: 'Depósito do caixa no banco',
+      estorno_cliente: 'Estorno ao cliente',
+      ja_lancada_manual: 'Já lançada manualmente',
+    },
+  )
+  assert.equal(ROTULO_MOTIVO_FORA.investimento, 'Investimento (consórcio, aplicação)')
 })
