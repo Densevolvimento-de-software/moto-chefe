@@ -991,7 +991,16 @@ export const pecasCatalogo = pgTable('pecas_catalogo', {
   contaId: uuid('conta_id').notNull().references(() => contas.id),
   // Custo da última nota de entrada (#341). Registro; não mexe no preço de venda.
   custo: numeric('custo', { precision: 10, scale: 2 }),
-}, t => [unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id)])
+  // Fiscal da última nota de entrada por XML (#992); a correção no cadastro também grava. Nulos até a 1ª entrada ou correção.
+  ncm: text('ncm'),
+  cest: text('cest'),
+  origem: text('origem'),
+}, t => [
+  unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id),
+  check('pecas_catalogo_ncm_check', sql`${t.ncm} ~ '^[0-9]{8}$'`),
+  check('pecas_catalogo_cest_check', sql`${t.cest} ~ '^[0-9]{7}$'`),
+  check('pecas_catalogo_origem_check', sql`${t.origem} ~ '^[0-8]$'`),
+])
 
 // ─── pecas_vinculo_fornecedor (item do fornecedor → peça da Conta, #341) ──────
 // nomeXml é o xProd lido como o x_prod das motos (ADR-0008). A FK composta impede
