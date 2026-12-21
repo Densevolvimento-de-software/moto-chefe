@@ -598,8 +598,9 @@ test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o 
 type PreviaOk = Extract<PreviaNfe, { ok: true }>
 
 // Simula o servidor: o reenvio grava a correção na venda antes de transmitir, e a prévia seguinte lê o que ficou gravado.
-// `seguintes` são as recusas que o 1º, o 2º... reenvio devolvem; `ajusta` muda o que a prévia da n-ésima leitura traz além do cadastro.
-function servidorQueGravaNoReenvio(base: PreviaOk, inicial: NotaResumo, seguintes: NotaResumo[], ajusta: (leitura: number) => Partial<PreviaOk> = () => ({})) {
+// `seguintes` são as notas que o 1º, o 2º... reenvio devolvem; `null` é o reenvio que grava a correção e volta só com o erro, sem nota.
+// `ajusta` muda o que a prévia da n-ésima leitura traz além do cadastro.
+function servidorQueGravaNoReenvio(base: PreviaOk, inicial: NotaResumo, seguintes: (NotaResumo | null)[], ajusta: (leitura: number) => Partial<PreviaOk> = () => ({})) {
   let cadastro = base.correcao
   let nota = inicial
   let leituras = 0
@@ -610,8 +611,10 @@ function servidorQueGravaNoReenvio(base: PreviaOk, inicial: NotaResumo, seguinte
       envios.push(args)
       const c = args[1] as CorrecaoNf
       cadastro = { comprador: { ...cadastro.comprador, ...c.comprador, ...c.ieComprador }, moto: c.moto ?? cadastro.moto }
-      nota = seguintes[envios.length - 1]
-      return { ok: !!nota && !ehRecusada(nota.status), error: 'recusada de novo', nota }
+      const devolvida = seguintes[envios.length - 1]
+      if (!devolvida) return { ok: false, error: 'não consegui transmitir agora' }
+      nota = devolvida
+      return { ok: !ehRecusada(nota.status), error: 'recusada de novo', nota }
     } }
   return { envios }
 }
@@ -782,6 +785,35 @@ test('a releitura da prévia falha depois da denegada 302 reenviada: o "Salvar e
   assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
   await click(/^Salvar e emitir a nova nota/)
   assert.equal(envios.length, 1)
+})
+
+// O reenvio grava a correção e a transmissão falha: a action volta só com o erro, sem nota, e a recusa que fica na tela é a de antes.
+test('o reenvio grava a correção e volta só com o erro, sem nota: a recusa que fica na tela mostra o corrigido e o 2º envio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [null])
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /não consegui transmitir agora/)
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('o reenvio volta só com o erro e a releitura da prévia falha: o erro da ação aparece, com o aviso, e o reenvio trava até reabrir a nota (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [null])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // A leitura 2 é a que vem logo depois do reenvio que voltou sem nota.
+  acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), /não consegui transmitir agora/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
 })
 
 // A recusa só chega depois do reenvio: o reenvio volta em andamento e o servidor já gravou a correção. Toda porta que mostra a recusa parte do cadastro gravado.
