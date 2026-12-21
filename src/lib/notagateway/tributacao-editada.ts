@@ -11,6 +11,9 @@ export type CampoEditavel = (typeof CAMPOS_EDITAVEIS)[number]
 /** Só o que mudou. Campo ausente = a nota leva o padrão; `cest: ''` = a nota sai sem CEST. */
 export type EdicaoTributacao = Partial<Record<CampoEditavel, string>>
 
+/** O padrão da nota nos campos editáveis, em texto: o que a regra e a ficha dão, sem campo nulo. A tela compara o rascunho com ele. */
+export type PadraoEditavel = Record<CampoEditavel, string>
+
 export const ROTULO_DO_CAMPO: Record<CampoEditavel, string> = {
   naturezaOperacao: 'Natureza da operação', cfop: 'CFOP', ncm: 'NCM', cest: 'CEST', origem: 'Origem fiscal',
 }
@@ -66,6 +69,11 @@ export function lerEdicao(entrada: unknown): Leitura {
   return { ok: true, edicao }
 }
 
+/** O padrão da nota só com os campos editáveis. Montado pela lista, não campo a campo: campo novo na lista entra sem mexer na prévia. Nulo vira vazio. */
+export function padraoEditavel(t: Pick<TributacaoNota, CampoEditavel>): PadraoEditavel {
+  return Object.fromEntries(CAMPOS_EDITAVEIS.map(campo => [campo, t[campo] ?? ''])) as PadraoEditavel
+}
+
 /** A tributação da nota: o padrão da regra com os campos editados por cima. `edicao` vem de `lerEdicao`. */
 export function aplicarEdicao(padrao: TributacaoNota, edicao: EdicaoTributacao): TributacaoNota {
   const nota = { ...padrao }
@@ -90,8 +98,8 @@ export function camposMudados(
  * CFOP que não combina com o destino da venda: só avisa, não bloqueia. Texto provisório até a #850 conferir o `idDest`.
  * `interestadual` vem da prévia, do mesmo cálculo da nota (`ehInterestadual`).
  */
-export function avisosDaTributacao(t: Pick<TributacaoNota, 'cfop'>, interestadual: boolean): string[] {
-  if (t.cfop.startsWith('5') && interestadual) return ['CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado.']
-  if (t.cfop.startsWith('6') && !interestadual) return ['CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado.']
+export function avisosDoCfop(cfop: string, interestadual: boolean): string[] {
+  if (cfop.startsWith('5') && interestadual) return ['CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado.']
+  if (cfop.startsWith('6') && !interestadual) return ['CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado.']
   return []
 }

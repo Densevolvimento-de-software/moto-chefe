@@ -52,7 +52,8 @@ export const ehInterestadual = (v: VendaParaDifal) => v.cliente.endereco.uf.toUp
 /** A mesma pergunta para a prévia, a action e o payload: esta venda leva o DIFAL? */
 export const vendaExigeDifal = (v: VendaParaDifal) => exigeDifal({ interestadual: ehInterestadual(v), indicadorIe: v.cliente.indicadorIe })
 
-const percentual = (n: number | null): n is number => n !== null && n >= 0 && n <= 100
+/** Percentual válido: de 0 a 100. A alíquota do DIFAL, o FCP e as alíquotas editáveis da nota leem por aqui. */
+export const percentual = (n: number | null): n is number => n !== null && n >= 0 && n <= 100
 
 /**
  * Lê o que veio do navegador. Devolve um objeto novo com só os dois campos: o resto do que o
