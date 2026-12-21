@@ -269,13 +269,15 @@ export function acharFichaDoModelo(
   return candidatas.length === 1 ? candidatas[0] : null
 }
 
+const FRASE_CEST = 'CEST precisa ter 7 dígitos (ou ficar vazio)'
+
 /**
  * CEST digitado na emissão: 7 dígitos ou vazio. Vazio grava nulo; o payload
  * então não manda o campo, e a SEFAZ decide se o NCM/CST exige (rejeição 806).
  */
 export function normalizarCest(bruto: string): { ok: true; cest: string | null } | { ok: false; error: string } {
   const cest = bruto.replace(/\D/g, '')
-  if (cest && cest.length !== 7) return { ok: false, error: 'CEST precisa ter 7 dígitos (ou ficar vazio)' }
+  if (cest && cest.length !== 7) return { ok: false, error: FRASE_CEST }
   return { ok: true, cest: cest || null }
 }
 
@@ -287,6 +289,24 @@ export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: 
   const ncm = bruto.replace(/\D/g, '')
   if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
   return { ok: true, ncm }
+}
+
+/**
+ * NCM e CEST digitados no Editar da peça (#992), na tela e no servidor. Vazio limpa o campo (peça antiga não tem fiscal);
+ * preenchido tem que estar no formato da NF-e, e texto sem nenhum dígito não conta como vazio.
+ */
+export function normalizarFiscalDoCadastro(ncmDigitado: string, cestDigitado: string):
+  { ok: true; ncm: string | null; cest: string | null } | { ok: false; error: string } {
+  let ncm: string | null = null
+  if (ncmDigitado.trim()) {
+    const n = normalizarNcm(ncmDigitado)
+    if (!n.ok) return n
+    ncm = n.ncm
+  }
+  const cest = normalizarCest(cestDigitado)
+  if (!cest.ok) return cest
+  if (!cest.cest && cestDigitado.trim()) return { ok: false, error: FRASE_CEST }
+  return { ok: true, ncm, cest: cest.cest }
 }
 
 /** Origem da mercadoria (`orig`): um dígito de 0 a 8. */

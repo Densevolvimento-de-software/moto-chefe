@@ -13,6 +13,7 @@ import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
 import { escolheLojaDoEstoque, lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
+import { normalizarFiscalDoCadastro } from '@/lib/nfe-fiscal'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
@@ -52,6 +53,8 @@ export type PecaInput = {
   quantidadeEstoque: number
   /** Loja do saldo; só o admin escolhe, os outros gravam na própria (lojaDoEstoque). */
   lojaId?: string | null
+  /** NCM e CEST como digitados (#992). Só o Editar grava; sem o campo, a peça mantém os que tem. */
+  fiscal?: { ncm: string; cest: string }
 }
 
 // Loja do saldo conferida no servidor: a pedida só vale se estiver entre as do grupo ativo.
@@ -142,6 +145,8 @@ async function atualizarPeca(id: string, input: PecaInput) {
   if (input.valor < 0) throw new RecusaUsuario('Valor não pode ser negativo')
   const recusaEstoque = recusaDoEstoque(input.quantidadeEstoque)
   if (recusaEstoque) throw new RecusaUsuario(recusaEstoque)
+  const fiscal = input.fiscal ? normalizarFiscalDoCadastro(String(input.fiscal.ncm ?? ''), String(input.fiscal.cest ?? '')) : null
+  if (fiscal && !fiscal.ok) throw new RecusaUsuario(fiscal.error)
 
   // Sem loja, grava só nome e valor: usuário sem loja vinculada, ou estoque que não mudou no form.
   const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
@@ -150,7 +155,8 @@ async function atualizarPeca(id: string, input: PecaInput) {
   const quem = await quemVePecas(usuario)
   const donos = await donosDaPecaParaAlterar(usuario)
   await db.transaction(async tx => {
-    if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor) }, donos))) throw new RecusaUsuario('Peça não encontrada')
+    const campos = { nome, valor: String(input.valor), ...(fiscal?.ok ? { ncm: fiscal.ncm, cest: fiscal.cest } : {}) }
+    if (!(await alterarPeca(tx, quem, id, campos, donos))) throw new RecusaUsuario('Peça não encontrada')
     // admin_geral altera peça de qualquer Conta, mas o saldo só grava em loja da Conta da peça.
     if (lojaId && !(await definirSaldo(tx, id, lojaId, input.quantidadeEstoque))) throw new RecusaUsuario('Peça não encontrada')
   })

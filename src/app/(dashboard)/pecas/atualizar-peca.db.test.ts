@@ -147,3 +147,85 @@ describe('atualizarPecaAction: lápis do catálogo (#575)', () => {
     assert.equal(await lerAtivo(A.pecaDescartavel), false)
   })
 })
+
+// NCM e CEST no Editar da peça (#992): os mesmos papéis do lápis; formato da NF-e no servidor; vazio limpa o campo.
+describe('atualizarPecaAction: NCM e CEST no Editar (#992)', () => {
+  async function lerFiscal(id: string) {
+    const [linha] = await execRows(sql`select ncm, cest, origem, conta_id, ativo from pecas_catalogo where id = ${id}`)
+    return linha as { ncm: string | null; cest: string | null; origem: string | null; conta_id: string; ativo: boolean }
+  }
+  const definirFiscal = (id: string, ncm: string | null, cest: string | null) =>
+    db.execute(sql`update pecas_catalogo set ncm = ${ncm}, cest = ${cest}, origem = '2' where id = ${id}`)
+  const comFiscal = (nome: string, ncm: string, cest: string) => ({ ...entrada(nome), fiscal: { ncm, cest } })
+
+  test('admin_socio grava NCM e CEST só com os dígitos; sem o campo fiscal no pedido, não mexe neles', async () => {
+    como(A, 'admin_socio')
+    await definirFiscal(A.peca, null, null)
+    const r = await atualizarPecaAction(A.peca, comFiscal('Retrovisor fiscal', '8714.10.00', '28.001.00'))
+    assert.equal(r.ok, true)
+    assert.deepEqual(await lerPeca(A.peca), { nome: 'Retrovisor fiscal', valor: 321 })
+    assert.deepEqual(await lerFiscal(A.peca), { ncm: '87141000', cest: '2800100', origem: '2', conta_id: A.contaId, ativo: true })
+
+    assert.equal((await atualizarPecaAction(A.peca, entrada('Retrovisor sem fiscal no pedido'))).ok, true)
+    const { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+  })
+
+  test('NCM ou CEST fora do formato é recusado com a frase de cada um, e nada é gravado', async () => {
+    como(A, 'admin_socio')
+    await definirFiscal(A.peca, '87141000', '2800100')
+    const antes = await lerPeca(A.peca)
+    const recusas = [
+      { ncm: '8714100', cest: '2800100', erro: 'NCM precisa ter 8 dígitos' },
+      { ncm: 'abc', cest: '', erro: 'NCM precisa ter 8 dígitos' },
+      { ncm: '87141000', cest: '280010', erro: 'CEST precisa ter 7 dígitos (ou ficar vazio)' },
+      { ncm: '87141000', cest: 'abc', erro: 'CEST precisa ter 7 dígitos (ou ficar vazio)' },
+    ]
+    for (const { ncm, cest, erro } of recusas) {
+      assert.deepEqual(await atualizarPecaAction(A.peca, comFiscal('Nome que não pode gravar', ncm, cest)), { ok: false, erro }, `${ncm}/${cest}`)
+    }
+    assert.deepEqual(await lerPeca(A.peca), antes)
+    const { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+  })
+
+  test('NCM e CEST vazios gravam nulo (peça antiga sem fiscal continua editável)', async () => {
+    como(A, 'admin_socio')
+    await definirFiscal(A.peca, '87141000', '2800100')
+    assert.equal((await atualizarPecaAction(A.peca, comFiscal('Retrovisor limpo', '', '  '))).ok, true)
+    const { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: null, cest: null })
+  })
+
+  test('aux_adm, vendedor e mecânico recebem Sem permissão e o fiscal não muda', async () => {
+    await definirFiscal(A.peca, '87141000', '2800100')
+    for (const papel of ['aux_adm', 'vendedor', 'mecanico'] as const) {
+      como(A, papel)
+      assert.deepEqual(await atualizarPecaAction(A.peca, comFiscal('Alterado', '87149900', '')), { ok: false, erro: 'Sem permissão' }, papel)
+    }
+    const { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+  })
+
+  test('admin_rede grava o fiscal da peça da Conta do grupo liberado ativo', async () => {
+    await definirFiscal(B.peca, null, null)
+    comoAdminRede(A, B)
+    assert.equal((await atualizarPecaAction(B.peca, comFiscal('Retrovisor da rede', '87141000', '2800100'))).ok, true)
+    const { ncm, cest } = await lerFiscal(B.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+  })
+
+  test('pedido forjado: peça de outra Conta e id inexistente recebem a mesma frase; campos a mais são ignorados', async () => {
+    await definirFiscal(B.peca, '87141000', '2800100')
+    const antesB = await lerFiscal(B.peca)
+    como(A, 'admin_socio')
+    assert.deepEqual(await atualizarPecaAction(B.peca, comFiscal('Invadido', '87149900', '')), { ok: false, erro: 'Peça não encontrada' })
+    assert.deepEqual(await atualizarPecaAction(ID_INEXISTENTE, comFiscal('Fantasma', '87149900', '')), { ok: false, erro: 'Peça não encontrada' })
+    assert.deepEqual(await lerFiscal(B.peca), antesB)
+
+    const forjado = { ...comFiscal('Retrovisor forjado', '87149900', ''), contaId: B.contaId, ativo: false, origem: '9' } as Parameters<typeof atualizarPecaAction>[1]
+    assert.equal((await atualizarPecaAction(A.peca, forjado)).ok, true)
+    const daA = await lerFiscal(A.peca)
+    assert.deepEqual({ conta: daA.conta_id, ativo: daA.ativo, origem: daA.origem, ncm: daA.ncm }, { conta: A.contaId, ativo: true, origem: '2', ncm: '87149900' })
+  })
+})

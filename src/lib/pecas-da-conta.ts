@@ -22,6 +22,8 @@ function comSaldoDaLoja(exec: Executor, lojaId: string | null) {
     nome: pecasCatalogo.nome,
     valor: pecasCatalogo.valor,
     ativo: pecasCatalogo.ativo,
+    ncm: pecasCatalogo.ncm,
+    cest: pecasCatalogo.cest,
     quantidadeEstoque: sql<number>`coalesce(${pecasEstoqueLoja.quantidade}, 0)`,
   }).from(pecasCatalogo)
     .leftJoin(pecasEstoqueLoja, and(
@@ -122,7 +124,7 @@ export async function alterarPeca(
   exec: Executor,
   quem: QuemVePecas,
   id: string,
-  campos: { nome?: string; valor?: string; ativo?: boolean },
+  campos: { nome?: string; valor?: string; ativo?: boolean; ncm?: string | null; cest?: string | null },
   donos?: readonly string[] | null,
 ): Promise<boolean> {
   const alteradas = await exec.update(pecasCatalogo)
