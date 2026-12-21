@@ -249,6 +249,24 @@ test('a pergunta aparece travada exatamente quando o servidor recusa o "Sim" nel
   }
 })
 
+// B1 (bots do #982): a sumida que outro grupo trava (o "Sim" legado dela, ou o de um grupo ao lado) mostra o mesmo que a sumida sem trava: Sim/Não com o "Sim" desabilitado e sem o nome do
+// outro grupo. O "Não" que a tela oferece é o que o servidor grava, nas duas perguntas.
+test('conta sumida com "Sim" travado por outro grupo: a tela oferece o "Não" nas duas perguntas sem o nome do outro grupo, e o servidor grava esse "Não"', () => {
+  for (const trava of [{ pix: SUL, despesa: null }, { pix: null, despesa: NORTE }, { pix: SUL, despesa: NORTE }]) {
+    for (const guardada of [{ respondidoEm: null }, { respondidoEm: VISTA, pix: true, despesa: true, despesaDesde: '2026-01-01' }, { respondidoEm: VISTA, pix: true }]) {
+      const c = conta({ ausenteDesde: VISTA, ...guardada })
+      const l = primeira(c, conhecidos(), trava)
+      const dados = JSON.stringify({ trava, guardada })
+      assert.equal(l.estado, 'sumiu', dados)
+      assert.notEqual(l.soNao, null, dados)
+      assert.deepEqual([l.guardadas, l.semPerguntas, l.travadas], [null, null, { despesa: null, pix: null }], dados)
+      assert.equal(JSON.stringify(l).includes('Grupo Sul') || JSON.stringify(l).includes('Grupo Norte'), false, 'o nome do outro grupo não sai na linha')
+      const servidor = { pix: trava.pix?.grupo ?? null, despesa: trava.despesa?.grupo ?? null }
+      assert.deepEqual(respostaDoPedido({ despesa: false, pix: false }, { ...c, titularDeOutraRede: false }, servidor), { ok: true, resposta: { despesa: false, despesaDesde: null, pix: false } }, dados)
+    }
+  }
+})
+
 // A marca do grupo já convertido (D2 do protótipo do 4c): quando e por quem, no horário de Brasília.
 test('a marca da conversão diz quando e por quem, na hora de Brasília', () => {
   assert.equal(marcaDaConversao(new Date('2026-12-17T19:40:00Z'), 'Admin Exemplo'), 'Convertido em 17/12/2026 às 16h40 por Admin Exemplo')

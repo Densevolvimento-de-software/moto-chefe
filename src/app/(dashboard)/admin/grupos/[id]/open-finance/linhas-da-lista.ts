@@ -76,7 +76,7 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
     const trava = travasPorLinha.get(c.id) ?? SEM_TRAVAS
     const situacao: ContaDoGrupo = { ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null }
     const estado = estadoDaConta(situacao)
-    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela.
+    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela. Na sumida o "Não" grava mesmo na pergunta que outro grupo tem em "Sim" (`respostaDoPedido`): não há texto de trava.
     const recebeResposta = estado !== 'sumiu' && estado !== 'titular_outra_rede' && estado !== 'sem_perguntas'
     const soNao = soAceitaNao(situacao) ? soNaoDaConta(c) : null
     return {

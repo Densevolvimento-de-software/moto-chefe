@@ -130,9 +130,9 @@ const TEM_SIM = {
 type Leitor = Pick<typeof db, 'select'>
 
 // A busca única do "Sim" de outro grupo: o Salvar (para recusar) e a página do Admin Geral (para travar a pergunta) leem a mesma. O id do mcp.ai
-// é global, então ela atravessa as Contas de propósito, porque a trava vale entre elas (0249); só o Admin Geral chega aqui (o nome do outro
-// grupo e da Rede é dele, D1) e só os dois nomes saem. Sendo únicos os índices, sobra no máximo uma linha por conta e pergunta. Exportada
-// para o teste de plano ler o SQL real, não uma cópia dele, e para a conversão do grupo usar a mesma busca.
+// é global, então ela atravessa as Contas de propósito, porque a trava vale entre elas (0249). Chega aqui o Admin Geral (Salvar, página, Editar grupo, conversão) e, pelos avisos da
+// loja (`avisosDaLojaDoGrupo` -> `travasEmBoolean`), a requisição da própria loja: para ela só saem booleanos, nunca o nome do outro grupo nem o da Rede (D1: o nome é do Admin Geral).
+// Sendo únicos os índices, sobra no máximo uma linha por conta e pergunta. Exportada para o teste de plano ler o SQL real, não uma cópia dele, e para a conversão do grupo usar a mesma busca.
 export function buscaDoSim(leitor: Leitor, pergunta: keyof typeof TEM_SIM, grupoId: string, contasMcpai: string[]) {
   return leitor.select({ contaMcpai: openFinanceContas.contaMcpai, grupo: grupos.nome, rede: contas.nome }).from(openFinanceContas)
     .innerJoin(grupos, eq(grupos.id, openFinanceContas.grupoId))
@@ -191,8 +191,8 @@ async function travasDeOutrosGrupos(leitor: Leitor, grupo: GrupoDaBusca, linhas:
 
 /**
  * Para as linhas pedidas deste grupo, o outro grupo (e a Rede dele) que já tem "Sim" no PIX e em Despesas, ou que ainda não foi convertido e já tem a
- * conta pelo jeito de hoje (T3), por pergunta; só entram as linhas com alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Só a página do Admin Geral chama, depois de conferir o papel:
- * o nome de outro grupo e de outra Rede não sai para mais ninguém. A linha tem de ser deste grupo e desta Conta.
+ * conta pelo jeito de hoje (T3), por pergunta; só entram as linhas com alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Os nomes só chegam à tela pela página do Admin Geral, depois de conferir o papel:
+ * a loja chama por `travasEmBoolean`, que os descarta. A linha tem de ser deste grupo e desta Conta.
  */
 export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: readonly string[]): Promise<Map<string, TravasDaConta>> {
   if (linhaIds.length === 0) return new Map()

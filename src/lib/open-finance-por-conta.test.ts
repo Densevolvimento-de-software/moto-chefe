@@ -391,6 +391,22 @@ test('pedido: conta que sumiu aceita "Não" nas duas perguntas, apagando o "Desd
   assert.deepEqual(respostaDoPedido(pedido(), sumiu, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
 })
 
+// B1 (bots do #982): na conta que não veio, o "Não" é uma escolha da pessoa (a tela oferece Sim/Não nas duas perguntas, com o "Sim" desabilitado), e não o enchimento que ela manda
+// numa pergunta travada de conta presente. A trava só barra o "Sim": o "Não" grava "Não" também na pergunta que outro grupo tem em "Sim", senão o "Sim" legado deste grupo ficaria calado.
+test('pedido: conta que sumiu com "Sim" travado por outro grupo: o "Não" grava "Não" nas duas perguntas, e o "Sim" segue recusado com a frase do "só Não"', () => {
+  const travas: GrupoComSim[] = [{ pix: 'Grupo H', despesa: null }, { pix: null, despesa: 'Grupo H' }, { pix: 'Grupo H', despesa: 'Grupo H' }]
+  const guardadas = [{ pix: true, despesa: true, despesaDesde: '2026-10-01' }, { pix: true }, { despesa: true, despesaDesde: null }, { respondidoEm: null }]
+  for (const trava of travas) {
+    for (const g of guardadas) {
+      const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, ...g })
+      const dados = JSON.stringify({ trava, g })
+      assert.deepEqual(respostaDoPedido(pedido(), sumiu, trava), grava({ despesa: false, despesaDesde: null, pix: false }), dados)
+      assert.deepEqual(respostaDoPedido(pedido({ pix: true, custo: '0,8' }), sumiu, trava), recusa(FRASE_CONTA_SO_NAO), dados)
+      assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-10-01' }), sumiu, trava), recusa(FRASE_CONTA_SO_NAO), dados)
+    }
+  }
+})
+
 // C3: a conta que não veio aceita só "Não", com ou sem "Sim" guardado, respondida ou nunca respondida: a tela e o servidor decidem por `soAceitaNao`.
 test('soAceitaNao: só a corrente de titular da Rede que não veio, tenha ou não "Sim" guardado e resposta; a presente, a poupança, o cartão e a de outra Rede não', () => {
   for (const o of [{}, { respondidoEm: null }, { pix: true }, { despesa: true }, { pix: true, despesa: true, respondidoEm: null }]) {

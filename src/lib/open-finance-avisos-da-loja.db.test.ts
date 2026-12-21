@@ -211,3 +211,36 @@ test('C4: contas que não podem avisar nesta tela não pedem titular nem trava a
   assert.ok(doVazio > 0, 'o espião vê as consultas')
   assert.equal(await consultas(cheio), doVazio)
 })
+
+// B1 (bots do #982): a conta que não veio só aceita "Não" e a tela o oferece nas duas perguntas, inclusive na que outro grupo trava (o "Sim" legado deste grupo, ou o de um grupo ao lado). Esse "Não" é
+// uma escolha, não o enchimento que a tela manda numa pergunta travada de conta presente: grava "Não" nesta linha (a trava só existe para barrar o "Sim" duplicado) e o aviso de que a conta sumiu some.
+test('B1: conta que não veio com "Sim" travado por outro grupo: o "Não" grava "Não" nesta linha, o outro grupo fica intacto e o aviso some; na conta presente a pergunta travada segue mantendo o "Sim"', async () => {
+  const g = await rede('g')
+  const h = await outroGrupo(g, 'h')
+  await converterGrupoNaBase(db, g)
+  await converterGrupoNaBase(db, h)
+  const idDe = async (grupoId: string, contaMcpai: string) => (await db.execute(sql`select id from open_finance_contas where grupo_id = ${grupoId} and conta_mcpai = ${contaMcpai}`).then(r => (r as unknown as { rows: { id: string }[] }).rows))[0].id
+  const gravado = async (id: string) => (await db.execute(sql`select pix, despesa, despesa_desde::text as despesa_desde, legado_pix, legado_despesa, respondido_por from open_finance_contas where id = ${id}`).then(r => (r as unknown as { rows: Record<string, unknown>[] }).rows))[0]
+  const salvarNao = (linhaId: string) => salvarResposta({ grupoId: g.grupoId, linhaId, pedido: { despesa: false, pix: false }, usuarioId: g.usuario })
+
+  const sumida = novoId('sumida-travada')
+  await linha(h, sumida, { pix: true, despesa: true, despesaDesde: '2026-11-01' })
+  await linha(g, sumida, SUMIDA({ pix: true, legadoPix: true, despesa: true, legadoDespesa: true, despesaDesde: '2026-10-01', banco: 'Banco Exemplo', final: '5678' }))
+  const [alvo, doOutro] = [await idDe(g.grupoId, sumida), await idDe(h.grupoId, sumida)]
+  const outroAntes = await gravado(doOutro)
+  assert.deepEqual(await avisos(g, 'pix'), ['Conta do Open Finance que não veio mais: Banco Exemplo, final 5678. Os PIX dela pararam de chegar.'])
+  assert.deepEqual(await avisos(g, 'despesas'), ['Conta do Open Finance que não veio mais: Banco Exemplo, final 5678. As saídas dela pararam de chegar.'])
+
+  await salvarNao(alvo)
+  assert.deepEqual(await gravado(alvo), { pix: false, despesa: false, despesa_desde: null, legado_pix: true, legado_despesa: true, respondido_por: g.usuario })
+  assert.deepEqual(await gravado(doOutro), outroAntes, 'a linha do outro grupo não muda')
+  assert.deepEqual(await avisos(g, 'pix'), [])
+  assert.deepEqual(await avisos(g, 'despesas'), [])
+
+  const presente = novoId('presente-travada')
+  await linha(h, presente, { pix: true })
+  await linha(g, presente, { pix: true, legadoPix: true })
+  const presenteId = await idDe(g.grupoId, presente)
+  await salvarNao(presenteId)
+  assert.equal((await gravado(presenteId)).pix, true, 'conta presente: o "Não" da tela na pergunta travada é só enchimento e não apaga o "Sim" guardado')
+})
