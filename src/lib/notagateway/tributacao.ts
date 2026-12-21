@@ -1,5 +1,6 @@
+import { centavos } from '@/lib/centavos'
 import { ehInterestadual, type VendaParaDifal } from './difal'
-import type { DadosVendaMoto, RegraSaida } from './payload'
+import type { DadosVendaMoto, ImpostosItem, RegraSaida } from './payload'
 
 /**
  * A tributação que a nota leva, já resolvida para o destino da venda (#841).
@@ -70,5 +71,26 @@ export function tributacaoDaNota(venda: VendaParaTributar, regra: RegraSaida): T
     classTribIbsCbs: regra.classTribIbsCbs,
     ibptFederal: regra.ibptFederal ?? null,
     ibptEstadual: regra.ibptEstadual ?? null,
+  }
+}
+
+export type TributosAproximados = NonNullable<ImpostosItem['percentualAproximadoTributos']>['detalhado']
+
+/**
+ * O total aproximado de tributos da nota (Lei da Transparência, IBPT): os percentuais federal e estadual sobre o valor da venda, em
+ * reais ao centavo. Só um dos dois vale o outro 0; sem nenhum, a nota sai sem o bloco. A nota e a tela leem daqui.
+ */
+export function tributosAproximados(valor: number, federal: number | undefined, estadual: number | undefined): TributosAproximados | undefined {
+  if (federal === undefined && estadual === undefined) return undefined
+  const valorFederal = centavos((valor * (federal ?? 0)) / 100)
+  const valorEstadual = centavos((valor * (estadual ?? 0)) / 100)
+  return {
+    percentualFederal: federal ?? 0,
+    valorFederal,
+    percentualEstadual: estadual ?? 0,
+    valorEstadual,
+    percentualMunicipal: 0,
+    valorMunicipal: 0,
+    valorTotal: centavos(valorFederal + valorEstadual),
   }
 }
