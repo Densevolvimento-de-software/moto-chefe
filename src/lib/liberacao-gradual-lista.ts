@@ -19,6 +19,12 @@ export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
 // Editar natureza, CFOP, NCM, CEST e origem só na nota de moto (#842, ADR-0031). Fiscal, exceção do ADR-0022 decidida pelo Luis:
 // vale o grupo do CNPJ que emite a NF, como `nf_ano_revisao`. Desligada, a nota sai pela regra e pela ficha, como antes.
 export const CHAVE_NF_TRIBUTACAO_EDITAVEL = 'nf_tributacao_editavel' as const
+// Open Finance conta a conta (#634, ADR-0028): leitura e lista das contas da URL do mcp.ai, por grupo. Decide pelo grupo do
+// registro, nunca pelo grupo ativo do menu. Desligada, a rota recusa e nenhuma tela de hoje muda.
+export const CHAVE_OPEN_FINANCE_POR_CONTA = 'open_finance_por_conta' as const
+// Precificação: copiar os preços de uma loja para outras do grupo (#932). Decide pelo grupo da loja de origem, que o servidor confere
+// ser o do grupo ativo. Desligada, a Precificação fica como era, sem o botão, e a ação recusa.
+export const CHAVE_COPIAR_PRECOS_LOJAS = 'copiar_precos_lojas' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -31,9 +37,11 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
   { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
+  { chave: CHAVE_OPEN_FINANCE_POR_CONTA, nome: 'Open Finance: respostas por conta' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
   { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
   { chave: CHAVE_NF_TRIBUTACAO_EDITAVEL, nome: 'NF de moto: editar a tributação na nota' },
+  { chave: CHAVE_COPIAR_PRECOS_LOJAS, nome: 'Precificação: copiar preços para outras lojas' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

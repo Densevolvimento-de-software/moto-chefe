@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { adesoesMova, lojas } from '@/lib/db/schema'
 import { motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { linhas } from '@/lib/sql-linhas'
 import { ehUuid } from '@/lib/uuid'
 import { criarAdesaoDaLoja } from './adesao'
 import { grupoQuePaga } from './regime'
@@ -43,8 +44,8 @@ export async function ligarFichaALoja(
   // O grupo já cobrou de uma loja que hoje não tem ficha: a ficha foi solta depois de cobrar (o grupo foi desligado dela e ligado de novo).
   // Ligar de novo recomeçaria a cobrança (a taxa do contrato antigo outra vez) ou nunca cobraria (a adesão do grupo já está na outra loja).
   // Só a cobrança de loja SEM ficha conta: a loja que tem ficha e cobrança não impede ligar a ficha de outra loja do grupo.
-  const { rows: soltas } = await exec.execute(sql`select 1 from mensalidades m where m.grupo_id = ${ficha.grupoId}
-    and not exists (select 1 from adesoes_mova o where o.loja_id = m.loja_id) limit 1`) as unknown as { rows: unknown[] }
+  const soltas = await linhas<unknown>(exec, sql`select 1 from mensalidades m where m.grupo_id = ${ficha.grupoId}
+    and not exists (select 1 from adesoes_mova o where o.loja_id = m.loja_id) limit 1`)
   if (soltas.length > 0) return recusar('Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.')
 
   // Savepoint: se o índice único da loja barrar, só esta gravação se desfaz (na `db` é uma transação de uma gravação só).
@@ -62,8 +63,8 @@ export async function ligarFichaALoja(
   }
 
   // A ligação vale mesmo se a adesão falhar: o cron tenta de novo e põe o erro no resultado dele.
-  const { rows } = await exec.execute(sql`select 1 from grupos g left join mensalidade_config c on c.grupo_id = g.id
-    where g.id = ${ficha.grupoId} and ${grupoQuePaga}`) as unknown as { rows: unknown[] }
+  const rows = await linhas<unknown>(exec, sql`select 1 from grupos g left join mensalidade_config c on c.grupo_id = g.id
+    where g.id = ${ficha.grupoId} and ${grupoQuePaga}`)
   if (rows.length === 0) return { ok: true }
   try {
     await exec.transaction(sp => criarAdesaoDaLoja(sp, p.lojaId, agora))

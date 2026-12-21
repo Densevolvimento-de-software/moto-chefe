@@ -136,3 +136,19 @@ test('os modelos e preços do Simulador são os da loja escolhida: admin troca p
   const vendedor = await pagina.renderizarComo(comLoja(segunda), base, 'vendedor', unico('vendedor-j'))
   assert.deepEqual(modelosDaTela(vendedor), [['SI091 A', '10000.00']])
 })
+
+// ─── Loja do cadastro fora do seletor (#916): desativada ou CD não vende, e a lista fica vazia ────────────────────────
+
+test('vendedor com a loja do cadastro desativada ou CD vê a lista vazia, sem o preço dela nem o da outra loja', async () => {
+  const { base, segunda } = await grupoComDuasLojas('L', '00000000009112')
+  const cd = await semearCd(pagina.db(), base.grupoId, 'SI091 CD L')
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${base.lojaId}, 'SI091 DA DESATIVADA', 31000, true), (${cd}, 'SI091 DO CD', 32000, true), (${segunda}, 'SI091 DA SEGUNDA', 33000, true)`)
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
+  // A sessão do teste não leva o tipo da loja, que na produção já barra o CD no menu: aqui o CD prova só a escolha da loja da tela.
+  for (const [i, usuarioDaLoja] of [base, { ...base, lojaId: cd }].entries()) {
+    const html = await pagina.renderizarComo(comLoja(segunda), usuarioDaLoja, 'vendedor', unico(`vendedor-l${i}`))
+    assert.deepEqual(modelosDaTela(html), [], String(i))
+    for (const texto of ['31000', '32000', '33000', 'SI091 DA SEGUNDA']) assert.ok(!html.includes(texto), `${i} ${texto}`)
+  }
+})

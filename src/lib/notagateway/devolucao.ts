@@ -8,6 +8,7 @@
 
 import { enviarPorEmailAoCliente, montarNfeVendaMoto, num, porAliquota, type ImpostosItem, type TributoPorAliquota } from './payload'
 import { PARTILHA_DESTINO_DIFAL } from './difal'
+import { classificacaoIbsCbsValida, FRASE_CLASSIFICACAO_IBSCBS_FORMATO, NOME_CLASSIFICACAO_IBSCBS } from './ibscbs'
 import { parseNumeroBR } from '@/lib/numero-br'
 import { ehObjeto } from '@/lib/objeto'
 import { situacaoCancelamento, STATUS_MORTOS } from './status'
@@ -47,6 +48,9 @@ type Resultado<T> = ({ ok: true } & T) | { ok: false; erro: string }
 
 /** A NF já tem devolução viva: o servidor recusa a segunda e a tela reconhece a frase para soltar o bloqueio quando ela deixa de valer. */
 export const JA_EXISTE_DEVOLUCAO = 'Já existe uma devolução desta nota'
+
+/** A NF de venda saiu sem a classificação do IBS/CBS: a devolução parte dela e a tela não tem o campo para completar. */
+export const VENDA_SEM_CLASSIFICACAO_IBSCBS = 'A NF de venda saiu sem a classificação tributária do IBS/CBS: a devolução pelo MOVA não sai. Fale com o suporte.'
 
 /** Sem o payload da venda a devolução não se monta: a tela e o servidor mostram esta frase. */
 export const SEM_DADOS_DA_VENDA = 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'
@@ -170,9 +174,9 @@ export function validarCampos(entrada: unknown): { ok: true; campos: CamposFisca
   const cstIpi = lido('cstIpi', 'CST do IPI', 'cst')
   const aliquotaIpi = lido('aliquotaIpi', 'Alíquota do IPI', 'numero')
   const cstIbsCbs = lido('cstIbsCbs', 'CST do IBS/CBS', 'cst')
-  const classTribIbsCbs = lido('classTribIbsCbs', 'Classificação tributária do IBS/CBS')
-  if (classTribIbsCbs.ok && classTribIbsCbs.valor && !/^\d{6}$/.test(classTribIbsCbs.valor)) {
-    return { ok: false, erro: 'Classificação tributária do IBS/CBS: use 6 números' }
+  const classTribIbsCbs = lido('classTribIbsCbs', NOME_CLASSIFICACAO_IBSCBS)
+  if (classTribIbsCbs.ok && !classificacaoIbsCbsValida(classTribIbsCbs.valor)) {
+    return { ok: false, erro: classTribIbsCbs.valor ? FRASE_CLASSIFICACAO_IBSCBS_FORMATO : VENDA_SEM_CLASSIFICACAO_IBSCBS }
   }
   for (const r of [cstIcms, aliquotaIcms, baseIcms, cstPis, aliquotaPis, cstCofins, aliquotaCofins, cstIpi, aliquotaIpi, cstIbsCbs, classTribIbsCbs]) {
     if (!r.ok) return r

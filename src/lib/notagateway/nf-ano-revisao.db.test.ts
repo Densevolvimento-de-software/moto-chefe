@@ -74,8 +74,8 @@ async function prontoParaEmitir(grupoId: string, empresa: string, opcao: { chave
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, nf_ano_revisao)
-    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${opcao.colunaLegada ?? false})`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs, nf_ano_revisao)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001', ${opcao.colunaLegada ?? false})`)
   if (opcao.chaveLigada) await ligarChave(grupoId)
 }
 

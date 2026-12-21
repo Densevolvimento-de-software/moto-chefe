@@ -59,7 +59,7 @@ function regraDe(grupoId: string, extra: Partial<RegraPayload> = {}): RegraPaylo
     grupoId, naturezaOperacao: 'Venda', cfopInterno: '5102', cstIcmsInterno: '00',
     cfopInterestadual: '6102', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '12',
     cstPis: '01', aliquotaPis: '1.65', cstCofins: '01', aliquotaCofins: '7.6',
-    cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '', crt: 3, origemFixa: '', ibptFederal: '', ibptEstadual: '',
+    cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '000001', crt: 3, origemFixa: '', ibptFederal: '', ibptEstadual: '',
     ...extra,
   }
 }
@@ -291,6 +291,72 @@ test('pedido sem CFOP interno: devolve "Preencha" e não grava', async () => {
   })
 })
 
+/** A classificação gravada na linha do grupo (uma só), como o banco a guarda. */
+async function classificacaoGravada(tx: Tx, grupoId: string) {
+  const r = (await tx.execute(sql`select class_trib_ibscbs from regras_fiscais_saida where grupo_id = ${grupoId}`)) as unknown as {
+    rows: { class_trib_ibscbs: string | null }[]
+  }
+  return r.rows.map(l => l.class_trib_ibscbs)
+}
+
+test('regra sem a classificação do IBS/CBS: recusa nomeando o campo, e a regra que já existia não muda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const novo = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'SemClassNova', cnpj: cnpjDeTeste() })
+    for (const vazia of ['', '   ']) {
+      const r = await mod.salvarRegraFiscal(admin, regraDe(novo.grupoId, { classTribIbsCbs: vazia }), semNg, tx)
+      assert.deepEqual(r, { ok: false, erro: 'Preencha: Classificação tributária do IBS/CBS' }, `"${vazia}"`)
+    }
+    assert.equal(await contarRegras(tx, novo.grupoId), 0)
+
+    const antiga = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'SemClassAntiga', cnpj: cnpjDeTeste() })
+    const cnpjAntiga = await cnpjIdDoGrupo(tx, antiga.grupoId)
+    await gravarLinha(tx, antiga.grupoId, cnpjAntiga, 'Venda antiga')
+    const r = await mod.salvarRegraFiscal(admin, regraDe(antiga.grupoId, { naturezaOperacao: 'Venda editada', classTribIbsCbs: '' }), semNg, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Preencha: Classificação tributária do IBS/CBS' })
+    assert.deepEqual(await linhaDaRegra(tx, antiga.grupoId), { cnpj_grupo_id: cnpjAntiga, natureza_operacao: 'Venda antiga' })
+  })
+})
+
+test('classificação do IBS/CBS vem por último na lista de campos que faltam', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'SemVarios', cnpj: cnpjDeTeste() })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { cfopInterno: '', classTribIbsCbs: '' }), semNg, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Preencha: CFOP dentro da UF, Classificação tributária do IBS/CBS' })
+  })
+})
+
+test('classificação do IBS/CBS com formato errado: recusa "use 6 números" e não grava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'FormatoErrado', cnpj: cnpjDeTeste() })
+    for (const errada of ['00001', '0000011', '00000A']) {
+      const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { classTribIbsCbs: errada }), semNg, tx)
+      assert.deepEqual(r, { ok: false, erro: 'Classificação tributária do IBS/CBS: use 6 números' }, errada)
+    }
+    assert.equal(await contarRegras(tx, base.grupoId), 0)
+  })
+})
+
+test('classificação do IBS/CBS com 6 números e espaços nas pontas: grava só os 6 números', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'SeisNumeros', cnpj: cnpjDeTeste() })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { classTribIbsCbs: ' 000001 ' }), semNg, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(await classificacaoGravada(tx, base.grupoId), ['000001'])
+  })
+})
+
+test('sem a classificação, a recusa de papel e a de grupo de outra Conta vêm antes, sem revelar nada do grupo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const x = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'OrdemX', cnpj: cnpjDeTeste() })
+    const y = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'OrdemY', cnpj: cnpjDeTeste() })
+    const auxDeX = { papel: 'aux_adm', lojaId: x.lojaId, contaId: x.contaId }
+    const socioDeY = { papel: 'admin_socio', lojaId: y.lojaId, contaId: y.contaId }
+    assert.deepEqual(await mod.salvarRegraFiscal(auxDeX, regraDe(x.grupoId, { classTribIbsCbs: '' }), semNg, tx), { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' })
+    assert.deepEqual(await mod.salvarRegraFiscal(socioDeY, regraDe(x.grupoId, { classTribIbsCbs: '' }), semNg, tx), { ok: false, erro: 'Grupo não encontrado' })
+    assert.equal(await contarRegras(tx, x.grupoId), 0)
+  })
+})
+
 test('grupoId que não é uuid: responde "Grupo não encontrado", sem erro do banco', async () => {
   const r = await mod.salvarRegraFiscal(admin, regraDe('nao-e-uuid'), semNg, db)
   assert.deepEqual(r, { ok: false, erro: 'Grupo não encontrado' })
@@ -412,5 +478,32 @@ test('CRT opcional: salvar sem crt não muda o crt gravado, a regra nova nasce c
     assert.equal(await crtDaRegra(tx, base.grupoId), 1, 'a edição sem crt deixa o crt que estava')
     assert.deepEqual(await mod.salvarRegraFiscal(admin, { ...semCrt, crt: 2 }, semNg, tx), { ok: true })
     assert.equal(await crtDaRegra(tx, base.grupoId), 2, 'com crt, grava o crt do pedido')
+  })
+})
+
+async function numericosDaRegra(tx: Tx, grupoId: string) {
+  const r = (await tx.execute(sql`select ibpt_federal, aliquota_pis from regras_fiscais_saida where grupo_id = ${grupoId}`)) as unknown as {
+    rows: { ibpt_federal: string | null; aliquota_pis: string | null }[]
+  }
+  return r.rows[0] ?? null
+}
+
+test('vírgula decimal num campo numérico grava com ponto, na precisão da coluna', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Virgula939', cnpj: cnpjDeTeste() })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { ibptFederal: '5,93', aliquotaPis: '1,65' }), semNg, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(await numericosDaRegra(tx, base.grupoId), { ibpt_federal: '5.93', aliquota_pis: '1.6500' })
+  })
+})
+
+test('texto e número fora da precisão: devolve a frase com o nome do campo e não grava nada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Recusa939', cnpj: cnpjDeTeste() })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { ibptFederal: '5,9,3' }), semNg, tx),
+      { ok: false, erro: 'Tributos aprox. federal (%): use um número, ex.: 5,93' })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { aliquotaCofins: '100' }), semNg, tx),
+      { ok: false, erro: 'Alíquota COFINS (%): use até 4 casas decimais e menos de 100, ex.: 3,00' })
+    assert.equal(await contarRegras(tx, base.grupoId), 0)
   })
 })

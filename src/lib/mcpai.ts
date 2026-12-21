@@ -1,7 +1,7 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
 import { acharCnpjNaLista } from './grupo-cnpj'
 import { credencialMcpPeloGrupoId } from './mcpai-credencial'
-import { contaEntraNoPix } from './pix-contas-liberadas'
+import { contaEntraNoPix, type LiberacaoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
 import { lerTodasAsPaginas, vaziaSuspeita, type BuscaPagina } from './paginacao-mcpai'
@@ -24,8 +24,9 @@ export type ContaBancaria = {
   saldo: SaldoConta | null
 }
 
-// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ.
-export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string }
+// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ,
+// e nem sempre: null = o banco não informou o titular (#918).
+export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string | null }
 
 type ResultadoSaldos =
   | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
@@ -37,15 +38,33 @@ type ResultadoSaldos =
  * Comparar por dígitos porque o cadastro do grupo pode vir sem pontuação
  * enquanto o mcp.ai devolve formatado.
  */
-function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): boolean {
+export function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): boolean {
   const so = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '')
   const x = so(a)
   return x.length > 0 && x === so(b)
 }
 
+/**
+ * A conta da URL é lida pelo sync de PIX ou de Despesas? Poupança nunca. Do CNPJ do grupo (o ÚNICO ativo, `cnpjUnico`, vazio com
+ * 0 ou 2 ou mais, #634), sempre; de outro CNPJ, só com id liberado E chave própria (`contaEntraNoPix`). Em Despesas o id liberado
+ * vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as correntes da conexão) não se aplica.
+ * Quais dessas contas interessam a cada módulo é decisão dele depois: ver bancoEntraNoPix() e saidaEntraNaDespesa().
+ */
+export function contaLidaNoSync(
+  c: { id: string; item_id?: string; subtype?: string; taxNumber?: string },
+  o: { origem: 'pix' | 'despesas'; cnpjUnico: string; liberacao: LiberacaoPix },
+): boolean {
+  return c.subtype !== 'SAVINGS_ACCOUNT'
+    && contaEntraNoPix(
+      { id: c.id, itemId: o.origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, o.cnpjUnico) },
+      o.liberacao,
+    )
+}
+
 // Bancos e Cartões (#634): a conta é do grupo se o titular é qualquer CNPJ ATIVO dele em `cnpjs_grupo` (ADR-0026). PIX e
-// Despesas seguem com `mesmoCnpj(..., grupo.cnpj)` de propósito: no grupo junto `grupos.cnpj` é nulo e lá só entra a conta
-// escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo entrar sozinha neles.
+// Despesas comparam com `mesmoCnpj(..., grupo.cnpj)` de propósito, e o `cnpj` que chega é o ÚNICO CNPJ ativo do grupo (vazio com
+// 0 ou 2 ou mais): com vários CNPJs só entra a conta escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo
+// entrar sozinha neles.
 type CnpjDoGrupo = { cnpj: string; ativo: boolean }
 type GrupoDaTela = { id: string; cnpjs: readonly CnpjDoGrupo[] }
 function titularDoGrupo(taxNumber: string | null | undefined, cnpjs: readonly CnpjDoGrupo[]): boolean {
@@ -362,16 +381,30 @@ type ResultadoTransacoesBrutas =
   | { ok: true; transacoes: TransacaoBruta[]; contasPuladas: string[] }
   | { ok: false; erro: string }
 
+/**
+ * PIX pelas respostas por conta (#634, PR5a). `url`: a URL PRÓPRIA do grupo, lida por quem chama uma vez só; aqui ela não é relida pelo grupo, porque a releitura
+ * (`credencialMcpPeloGrupoId`) cai na URL global, de outra empresa, se a do grupo sumir no meio. `escolher`: quem chama vê a lista ao vivo e devolve as contas a ler,
+ * cada uma com o início da sua janela (a chave é o id da conta no mcp.ai); a ordem do mapa é a da leitura. `aoLer`: recebe o que veio de cada conta assim que ela é
+ * lida inteira, antes de a próxima começar (a conta pulada não chega aqui). As duas vêm de fora porque dependem do banco do MOVA; aqui as contas são lidas uma por
+ * vez e o filtro por CNPJ e ids não vale. Erro delas derruba o sync com a mensagem dele, que chega à tela: quem as passa deve devolver erro sem detalhe do banco.
+ */
+export type LeituraPorConta<T> = {
+  url: string
+  escolher: (contas: readonly ContaDaUrl[]) => Promise<ReadonlyMap<string, Date>>
+  aoLer: (contaMcpai: string, transacoes: T[]) => Promise<void>
+}
+
 // Busca TODAS as transações (crédito e débito) das contas do grupo no
 // período — usada tanto por buscarPixRecebidos (filtra crédito/PIX) quanto
 // por buscarSaidasOpenFinance (filtra débito), pra não bater duas vezes na
 // API do mcp.ai pra cada sincronização.
 // `idsDespesa`: contas de outro CNPJ liberadas por id em Despesas (#400); só valem na origem 'despesas'.
-async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
+async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = [], porConta?: LeituraPorConta<TransacaoBruta>): Promise<ResultadoTransacoesBrutas> {
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
-    const { url, chavePropria, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
+    // Com a leitura por conta a credencial é a que quem chama já leu (a própria do grupo): reler pelo grupo poderia cair na URL global, de outra empresa.
+    const { url, chavePropria, contasPixIds } = porConta ? { url: porConta.url, chavePropria: true, contasPixIds: [] } : await credencialMcpPeloGrupoId(grupo.id)
     // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
     const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
     const lista = await listarContasDaUrl(url, ['BANK'], { origem })
@@ -387,14 +420,17 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // banco). Quais dessas contas interessam é decisão de CADA módulo, não
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
-    // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
-    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é `grupos.cnpj`, não a lista de `titularDoGrupo` (#634).
+    // O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`), não a lista de `titularDoGrupo` (#634).
+    const janelas = porConta ? await porConta.escolher(lista.contas) : null
     const contas = lista.contas
+      .filter(c => janelas ? janelas.has(c.id) : contaLidaNoSync(c, { origem, cnpjUnico: grupo.cnpj, liberacao }))
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
-      .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
-        && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
+    // Quem escolheu as contas decide quem é lida primeiro: a ordem do mapa de janelas, não a da lista do mcp.ai.
+    if (janelas) {
+      const ordem = [...janelas.keys()]
+      contas.sort((a, b) => ordem.indexOf(a.id) - ordem.indexOf(b.id))
+    }
 
-    const inicioMs = dataInicio.getTime()
     const fimMs = dataFim.getTime()
     const transacoes: TransacaoBruta[] = []
     // Contas que o mcp.ai não respondeu na página 1. O chamador decide o que fazer: o sync de Despesas
@@ -406,6 +442,9 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // force_sync + leitura em sequência (a leitura precisa do sync anterior). Falha em qualquer conta
     // depois da página 1 derruba o sync inteiro (ver lerTodasAsPaginas). O resultado volta na ordem das contas.
     const processarConta = async (conta: (typeof contas)[number]): Promise<TransacaoBruta[]> => {
+      // Cada conta tem a sua janela quando a escolha vem de fora; a de hoje vale para todas.
+      const inicio = janelas?.get(conta.id) ?? dataInicio
+      const inicioMs = inicio.getTime()
       const tForce = agora()
       // O mcp.ai não atualiza a conta em tempo real sozinho — sem forçar o
       // sync, transações recebidas/enviadas nas últimas horas não aparecem ainda.
@@ -431,7 +470,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
           method: 'tools/call',
           params: {
             name: 'openfinance_list_transactions',
-            arguments: { account_id: conta.id, from: dataIso(dataInicio, -1), to: dataIso(dataFim, 1), page_size: PAGE_SIZE, page: pagina },
+            arguments: { account_id: conta.id, from: dataIso(inicio, -1), to: dataIso(dataFim, 1), page_size: PAGE_SIZE, page: pagina },
           },
         })
         bytesTotais += chamada.bytes
@@ -493,15 +532,23 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
         baixadas: leitura.linhas.length, no_periodo: daConta.length,
         mais_antiga: leitura.linhas.reduce((min, t) => (t.date < min ? t.date : min), '9999').slice(0, 10),
       })
+      // Só a conta lida inteira chega aqui: a pulada saiu antes e uma falha derrubou o sync.
+      await porConta?.aoLer(conta.id, daConta)
       return daConta
     }
 
-    // allSettled, não all: com all, a primeira falha encerra a função enquanto as outras contas seguem em
-    // segundo plano, e a instância pode ser suspensa com chamadas ao mcp.ai ainda em voo.
-    const porConta = await Promise.allSettled(contas.map(processarConta))
-    for (const r of porConta) {
-      if (r.status === 'rejected') throw r.reason
-      transacoes.push(...r.value)
+    if (janelas) {
+      // Uma conta por vez: leituras simultâneas na mesma sessão chegam com o extrato trocado de conta (ver buscarFaturasCartao), e com a marca
+      // por conta o extrato trocado deixaria de ser relido, perdendo o que for mais velho que a margem.
+      for (const conta of contas) transacoes.push(...await processarConta(conta))
+    } else {
+      // allSettled, não all: com all, a primeira falha encerra a função enquanto as outras contas seguem em
+      // segundo plano, e a instância pode ser suspensa com chamadas ao mcp.ai ainda em voo.
+      const porConta = await Promise.allSettled(contas.map(processarConta))
+      for (const r of porConta) {
+        if (r.status === 'rejected') throw r.reason
+        transacoes.push(...r.value)
+      }
     }
 
     logTempo({ origem, etapa: 'fim', total_ms: decorrido(t0), transacoes: transacoes.length, contas_puladas: contasPuladas.length })
@@ -518,7 +565,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
 // lista de despesa abaixo: a mesma conta pode valer pra um módulo e não pro
 // outro, e foi justamente misturar as duas que escondeu a Sicredi do
 // Importar do Banco por quase dois meses.
-const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
+export const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
   '57.113.017/0001-72': ['Sicredi Empresas'],
 }
 
@@ -584,34 +631,44 @@ export function tipoDoCreditoConciliavel(t: {
   return null
 }
 
+/** O nome da conta sem `bank` nem `name`. A leitura guarda este texto na conta que só tem `marketingName`, que ela tira de propósito. */
+export const BANCO_NAO_INFORMADO = 'Banco não informado'
+
 // Nem todo banco preenche "bank" no Open Finance (Londrina, #861, só tem marketingName/name).
 // Quem tem "bank" segue com ele: as listas por CNPJ acima comparam esse nome. O name vem antes do
 // marketingName porque em Londrina o marketingName é "Agência: … | Conta: …", que iria para a tela e o log.
 export function nomeDaConta(c: { bank?: string | null; marketingName?: string | null; name?: string | null }): string {
-  return c.bank || c.name || c.marketingName || 'Banco não informado'
+  return c.bank || c.name || c.marketingName || BANCO_NAO_INFORMADO
 }
 
-export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }): Promise<ResultadoPix> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix')
+// Os créditos de PIX que a conciliação lê, de uma conta ou do grupo todo (o mesmo filtro nos dois caminhos).
+const creditosDoPix = (brutas: TransacaoBruta[], cnpjDoGrupo: string): TransacaoPix[] => brutas.flatMap(t => {
+  const tipoOperacao = tipoDoCreditoConciliavel(t)
+  if (!tipoOperacao || !bancoEntraNoPix(t.banco, cnpjDoGrupo)) return []
+  return [{
+    contaId: t.contaId,
+    banco: t.banco,
+    transacaoId: t.transacaoId,
+    data: t.data,
+    valor: t.valor,
+    pagadorNome: t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
+    descricao: t.descricao,
+    tipoOperacao,
+  }]
+})
+
+// `porConta` liga o caminho do PIX pelas respostas por conta (#634, PR5a): o `cnpj` do grupo vai vazio, porque a lista fixa de bancos fora do PIX é do jeito de hoje
+// (a conversão já a virou "Não" na resposta da conta). Nele o PIX de cada conta sai também por `aoLer`, na hora em que a conta termina.
+export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, porConta?: LeituraPorConta<TransacaoPix>): Promise<ResultadoPix> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix', [], porConta && {
+    url: porConta.url,
+    escolher: porConta.escolher,
+    aoLer: (contaMcpai, brutas) => porConta.aoLer(contaMcpai, creditosDoPix(brutas, grupo.cnpj)),
+  })
   if (!bruto.ok) return bruto
 
-  const transacoes = bruto.transacoes.flatMap(t => {
-    const tipoOperacao = tipoDoCreditoConciliavel(t)
-    if (!tipoOperacao || !bancoEntraNoPix(t.banco, grupo.cnpj)) return []
-    return [{
-      contaId: t.contaId,
-      banco: t.banco,
-      transacaoId: t.transacaoId,
-      data: t.data,
-      valor: t.valor,
-      pagadorNome: t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
-      descricao: t.descricao,
-      tipoOperacao,
-    }]
-  })
-
   // Só interessa a conta pulada que a PIX usaria: banco fora do filtro não muda o que ela mostra.
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)) }
+  return { ok: true, transacoes: creditosDoPix(bruto.transacoes, grupo.cnpj), contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)) }
 }
 
 export type TransacaoSaida = {
@@ -629,31 +686,38 @@ type ResultadoSaidas =
   | { ok: true; transacoes: TransacaoSaida[]; contasPuladas: string[] }
   | { ok: false; erro: string }
 
-export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas))
+// As saídas (débitos) como Despesas as grava, de uma conta ou do grupo todo (o mesmo mapeamento nos dois caminhos).
+const comoSaida = (t: TransacaoBruta): TransacaoSaida => ({
+  contaId: t.contaId,
+  banco: t.banco,
+  transacaoId: t.transacaoId,
+  data: t.data,
+  valor: t.valor,
+  favorecidoNome: t.paymentData?.recipient?.trim() || t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
+  descricao: t.descricao,
+  tipoOperacao: t.operationType,
+})
+
+// `porConta` liga o caminho de Despesas pelas respostas por conta (#634, PR6a). Nele quem chama escolhe as contas, e a regra de qual saída entra (o "Desde" de cada
+// conta) é dele, em `aoLer`: aqui só saem os débitos de cada conta, assim que ela termina. As `liberadas` do jeito de hoje não valem.
+export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[], porConta?: LeituraPorConta<TransacaoSaida>): Promise<ResultadoSaidas> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas), porConta && {
+    url: porConta.url,
+    escolher: porConta.escolher,
+    aoLer: (contaMcpai, brutas) => porConta.aoLer(contaMcpai, brutas.filter(t => t.tipo === 'DEBIT').map(comoSaida)),
+  })
   if (!bruto.ok) return bruto
 
-  const transacoes = bruto.transacoes
-    .filter(t => t.tipo === 'DEBIT' && saidaEntraNaDespesa({ banco: t.banco, contaId: t.contaId, doCnpjDoGrupo: t.doCnpjDoGrupo, data: new Date(t.data) }, liberadas))
-    .map(t => ({
-      contaId: t.contaId,
-      banco: t.banco,
-      transacaoId: t.transacaoId,
-      data: t.data,
-      valor: t.valor,
-      favorecidoNome: t.paymentData?.recipient?.trim() || t.paymentData?.payer?.trim() || extrairContraparteDaDescricao(t.descricao),
-      descricao: t.descricao,
-      tipoOperacao: t.operationType,
-    }))
-
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas }
+  const debitos = bruto.transacoes.filter(t => t.tipo === 'DEBIT')
+  const entram = porConta ? debitos : debitos.filter(t => saidaEntraNaDespesa({ banco: t.banco, contaId: t.contaId, doCnpjDoGrupo: t.doCnpjDoGrupo, data: new Date(t.data) }, liberadas))
+  return { ok: true, transacoes: entram.map(comoSaida), contasPuladas: bruto.contasPuladas }
 }
 
 /**
  * Saldo das contas correntes do grupo.
  *
- * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
- * (00030201-7) no total do Sul de Minas. Entra no total a conta de qualquer CNPJ ativo do grupo (#634).
+ * O filtro por CNPJ não é detalhe: o list_accounts devolve as contas de todos os CNPJs conectados, e sem ele a
+ * conta de outro grupo entraria no total deste. Entra no total a conta de qualquer CNPJ ativo do grupo (#634).
  *
  * `comOutroCnpj` (#577): a tela manda o resultado da Liberação gradual `bancos_conta_outro_cnpj`. Ligada, entra
  * em `contasDeOutroCnpj` a conta corrente de outro CNPJ cujo item_id está em `mcpai_contas_pix_ids` do grupo; a
@@ -708,7 +772,7 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
       tipo: 'corrente',
       numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber as string,
+      cnpj: r.taxNumber?.trim() || null,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })

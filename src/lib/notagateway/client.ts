@@ -10,6 +10,7 @@ import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, F
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { ehObjeto } from '@/lib/objeto'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { mesmoIdDaEmpresaNg } from './id-empresa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -351,13 +352,17 @@ export type InutilizacaoConsultada = { status: string; motivoStatus: string | nu
  */
 const TEMPO_LIMITE_DA_CONSULTA_MS = 15_000
 
-/** null = a API ainda não conhece esse id. Sem resposta no tempo limite, lança `TimeoutError`. */
+/**
+ * null = a API ainda não conhece esse id. Só o "não encontrada" da Nota Gateway (400 com NFe0001, como na carta) conta: a doc
+ * da consulta não lista 404, e tomar um 404 qualquer por "pedido que a NG não conhece" gravaria negada e liberaria o número
+ * de uma inutilização que pode existir lá. Sem resposta no tempo limite, lança `TimeoutError`.
+ */
 export async function consultarInutilizacaoNaNg(
   cfg: ConfigNotaGateway, idExterno: string, tempoLimiteMs = TEMPO_LIMITE_DA_CONSULTA_MS,
 ): Promise<InutilizacaoConsultada | null> {
   const caminho = `/empresas/${cfg.empresaId}/nf-e/inutilizacao/${encodeURIComponent(idExterno)}`
   const r = await chamar(cfg, 'GET', caminho, undefined, AbortSignal.timeout(tempoLimiteMs))
-  if (r.status === 404) return null
+  if (naoEncontradaNaNg(r)) return null
   if (r.status >= 400) throw new Error(`Falha ao consultar a inutilização: ${mensagensDocumentadas(r.json, r.status)}`)
   const c = r.json as Record<string, any>
   return {
@@ -415,7 +420,7 @@ export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNum
     return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
   }
   // `id` presente e igual ao da credencial: sem ele o POST poderia criar outra empresa, em vez de alterar esta.
-  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && empresa.id === cfg.empresaId
+  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && mesmoIdDaEmpresaNg(empresa.id, cfg.empresaId)
   if (!daEmpresa) return barrada({ erro: FRASE_OUTRA_EMPRESA })
   const emissao = emissaoParaGravar(empresa, p.ambiente)
   if (!emissao) return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })

@@ -10,11 +10,14 @@ import type { CnpjDaTela } from '@/lib/cnpj-na-tela'
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
-const importar = mock.fn(async (_fd: FormData) => ({ ok: true as const, dados: { importadas: 0, conciliadas: 0, duplicadas: 0, semCodigo: 0, incompletas: 0 } }))
+const resultado = (dados: Partial<{ importadas: number; naoPagas: number }>) =>
+  ({ ok: true as const, dados: { importadas: 0, conciliadas: 0, duplicadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0, ...dados } })
+const importar = mock.fn(async (_fd: FormData) => resultado({}))
 const erros: string[] = []
+const sucessos: string[] = []
 const mocks = [
   mock.module('../actions', { namedExports: { importarRelatorioAction: (fd: FormData) => importar(fd) } }),
-  mock.module('sonner', { namedExports: { toast: { error: (m: string) => { erros.push(m) }, success: () => {} } } }),
+  mock.module('sonner', { namedExports: { toast: { error: (m: string) => { erros.push(m) }, success: (m: string) => { sucessos.push(m) } } } }),
 ]
 after(() => { for (const m of mocks) m.restore() })
 
@@ -22,6 +25,7 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   importar.mock.resetCalls()
   erros.length = 0
+  sucessos.length = 0
   for (const d of montados.splice(0)) await d()
 })
 
@@ -126,4 +130,23 @@ test('"Conciliação manual" cita o CNPJ de cada maquininha só em grupo de 2 CN
 
   await montar({ maquininhas: [STONE, manual], cnpjs: CNPJS })
   assert.equal(aviso(), 'Conciliação manual (o relatório não é importado): GetNet · 00.000.002/0001-00 (Loja Bairro).')
+})
+
+test('vendas da Rede ainda não pagas: o aviso diz quantas ficaram de fora, no singular e no plural', async () => {
+  const t = await montar()
+  importar.mock.mockImplementationOnce(async () => resultado({ naoPagas: 1 }))
+  await enviarArquivo(t)
+  importar.mock.mockImplementationOnce(async () => resultado({ naoPagas: 2 }))
+  await enviarArquivo(t)
+
+  assert.deepEqual(sucessos, [
+    '0 importadas · 1 venda ainda não paga pela Rede ficou de fora',
+    '0 importadas · 2 vendas ainda não pagas pela Rede ficaram de fora',
+  ])
+})
+
+test('sem vendas não pagas, o aviso de importação não cita a Rede', async () => {
+  const t = await montar()
+  await enviarArquivo(t)
+  assert.deepEqual(sucessos, ['0 importadas'])
 })

@@ -222,6 +222,34 @@ test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensí
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { para: true } })), 'Metas individuais ligadas · grupo excluído')
 })
 
+test('Open Finance: a resposta salva de uma conta aparece com PIX e Despesas, e não como "Metas individuais" (#634)', () => {
+  const detalhe = {
+    opcao: 'open_finance_resposta', linhaId: 'linha-1',
+    de: { pix: false, despesa: false, despesaDesde: null, custo: '0.000000' },
+    para: { pix: true, despesa: false, despesaDesde: null, custo: '0.008000' },
+  }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Open Finance: conta respondida no grupo Grupo Sul · PIX Sim · Despesas Não')
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { ...detalhe, para: { ...detalhe.para, pix: false, despesa: true } } })),
+    'Open Finance: conta respondida · grupo excluído · PIX Não · Despesas Sim',
+  )
+  // Linha sem as respostas em `para`: só o que se sabe, nunca "undefined" nem o rótulo das metas.
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { opcao: 'open_finance_resposta' } })), 'Open Finance: conta respondida no grupo Grupo Sul')
+})
+
+test('Open Finance: a conversão do grupo aparece com as contagens do PIX e de Despesas, e não como "Metas individuais" (#634)', () => {
+  const detalhe = { opcao: 'open_finance_conversao', contas: 9, pix: 6, despesa: 4, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Open Finance: grupo convertido no grupo Grupo Sul · 6 contas no PIX · 4 em Despesas')
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { opcao: 'open_finance_conversao' } })), 'Open Finance: grupo convertido · grupo excluído · ? contas no PIX · ? em Despesas')
+})
+
+test('os preços copiados aparecem com a origem e o que mudou em cada loja, e não como "Metas individuais" (#932)', () => {
+  const detalhe = { opcao: 'precos_copiados', origem: 'Loja Centro', lojas: [{ nome: 'Loja Norte', mudam: 12 }, { nome: 'Loja Leste', mudam: 1 }] }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Preços copiados de Loja Centro para Loja Norte (12 preços), Loja Leste (1 preço) no grupo Grupo Sul')
+  // Linha sem os campos: só o que se sabe, nunca "undefined".
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { opcao: 'precos_copiados' } })), 'Preços copiados de ? para ? · grupo excluído')
+})
+
 test('venda cancelada pela devolução mostra a NF devolvida e a NF de devolução (#713)', () => {
   assert.equal(
     resumoDoEvento(ev({ tipo: 'venda_cancelada', detalhe: { numeroVenda: 30035, cliente: 'Fulano', valor: '7990.00', motivo: 'desistiu', nfVenda: '1234', nfDevolucao: '1250' } })),
@@ -248,4 +276,12 @@ test('L1: a numeração que a NG não confirmou ou recusou diz isso na linha, pa
 
 test('L1: linha da numeração com campo ausente mostra "?", nunca "undefined"', () => {
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { opcao: 'numeracao_nfe' } })), 'Numeração da NF-e (?) do CNPJ ?: série ? nº ? → série ? nº ?')
+})
+
+test('a URL do Open Finance do grupo aparece como cadastrada ou trocada, com o nome do grupo, e não como "Metas individuais"', () => {
+  const resumo = (primeira: boolean, grupoNome: string | null) =>
+    resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome, detalhe: { opcao: 'url_open_finance', primeira } }))
+  assert.equal(resumo(true, 'Grupo Sul'), 'URL do Open Finance cadastrada no grupo Grupo Sul')
+  assert.equal(resumo(false, 'Grupo Sul'), 'URL do Open Finance trocada no grupo Grupo Sul')
+  assert.equal(resumo(false, null), 'URL do Open Finance trocada · grupo excluído')
 })

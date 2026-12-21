@@ -15,6 +15,7 @@ const excluir = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefine
 mock.module('../actions', { namedExports: {
   salvarTaxasAction: nada, salvarPrecoAction: nada, salvarPadraoSimuladorAction: nada, toggleAtivoAction: alternar,
   excluirModeloAction: excluir, previaImportacaoAction: nada, importarPrecosAction: nada, salvarEntradaMinimaReservaAction: nada,
+  previaCopiaPrecosAction: nada, copiarPrecosAction: nada,
 } })
 
 const montados: (() => Promise<void>)[] = []
@@ -39,7 +40,7 @@ const MODELOS = [
   modelo('SEMPRECO', { precId: null, valorMinimo: null }),
 ]
 
-async function montar(padraoSimulador: 'taxas' | 'avista_12x') {
+async function montar(padraoSimulador: 'taxas' | 'avista_12x', copiarPara?: { id: string; nome: string }[]) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { PrecificacaoClient } = await import('./precificacao-client')
@@ -47,7 +48,7 @@ async function montar(padraoSimulador: 'taxas' | 'avista_12x') {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', lojaNome: 'Loja A', taxas: TAXAS, modelos: MODELOS, padraoSimulador, lojasEntradaMinima: [] }))
+    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', lojaNome: 'Loja A', taxas: TAXAS, modelos: MODELOS, padraoSimulador, lojasEntradaMinima: [], copiarPara }))
   })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
@@ -110,4 +111,23 @@ test('ativar e limpar o preço mandam a loja da tela junto com o id do preço', 
   globalThis.confirm = () => true
   await clicar(botaoDe('ATIVOSEM', 'Limpar preço'))
   assert.deepEqual(excluir.mock.calls.map(c => c.arguments), [['loja-1', 'p-ATIVOSEM']])
+})
+
+const botaoCopiar = () => [...document.querySelectorAll('button')].find(b => texto(b).includes('Copiar para outras lojas'))
+
+test('o botão "Copiar para outras lojas" só aparece quando a página manda lojas de destino (chave ligada e seletor)', async () => {
+  await montar('taxas')
+  assert.equal(botaoCopiar(), undefined, 'sem a prop, a Precificação é a de hoje')
+  await montar('taxas', [])
+  assert.equal(botaoCopiar(), undefined, 'lista vazia, igual')
+})
+
+test('com lojas de destino o botão fica ao lado de "Importar planilha" e abre o diálogo da loja da tela, sem a loja da tela entre as marcáveis', async () => {
+  await montar('taxas', [{ id: 'loja-2', nome: 'Loja B' }, { id: 'loja-3', nome: 'Loja C' }])
+  const botoes = [...document.querySelectorAll('button')].map(b => texto(b).trim())
+  assert.ok(botoes.indexOf('Copiar para outras lojas') === botoes.indexOf('Importar planilha') + 1)
+  await clicar(botaoCopiar())
+  assert.match(texto(document.body), /Os preços de Loja A vão para as lojas que você marcar/)
+  assert.ok(document.querySelector('input[aria-label="Loja B"]') && document.querySelector('input[aria-label="Loja C"]'))
+  assert.equal(document.querySelector('input[aria-label="Loja A"]'), null)
 })

@@ -74,3 +74,13 @@ export function iniciaisDoGrupo(nome: string): string {
   const base = p.length > 1 ? p[0][0] + p[p.length - 1][0] : (p[0] ?? '').slice(0, n ? 1 : 2)
   return base.toUpperCase() + n
 }
+
+/**
+ * Para onde a tela recarrega depois de trocar de grupo (#981): a mesma tela, sem a query string. Os
+ * filtros (loja, mecânico, vendedor...) guardam ids do grupo anterior, que o novo grupo não tem; a
+ * tela os mostraria como UUID cru e como "filtro ativo". Período e aba também voltam ao padrão: trocar
+ * de empresa é trocar de contexto.
+ */
+export function urlAposTrocarGrupo(local: Pick<Location, 'pathname'>): string {
+  return local.pathname
+}

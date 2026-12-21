@@ -183,7 +183,7 @@ export async function dadosDaAtivacao(adesaoId: string, exec: Executor = db) {
   const contrato = await cnpjDoContratoNoGrupo(a.cnpj, { id: grupoId, contaId: a.contaId }, exec)
   const estado: EstadoDoCnpjParaEmitir = contrato.ok
     ? await estadoDoCnpjParaEmitir(grupoId, contrato.cnpj.id, exec)
-    : { a1: null, empresa: false, regra: false }
+    : { a1: null, empresa: false, regra: false, classificacaoIbsCbs: false }
 
   const [lojasDoGrupo, [motosDoGrupo]] = await Promise.all([
     exec.select({ id: lojas.id, nome: lojas.nome, temPortal: sql<boolean>`${lojas.fabricaEmail} is not null and ${lojas.fabricaSenha} is not null` })
@@ -215,7 +215,7 @@ export async function dadosDaAtivacao(adesaoId: string, exec: Executor = db) {
       certificado: estado.a1,
       portal: lojasDoGrupo.some(l => l.temPortal),
       notaGateway: estado.empresa,
-      regraFiscal: estado.regra,
+      regraFiscal: estado.regra && estado.classificacaoIbsCbs,
       motos: motosDoGrupo?.n ?? 0,
       cnpjDoContrato: contrato.ok ? 'ok' as const : contrato.motivo,
     },

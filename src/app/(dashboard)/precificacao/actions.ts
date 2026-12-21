@@ -14,14 +14,22 @@ import { CUSTO_PIX_FORA_DA_FAIXA, lerCustoPixTaxa } from '@/lib/custo-pix'
 import { lerEntradasMinimas } from '@/lib/entrada-minima-reserva'
 import { lojasDaConta } from '@/lib/conta'
 import { exigirLojaEditavel } from '@/lib/taxas-da-loja'
+import { travarPrecificacaoDaLoja } from '@/lib/tabela-preco-padrao'
 import { ehUuid } from '@/lib/uuid'
+import { copiarPrecos, previaDaCopia } from '@/lib/copiar-precos-loja'
+import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
+import { exigirLiberacaoAcao } from '@/lib/liberacao-gradual-uso'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
-async function checarAdmin() {
+async function adminLogado() {
   const u = await getUsuarioLogado()
   if (!ADMINS.includes(u.papel)) throw new RecusaUsuario('Sem permissão')
-  return getGrupoAtivo(u)
+  return u
+}
+
+async function checarAdmin() {
+  return getGrupoAtivo(await adminLogado())
 }
 
 /** Sócio no grupo ativo e a loja onde a ação grava, conferida no servidor; a recusa é `RecusaUsuario`. */
@@ -142,21 +150,30 @@ export async function salvarPadraoSimuladorAction(lojaId: string, padrao: string
   })
 }
 
-/** Muda o preço (a linha) da loja; id de outra loja, de outra Conta ou inexistente recebe a mesma frase. */
-async function mudarPrecoDaLoja(lojaId: unknown, id: string, mudar: (loja: string) => Promise<{ id: string }[]>) {
+/**
+ * Muda o preço (a linha) da loja; id de outra loja, de outra Conta ou inexistente recebe a mesma frase. Segura a trava de preços da loja,
+ * a mesma da importação e da cópia entre lojas (#932): a mudança não entra no meio de uma cópia.
+ */
+async function mudarPrecoDaLoja(lojaId: unknown, id: string, mudar: (tx: Pick<typeof db, 'update' | 'delete'>, loja: string) => Promise<{ id: string }[]>) {
   const { lojaId: loja } = await adminDaLoja(lojaId)
-  if (!ehUuid(id) || (await mudar(loja)).length === 0) throw new RecusaUsuario(PRECO_NAO_ENCONTRADO)
+  const mudadas = ehUuid(id)
+    ? await db.transaction(async tx => {
+      await travarPrecificacaoDaLoja(tx, loja)
+      return mudar(tx, loja)
+    })
+    : []
+  if (mudadas.length === 0) throw new RecusaUsuario(PRECO_NAO_ENCONTRADO)
   revalidatePath('/precificacao')
   revalidatePath('/simulador')
 }
 
 export async function toggleAtivoAction(lojaId: string, id: string, ativo: boolean) {
-  return acao(() => mudarPrecoDaLoja(lojaId, id, loja => db.update(precificacaoLoja).set({ ativo })
+  return acao(() => mudarPrecoDaLoja(lojaId, id, (tx, loja) => tx.update(precificacaoLoja).set({ ativo })
     .where(and(eq(precificacaoLoja.id, id), eq(precificacaoLoja.lojaId, loja))).returning({ id: precificacaoLoja.id })))
 }
 
 export async function excluirModeloAction(lojaId: string, id: string) {
-  return acao(() => mudarPrecoDaLoja(lojaId, id, loja => db.delete(precificacaoLoja)
+  return acao(() => mudarPrecoDaLoja(lojaId, id, (tx, loja) => tx.delete(precificacaoLoja)
     .where(and(eq(precificacaoLoja.id, id), eq(precificacaoLoja.lojaId, loja))).returning({ id: precificacaoLoja.id })))
 }
 
@@ -181,4 +198,31 @@ export async function importarPrecosAction(lojaId: string, matriz: unknown, troc
     revalidatePath('/simulador')
   }
   return r
+}
+
+/**
+ * Copiar preços de uma loja para outras (#932). Depois do papel e antes de ler qualquer loja, a chave `copiar_precos_lojas` decide pelo
+ * grupo ativo, que é o da loja de origem: o servidor só aceita origem e destinos desse grupo. Origem e destinos são pedido do navegador
+ * e passam por `exigirLojasEditaveis`; a gravação não recebe preço nenhum.
+ */
+async function adminDaCopia() {
+  const u = await adminLogado()
+  await exigirLiberacaoAcao(u, CHAVE_COPIAR_PRECOS_LOJAS)
+  return { usuarioId: u.id, grupo: await getGrupoAtivo(u) }
+}
+
+/** O que a cópia faria em cada loja marcada; não grava. */
+export async function previaCopiaPrecosAction(origemId: unknown, destinos: unknown) {
+  return acao(async () => previaDaCopia(db, (await adminDaCopia()).grupo, origemId, destinos))
+}
+
+/** Copia para as lojas marcadas, tudo ou nada, e devolve o que gravou em cada uma. */
+export async function copiarPrecosAction(origemId: unknown, destinos: unknown) {
+  return acao(async () => {
+    const { usuarioId, grupo } = await adminDaCopia()
+    const gravado = await copiarPrecos({ usuarioId, grupo, origemId, pedidas: destinos })
+    revalidatePath('/precificacao')
+    revalidatePath('/simulador')
+    return gravado
+  })
 }

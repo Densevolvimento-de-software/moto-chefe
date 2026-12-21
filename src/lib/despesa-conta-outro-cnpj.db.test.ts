@@ -107,7 +107,7 @@ async function grupo(chave: string | null, { ligada = true } = {}) {
     ligados.add(base.grupoId)
     await gravarLiberacao('escolhidos')
   }
-  return { cnpj, grupoId: base.grupoId }
+  return { cnpj, grupoId: base.grupoId, contaId: base.contaId }
 }
 
 const chaveNova = () => `https://api.mcp.ai/${randomUUID()}/token-ficticio`
@@ -118,8 +118,8 @@ const liberarPorConta = (grupoId: string, contaId: string, inicioEm = INICIO) =>
 const liberarPorBanco = (grupoId: string) =>
   db.insert(schema.openFinanceContasDespesa).values({ grupoId, banco: BANCO_X, inicioEm: null })
 
-async function sincronizar(g: { cnpj: string; grupoId: string }) {
-  const r = await sincronizarSaidas({ id: g.grupoId, cnpj: g.cnpj }, 'forcado')
+async function sincronizar(g: { grupoId: string; contaId: string }) {
+  const r = await sincronizarSaidas({ id: g.grupoId, contaId: g.contaId }, 'forcado')
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
 }
 

@@ -84,8 +84,28 @@ test('memorando não entra no resultado', () => {
 
 test('memorando ausente vira zeros, não linhas faltando', () => {
   const l = montarDre(BASE)
-  assert.equal(l.filter(x => x.tipo === 'memo').length, 4)
+  assert.equal(l.filter(x => x.tipo === 'memo').length, 5)
   assert.equal(valor(l, 'memo_retiradas'), 0)
+  assert.equal(valor(l, 'memo_investimentos'), 0)
+})
+
+test('investimentos têm linha própria no memorando, a última, e não entram no resultado (#1006)', () => {
+  const semMemo = montarDre(BASE)
+  const comMemo = montarDre({ ...BASE, memorando: { investimentos: 1_500 } })
+  const linha = comMemo.find(x => x.chave === 'memo_investimentos')
+  assert.equal(linha?.rotulo, 'Investimentos (consórcio, aplicação)')
+  assert.equal(linha?.valor, 1_500)
+  assert.equal(linha?.tipo, 'memo')
+  assert.equal(comMemo.at(-1)?.chave, 'memo_investimentos')
+  assert.equal(valor(comMemo, 'resultado'), valor(semMemo, 'resultado'))
+  assert.equal(valor(comMemo, 'despesas_total'), valor(semMemo, 'despesas_total'))
+})
+
+test('somar entradas leva os investimentos de cada lado (#1006)', () => {
+  const a: EntradaDre = { ...ENTRADA_VAZIA, memorando: { investimentos: 100 } }
+  const b: EntradaDre = { ...ENTRADA_VAZIA, memorando: { investimentos: 50 } }
+  assert.equal(somarEntradas(a, b).memorando?.investimentos, 150)
+  assert.equal(somarEntradas(a, ENTRADA_VAZIA).memorando?.investimentos, 100)
 })
 
 test('somar entradas acumula receita, custo e cada grupo', () => {

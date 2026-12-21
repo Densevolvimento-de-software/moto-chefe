@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { db, execRows } from '@/lib/db'
 import { mensalidades } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
+import { linhas } from '@/lib/sql-linhas'
 import { adesaoACobrar, VERSAO_COBRANCA_ADESAO_NO_ACESSO } from './regras'
 import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
 import { cobrarAdesao } from './link'
@@ -17,7 +18,7 @@ type DadosDaAdesao = { grupo_id: string; versao_assinada: number | null; taxa_fi
  * Devolve o id da adesão criada, ou null se não criou.
  */
 export async function criarAdesaoDaLoja(exec: Executor, lojaId: string, agora: Date): Promise<string | null> {
-  const [d] = (await exec.execute(sql`
+  const [d] = await linhas<DadosDaAdesao>(exec, sql`
     select l.grupo_id, ${versaoAssinadaDaAdesao} as versao_assinada,
            a.taxa_implantacao::text as taxa_ficha,
            coalesce(cfg.isento, false) as isento
@@ -25,7 +26,7 @@ export async function criarAdesaoDaLoja(exec: Executor, lojaId: string, agora: D
     join lojas l on l.id = a.loja_id and ${lojaQuePaga}
     left join mensalidade_config cfg on cfg.grupo_id = l.grupo_id
     where a.loja_id = ${lojaId}
-  `) as unknown as { rows: DadosDaAdesao[] }).rows
+  `)
   if (!d) return null
   const valor = adesaoACobrar({ versaoAssinada: d.versao_assinada, taxaFicha: d.taxa_ficha, isento: d.isento })
   if (valor === null) return null

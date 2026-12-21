@@ -8,7 +8,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { faltasParaEmitir, grupoEmissorDaVenda, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { faltasParaEmitir, grupoEmissorDaVenda, SEM_CLASSIFICACAO_IBSCBS, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { classificacaoIbsCbsValida } from '@/lib/notagateway/ibscbs'
 import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
@@ -259,6 +260,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     .limit(1)
   // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF não sai.
   if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
+  if (!classificacaoIbsCbsValida(regraRow.classTribIbsCbs)) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_CLASSIFICACAO_IBSCBS], podeAdministrar))
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
