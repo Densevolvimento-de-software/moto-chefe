@@ -28,6 +28,7 @@ import { ehLinhaProcurada, linhaServePagamento, MP_BALANCE_LINE_TYPE, tiposDePag
 import { lerRelatorioCielo } from '@/lib/conciliacao-cielo'
 import { lerRelatorioRede } from '@/lib/conciliacao-rede'
 import { lerRelatorioRendimento } from '@/lib/conciliacao-rendimento'
+import { hojeBrt } from '@/lib/data-venda'
 import { grupos, lojas } from '@/lib/db/schema'
 import { revalidatePath } from 'next/cache'
 import { revalidarTelasDaConciliacao } from '@/lib/revalidar-conciliacao'
@@ -169,6 +170,7 @@ async function importarRelatorio(formData: FormData) {
   let rows: LinhaRelatorio[] = []
   let semCodigo = 0
   let incompletas = 0
+  let naoPagas = 0
   if (operadora === 'infinitypay')      rows = parseInfinityPay(text)
   else if (operadora === 'pagueveloz')  rows = parsePagueVeloz(text)
   else if (operadora === 'stone')       rows = parseStone(text)
@@ -180,10 +182,11 @@ async function importarRelatorio(formData: FormData) {
     semCodigo = lido.semCodigo
   }
   else if (operadora === 'rede') {
-    const lido = lerRelatorioRede(text)
+    const lido = lerRelatorioRede(text, hojeBrt())
     if (!lido.ok) throw new RecusaUsuario(lido.erro)
     rows = lido.transacoes.map(comoLinhaDoRelatorio)
     incompletas = lido.incompletas
+    naoPagas = lido.naoPagas
   }
   else if (operadora === 'rendimento') {
     const lido = lerRelatorioRendimento(text)
@@ -281,7 +284,7 @@ async function importarRelatorio(formData: FormData) {
   }
 
   revalidatePath('/conciliacao')
-  return { importadas, duplicadas, conciliadas, semCodigo, incompletas }
+  return { importadas, duplicadas, conciliadas, semCodigo, incompletas, naoPagas }
 }
 
 // Recusa volta como valor: em produção a mensagem de erro lançado não chega à tela (#404, #129).
