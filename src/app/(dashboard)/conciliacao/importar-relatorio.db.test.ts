@@ -11,6 +11,7 @@ import { montarRelatorioCielo, vendaCielo, type LinhaCielo } from '@/test/relato
 import { montarRelatorioRede, parcelaRede, vendaParceladaRede, type LinhaRede } from '@/test/relatorio-rede-sintetico'
 import { montarRelatorioRendimento, operacaoRendimento, type LinhaRendimento } from '@/test/relatorio-rendimento-sintetico'
 import { cartaoInfinitePay, montarRelatorioInfinitePay, pixInfinitePay, type LinhaInfinitePay } from '@/test/relatorio-infinitepay-sintetico'
+import { hojeBrt } from '@/lib/data-venda'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -79,11 +80,11 @@ test('sem Código da venda a linha não entra e a tela recebe quantas ficaram de
   const cod = codigos()
   const arquivo = [vendaCielo({ 'Código da venda': cod(1) }), vendaCielo({ 'Código da venda': '' }), vendaCielo({ 'Código da venda': cod(3) })]
   const r = await importar(b, arquivo)
-  assert.deepEqual(r, { ok: true, dados: { importadas: 2, duplicadas: 0, conciliadas: 0, semCodigo: 1, incompletas: 0 } })
+  assert.deepEqual(r, { ok: true, dados: { importadas: 2, duplicadas: 0, conciliadas: 0, semCodigo: 1, incompletas: 0, naoPagas: 0 } })
   assert.deepEqual((await gravadasDoGrupo(b.grupoId)).map(l => l.nsu), [cod(1), cod(3)])
 
   const de_novo = await importar(b, arquivo)
-  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 2, conciliadas: 0, semCodigo: 1, incompletas: 0 } })
+  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 2, conciliadas: 0, semCodigo: 1, incompletas: 0, naoPagas: 0 } })
   assert.equal((await gravadasDoGrupo(b.grupoId)).length, 2)
 })
 
@@ -129,7 +130,7 @@ test('aux_adm importa o relatório no grupo dele; com o cookie de um grupo de ou
   grupoAtivoNoCookie = b.grupoId
   const cod = codigos()
   const r = await importar(a, [vendaCielo({ 'Código da venda': cod(1) })])
-  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
   assert.deepEqual((await gravadasDoGrupo(a.grupoId)).map(l => l.nsu), [cod(1)])
   assert.equal((await gravadasDoGrupo(b.grupoId)).length, 0)
 })
@@ -217,6 +218,12 @@ async function importarRede(c: ComMaquininha, linhasDoRelatorio: LinhaRede[]) {
 }
 // NSU/CV e estabelecimento só deste teste: o banco é compartilhado entre os arquivos do test:db.
 const nsuUnico = () => String(Math.floor(10000000 + Math.random() * 89999999))
+// Dia de Brasília como DD/MM/AAAA, deslocado de hoje: a action usa o relógio real, então o teste parte do mesmo dia.
+const diaBr = (deslocamento: number) => {
+  const [a, m, d] = hojeBrt().split('-').map(Number)
+  const dia = new Date(Date.UTC(a, m - 1, d + deslocamento))
+  return `${String(dia.getUTCDate()).padStart(2, '0')}/${String(dia.getUTCMonth() + 1).padStart(2, '0')}/${dia.getUTCFullYear()}`
+}
 
 test('Rede: parcelas viram uma venda; incompleta fica de fora e é contada; reimportar não duplica', async () => {
   const b = await contaComRede()
@@ -224,13 +231,46 @@ test('Rede: parcelas viram uma venda; incompleta fica de fora e é contada; reim
   const [n1, n2] = [nsuUnico(), nsuUnico()]
   const arquivo = [...vendaParceladaRede(3, { 'NSU/CV': n1 }), ...vendaParceladaRede(2, { 'NSU/CV': n2 }).slice(0, 1)]
   const r = await importarRede(b, arquivo)
-  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 1 } })
+  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 1, naoPagas: 0 } })
   const gravadas = await linhas<{ nsu: string; valor_bruto: string; parcelas: number }>(
     sql`select nsu, valor_bruto, parcelas from conciliacoes_cartao where grupo_id = ${b.grupoId}`)
   assert.deepEqual(gravadas.map(g => [g.nsu, Number(g.valor_bruto), g.parcelas]), [[`2026-11-03:${n1}:123456`, 300, 3]])
 
   const de_novo = await importarRede(b, arquivo)
-  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 1, conciliadas: 0, semCodigo: 0, incompletas: 1 } })
+  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 1, conciliadas: 0, semCodigo: 0, incompletas: 1, naoPagas: 0 } })
+})
+
+test('Rede: agendada com recebimento de ontem (Brasília) entra; a de hoje e a pendente ficam de fora e a tela conta as vendas não pagas', async () => {
+  const b = await contaComRede()
+  usuario = socio(b)
+  const [recebida, deHoje, pendente] = [nsuUnico(), nsuUnico(), nsuUnico()]
+  const r = await importarRede(b, [
+    parcelaRede({ 'NSU/CV': recebida, status: 'agendada', 'data do recebimento': diaBr(-1) }),
+    parcelaRede({ 'NSU/CV': deHoje, status: 'agendada', 'data do recebimento': diaBr(0) }),
+    parcelaRede({ 'NSU/CV': pendente, status: 'pendente' }),
+  ])
+  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 2 } })
+  const gravadas = await linhas<{ nsu: string }>(sql`select nsu from conciliacoes_cartao where grupo_id = ${b.grupoId}`)
+  assert.deepEqual(gravadas.map(g => g.nsu), [`2026-11-03:${recebida}:123456`])
+})
+
+test('Rede: agendada com recebimento passado entra uma vez; reimportar o mesmo arquivo não duplica', async () => {
+  const b = await contaComRede()
+  usuario = socio(b)
+  const arquivo = [parcelaRede({ 'NSU/CV': nsuUnico(), status: 'agendada', 'data do recebimento': diaBr(-1) })]
+  assert.deepEqual(await importarRede(b, arquivo), { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
+  assert.deepEqual(await importarRede(b, arquivo), { ok: true, dados: { importadas: 0, duplicadas: 1, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
+})
+
+test('Rede: data do recebimento ilegível numa agendada recusa o arquivo inteiro, e a paga da mesma leva não grava', async () => {
+  const b = await contaComRede()
+  usuario = socio(b)
+  const r = await importarRede(b, [
+    parcelaRede({ 'NSU/CV': nsuUnico() }),
+    parcelaRede({ 'NSU/CV': nsuUnico(), status: 'agendada', 'data do recebimento': '31/02/2026' }),
+  ])
+  assert.deepEqual(r, { ok: false, erro: 'Data do recebimento inválida na linha 3. Nada foi gravado.' })
+  assert.equal((await gravadasDoGrupo(b.grupoId)).length, 0)
 })
 
 test('Rede, Conta A e Conta B: o mesmo NSU grava nas duas; estabelecimento de A importado em B não revela A', async () => {
@@ -296,7 +336,7 @@ test('Rendimento: arquivo em latin-1 grava só as pagas com os campos do relató
     operacaoRendimento({ 'Código': c3, 'Parcelas': '12', 'Bandeira': 'MASTERCARD', 'Cód. Venda': codVenda() }),
   ]
   const r = await importarRendimento(b, arquivo)
-  assert.deepEqual(r, { ok: true, dados: { importadas: 2, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(r, { ok: true, dados: { importadas: 2, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
   const gravadas = await linhas<{ nsu: string; operadora: string; data_transacao: string; valor_bruto: string; valor_liquido: string; parcelas: number; tipo: string; bandeira: string }>(
     sql`select nsu, operadora, data_transacao::text, valor_bruto, valor_liquido, parcelas, tipo, raw_data->>'bandeira' as bandeira
         from conciliacoes_cartao where grupo_id = ${b.grupoId} order by parcelas`)
@@ -306,7 +346,7 @@ test('Rendimento: arquivo em latin-1 grava só as pagas com os campos do relató
   ])
 
   const de_novo = await importarRendimento(b, arquivo)
-  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 2, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(de_novo, { ok: true, dados: { importadas: 0, duplicadas: 2, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
 })
 
 test('Rendimento, Conta A e Conta B: a autorização casa só com a venda da própria Conta', async () => {
@@ -317,14 +357,14 @@ test('Rendimento, Conta A e Conta B: a autorização casa só com a venda da pr�
 
   usuario = socio(b)
   const emB = await importarRendimento(b, [operacaoRendimento({ 'Código': nsuUnico(), 'Conta': contaRendimento(), 'Cód. Venda': autorizacao })])
-  assert.deepEqual(emB, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(emB, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
   const deB = await linhas<{ peca_venda_id: string | null; conciliado: boolean }>(
     sql`select peca_venda_id, conciliado from conciliacoes_cartao where grupo_id = ${b.grupoId}`)
   assert.deepEqual(deB, [{ peca_venda_id: null, conciliado: false }])
 
   usuario = socio(a)
   const emA = await importarRendimento(a, [operacaoRendimento({ 'Código': nsuUnico(), 'Conta': contaRendimento(), 'Cód. Venda': autorizacao })])
-  assert.deepEqual(emA, { ok: true, dados: { importadas: 0, duplicadas: 0, conciliadas: 1, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(emA, { ok: true, dados: { importadas: 0, duplicadas: 0, conciliadas: 1, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
   const deA = await linhas<{ peca_venda_id: string | null }>(sql`select peca_venda_id from conciliacoes_cartao where grupo_id = ${a.grupoId}`)
   assert.deepEqual(deA, [{ peca_venda_id: vendaDeA }])
 })
@@ -338,7 +378,7 @@ test('Rendimento, Conta A e Conta B: o mesmo Código grava nas duas; conta da Re
   assert.equal((await importarRendimento(a, [operacaoRendimento({ 'Código': codigo, 'Conta': conta })])).ok, true)
   usuario = socio(b)
   const r = await importarRendimento(b, [operacaoRendimento({ 'Código': codigo, 'Conta': conta })])
-  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  assert.deepEqual(r, { ok: true, dados: { importadas: 1, duplicadas: 0, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
   assert.deepEqual((await gravadasDoGrupo(a.grupoId)).map(l => l.nsu), [codigo])
   assert.deepEqual((await gravadasDoGrupo(b.grupoId)).map(l => l.nsu), [codigo])
 })
@@ -389,7 +429,7 @@ async function importarInfinitePay(c: ComMaquininha, linhasDoRelatorio: LinhaInf
   return actions.importarRelatorioAction(fd)
 }
 const resultadoInfinitePay = (importadas: number, duplicadas: number) =>
-  ({ ok: true, dados: { importadas, duplicadas, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+  ({ ok: true, dados: { importadas, duplicadas, conciliadas: 0, semCodigo: 0, incompletas: 0, naoPagas: 0 } })
 const gravadasInfinitePay = (grupoId: string) =>
   linhas<{ tipo: string; nsu: string | null; valor_bruto: string; valor_liquido: string; parcelas: number; bandeira: string; portador: string }>(
     sql`select tipo, nsu, valor_bruto, valor_liquido, parcelas, raw_data->>'bandeira' as bandeira, raw_data->>'portador' as portador
