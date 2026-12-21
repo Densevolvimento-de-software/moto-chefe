@@ -11,6 +11,8 @@ export type LinhaLida = {
   tipo: TipoDaConta
   final: string | null
   titularDocumento: string | null
+  // A conexão (item_id) da conta no mcp.ai: a regra de hoje do PIX libera todas as correntes dela pelo id (Editar grupo).
+  itemMcpai: string | null
   // Vazio com `false` é "não informado": a casca mantém o titular guardado. Com `true` a conexão do cartão tem dois titulares:
   // a casca apaga o guardado, porque titular errado é pior que vazio (a trava entre Redes decidiria pelo CNPJ errado).
   titularEmConflito: boolean
@@ -67,6 +69,7 @@ export function linhasDaLeitura(contas: ContaDaUrl[]): LeituraDasContas {
       banco: nomeDaConta({ bank: c.bank, name: c.name }),
       tipo: c.tipo === 'CREDIT' ? 'cartao' : c.subtype === 'SAVINGS_ACCOUNT' ? 'poupanca' : 'corrente',
       final: finalDe(c.number),
+      itemMcpai: c.item_id || null,
       ...titularDaLinha(c, porConexao),
     })
   }

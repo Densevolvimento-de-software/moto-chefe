@@ -5,6 +5,7 @@ import { formatarCpfCnpj } from '@/lib/documento'
 import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
+import { plural } from '@/lib/texto'
 
 export const ROTULO_TIPO: Record<string, string> = {
   login: 'Entrou', troca_grupo: 'Trocou de grupo', acesso_dia: '1º acesso do dia',
@@ -160,6 +161,12 @@ function resumoDaConversaoOpenFinance(d: Record<string, unknown>, grupo: string)
   return `Open Finance: grupo convertido ${grupo} · ${n('pix')} contas no PIX · ${n('despesa')} em Despesas`
 }
 
+// Só nomes de loja e contagens: o log da cópia de preços não guarda preço.
+function resumoDosPrecosCopiados(d: Record<string, unknown>, grupo: string): string {
+  const lojas = Array.isArray(d.lojas) ? d.lojas.map((l: Record<string, unknown>) => `${l.nome ?? '?'} (${typeof l.mudam === 'number' ? plural(l.mudam, 'preço', 'preços') : '? preços'})`) : []
+  return `Preços copiados de ${d.origem ?? '?'} para ${lojas.length ? lojas.join(', ') : '?'} ${grupo}`
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -231,6 +238,7 @@ export function resumoDoEvento(e: EventoLog): string {
       if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
       if (d.opcao === 'open_finance_resposta') return resumoDaRespostaOpenFinance(d, grupo)
       if (d.opcao === 'open_finance_conversao') return resumoDaConversaoOpenFinance(d, grupo)
+      if (d.opcao === 'precos_copiados') return resumoDosPrecosCopiados(d, grupo)
       // Nunca o valor da URL: o detalhe só guarda se foi a primeira.
       if (d.opcao === 'url_open_finance') return `URL do Open Finance ${d.primeira === true ? 'cadastrada' : 'trocada'} ${grupo}`
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`

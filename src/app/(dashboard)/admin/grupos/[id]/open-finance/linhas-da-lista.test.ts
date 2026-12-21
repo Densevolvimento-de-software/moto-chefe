@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import { fraseDaTrava, respostaDoPedido, type TravasDaConta } from '@/lib/open-finance-por-conta'
-import { resumoDaLista } from './linhas-da-lista'
+import { marcaDaConversao, resumoDaLista } from './linhas-da-lista'
 
 const CNPJ_DA_REDE = '11222333000181'
 const CNPJ_DE_FORA = '45997418000153'
@@ -214,4 +214,15 @@ test('a pergunta aparece travada exatamente quando o servidor recusa o "Sim" nel
       assert.equal(l.travadas.despesa !== null, despesa !== null, dados)
     }
   }
+})
+
+// A marca do grupo já convertido (D2 do protótipo do 4c): quando e por quem, no horário de Brasília.
+test('a marca da conversão diz quando e por quem, na hora de Brasília', () => {
+  assert.equal(marcaDaConversao(new Date('2026-12-17T19:40:00Z'), 'Admin Exemplo'), 'Convertido em 17/12/2026 às 16h40 por Admin Exemplo')
+  // 23h30 de Brasília já é o dia seguinte em UTC.
+  assert.equal(marcaDaConversao(new Date('2026-12-18T02:30:00Z'), 'Admin Exemplo'), 'Convertido em 17/12/2026 às 23h30 por Admin Exemplo')
+})
+
+test('a marca da conversão sem o usuário (apagado depois) diz só quando', () => {
+  assert.equal(marcaDaConversao(new Date('2026-12-17T19:40:00Z'), null), 'Convertido em 17/12/2026 às 16h40')
 })

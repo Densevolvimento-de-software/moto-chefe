@@ -4,26 +4,23 @@
 // as respostas, o marcador e o log. Recusa ou falha não gravam nada, nem a lista.
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
+import { despesasOfSyncStatus, openFinanceContas, openFinanceConversoes, pixMcpSyncStatus } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
-import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
-import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
-import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
+import { configDeHoje } from '@/lib/open-finance-config-de-hoje'
 import { guardarLeitura, lerDaUrl } from '@/lib/open-finance-contas'
 import {
   conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
-  type ConfigDeHoje, type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
+  type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
 } from '@/lib/open-finance-conversao'
 import type { LinhaLida } from '@/lib/open-finance-leitura'
-import { buscaDoSim, grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
-import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
+import { buscaDoSim, grupoConvertido, titularDeOutraRede, travarSimDoPix } from '@/lib/open-finance-respostas'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-export const FRASE_CONVERSAO_FALHOU = 'Não deu para ler agora. Tente de novo.'
+export const FRASE_CONVERSAO_FALHOU = 'Não deu para ler agora. Nada mudou. Tente de novo.'
 
 /** O que a rota devolve: só números e códigos, nunca id, conexão, titular, final ou URL do mcp.ai. */
 export type ResultadoDaConversaoNoGrupo =
@@ -50,24 +47,6 @@ class DesfazerConversao extends Error {
 }
 
 const NADA_FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
-
-/**
- * O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela.
- * Dentro da transação passa-se `tx`: a leitura vê o grupo trancado e não ocupa outra conexão do pool. Uma consulta por vez, porque a
- * conexão da transação é uma só.
- */
-async function configDeHoje(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<{ hoje: ConfigDeHoje; url: string }> {
-  const [grupo] = await exec.select({ contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
-  if (!grupo) throw new Error('grupo sumiu')
-  const url = (await credencialMcpDoGrupoPorId(grupoId, exec))?.url ?? ''
-  const cnpjUnico = await cnpjUnicoAtivoDoGrupo(grupo.contaId, grupoId, exec)
-  const linhasDespesa = await contasLiberadasDespesa(grupoId, exec)
-  // A Liberação gradual não é dado do grupo trancado: vem da memória das liberações, que lê pelo `db` de propósito (liberacao-gradual.ts).
-  const despesaContaOutroCnpj = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupoId)
-  const custoPixTaxa = await custoPixTaxaDoGrupo(grupoId, exec)
-  // Os ids do Editar grupo só valem com URL própria, como na credencial do sync.
-  return { url, hoje: { ativo: grupo.ativo, chavePropria: url !== '', cnpjUnico: cnpjUnico ?? '', contasPixIds: url ? grupo.ids : [], linhasDespesa, despesaContaOutroCnpj, custoPixTaxa } }
-}
 
 /**
  * As contas do grupo cujo titular GUARDADO é CNPJ de loja de outra Rede, pela mesma regra do Salvar e da página (`titularDeOutraRede`).
@@ -123,6 +102,11 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) return { ok: false, situacao: 'desligada' }
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
       const { hoje: hojeRelido } = await configDeHoje(grupo.id, tx)
+      // Quem vai gravar "Sim" no PIX toma a tranca comum com o Editar grupo e o Salvar (`travarSimDoPix`), depois do grupo trancado e antes de ler os "Sim" dos outros:
+      // sem ela, o Editar grupo de H com o ID novo confere antes de esta conversão confirmar, passa, e a conta fica na lista de H e em "Sim" aqui. A prévia é a mesma
+      // regra pura sem o que há fora do grupo (que só recusa mais, nunca grava mais): a conversão que depois recusa por isso espera à toa, mas nunca deixa de esperar.
+      const previaDoPix = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: NADA_FORA, agora: new Date() })
+      if (previaDoPix.ok && previaDoPix.respostas.some(r => r.pix)) await travarSimDoPix(tx)
 
       // A leitura tem de seguir valendo: URL trocada ou leitura mais nova gravada durante a conversão a descarta. Ela entra antes da
       // proposta porque o titular que vale é o gravado; recusar adiante desfaz a lista junto. Sem lista (resposta sem conta, ou com
@@ -136,6 +120,22 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
           pix: r.pix, pixCustoTaxa: r.pixCustoTaxa ?? undefined, despesa: r.despesa, despesaDesde: r.despesaDesde,
           respondidoEm: sql`now()`, respondidoPor: usuarioId,
         }).where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.contaMcpai, r.contaMcpai)))
+      }
+
+      // As contas que ficam no PIX herdam a marca do grupo (a última leitura completa do PIX de hoje): a 1ª leitura nova começa onde a de hoje começaria,
+      // sem buraco. Grupo nunca sincronizado não tem marca, e a conta lê o histórico inteiro, como o 1º sync de hoje leria.
+      const [marcaDoGrupo] = await tx.select({ em: pixMcpSyncStatus.ultimaSincronizacao }).from(pixMcpSyncStatus).where(eq(pixMcpSyncStatus.grupoId, grupo.id))
+      if (marcaDoGrupo) {
+        await tx.update(openFinanceContas).set({ pixLidoEm: marcaDoGrupo.em })
+          .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.pix, true)))
+      }
+
+      // O mesmo para Despesas: as contas com "Sim" herdam a marca do grupo (a última leitura completa de hoje), e a 1ª leitura nova não deixa buraco nem repete saída.
+      // Sem marca do grupo, a conta lê desde o "Desde" dela.
+      const [marcaDeDespesas] = await tx.select({ em: despesasOfSyncStatus.ultimaSincronizacao }).from(despesasOfSyncStatus).where(eq(despesasOfSyncStatus.grupoId, grupo.id))
+      if (marcaDeDespesas) {
+        await tx.update(openFinanceContas).set({ despesaLidaEm: marcaDeDespesas.em })
+          .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.despesa, true)))
       }
 
       // A conferência que vale é a das linhas gravadas, relidas: o que as telas da loja vão ler, não as variáveis do cálculo.

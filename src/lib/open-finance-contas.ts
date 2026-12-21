@@ -106,6 +106,19 @@ export async function trocarUrlDoGrupo({ grupoId, url, usuarioId }: { grupoId: s
   }
 }
 
+/** A linha lida como entra em open_finance_contas: a Conta e o grupo vêm do servidor, nunca da leitura. Sem respostas: a conta nasce fora do PIX e de Despesas. */
+export const linhaParaGuardar = (grupo: { id: string; contaId: string }, l: LinhaLida, vistaEm: Date) => ({
+  contaId: grupo.contaId,
+  grupoId: grupo.id,
+  contaMcpai: l.contaMcpai,
+  banco: l.banco,
+  tipo: l.tipo,
+  final: l.final,
+  titularDocumento: l.titularDocumento,
+  itemMcpai: l.itemMcpai,
+  vistaEm,
+})
+
 type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
   // Leitura da URL gravada: ela tem de seguir sendo esta.
   | { url: string; troca?: undefined }
@@ -139,16 +152,7 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
     const sumidas = contasSumidas(guardadas, linhas)
 
     await tx.insert(openFinanceContas)
-      .values(linhas.map(l => ({
-        contaId: grupo.contaId,
-        grupoId: grupo.id,
-        contaMcpai: l.contaMcpai,
-        banco: l.banco,
-        tipo: l.tipo,
-        final: l.final,
-        titularDocumento: l.titularDocumento,
-        vistaEm: leituraEm,
-      })))
+      .values(linhas.map(l => linhaParaGuardar(grupo, l, leituraEm)))
       .onConflictDoUpdate({
         target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai],
         set: {
@@ -157,6 +161,8 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
           final: sql`excluded.final`,
           // O banco que deixou de informar o titular não apaga o guardado: apagar derrubaria, em silêncio, a trava da outra Rede.
           titularDocumento: sql`coalesce(excluded.titular_documento, ${openFinanceContas.titularDocumento})`,
+          // Idem a conexão: o guardado só some se a conta trouxer outra. Apagar soltaria, em silêncio, a trava de quem liberou a conexão inteira.
+          itemMcpai: sql`coalesce(excluded.item_mcpai, ${openFinanceContas.itemMcpai})`,
           vistaEm: sql`excluded.vista_em`,
           // A conta voltou: as respostas dela seguem como estavam.
           ausenteDesde: null,

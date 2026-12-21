@@ -1,12 +1,13 @@
 // Perguntas por conta na lista do Open Finance do grupo (#634, PR 3b-2): Sim/Não de Despesas e do PIX, "Desde quando", "Custo do PIX" e o
 // Salvar de cada linha, na tabela (desktop) e no cartão (celular). A Server Action e o roteador são a fronteira de fora; a regra de cada linha
 // (`resumoDaLista`) e o componente rodam de verdade. As duas versões ficam no DOM ao mesmo tempo (o CSS esconde uma) e dividem o mesmo estado por linha.
-import { startTransition, type ComponentProps, type ComponentType } from 'react'
+import type { ComponentProps, ComponentType } from 'react'
 import { test, after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar } from '@/test/eventos-dom'
 import { esperar, montarDialogo } from '@/test/dialogo-em-tela'
+import { refreshQueDemora } from '@/test/refresh-que-demora'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import { FRASE_NAO_CONVERTIDO, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { resumoDaLista } from '../linhas-da-lista'
@@ -54,7 +55,7 @@ async function montarLista(contas: ContaGuardada[], { convertido = true, conheci
   const props = (cs: ContaGuardada[]) => {
     // A lista usa o id da conta como key: duas contas do fixture com o mesmo id repetem key no React e o teste passa a depender de qual linha ele pega.
     assert.equal(new Set(cs.map(c => c.id)).size, cs.length, 'fixture com id de conta repetido')
-    return { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos, travas).linhas, presentes: cs.length, ultimaLeitura: null }
+    return { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, marcaDaConversao: null, linhas: resumoDaLista(cs, conhecidos, travas).linhas, presentes: cs.length, ultimaLeitura: null }
   }
   const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, props(contas))
   await t.act(async () => { await esperar(20) })
@@ -290,32 +291,8 @@ test('clique duplo no Salvar: o botão e as perguntas ficam travados enquanto en
   })
 })
 
-// Um `router.refresh()` que demora, como o do Next: o roteador abre a própria transição e a atualização suspende até `terminar()`. O roteador do
-// teste é um mock, então a espera tem de vir daqui; o que a tela faz com ela (travar até o fim) é o que o teste confere. A lista também chama o
-// refresh ao abrir (depois da leitura), por isso a espera só vale depois de `ligar()`.
-function refreshQueDemora() {
-  let ligado = false
-  let liberar = () => {}
-  let pedir: (espera: Promise<void>) => void = () => {}
-  const envolver = async (Lista: Lista): Promise<Lista> => {
-    const { createElement, Suspense, use, useEffect, useState } = await import('react')
-    const Espera = ({ espera }: { espera: Promise<void> | null }) => { if (espera) use(espera); return null }
-    return function Raiz(props) {
-      const [espera, setEspera] = useState<Promise<void> | null>(null)
-      useEffect(() => { pedir = setEspera }, [])
-      return createElement(Suspense, { fallback: null }, createElement(Espera, { espera }), createElement(Lista, props))
-    }
-  }
-  roteador.refresh.mock.mockImplementation(() => {
-    if (!ligado) return
-    const espera = new Promise<void>(ok => { liberar = ok })
-    startTransition(() => pedir(espera))
-  })
-  return { envolver, ligar: () => { ligado = true }, terminar: () => { ligado = false; liberar() } }
-}
-
 test('depois de salvar, o Salvar e as perguntas só voltam quando a página termina de atualizar: um segundo clique nessa janela não grava de novo', async () => {
-  const demora = refreshQueDemora()
+  const demora = refreshQueDemora(roteador.refresh)
   await emCadaLayout([respondida()], async c => {
     const { act } = await import('react')
     demora.ligar()

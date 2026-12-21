@@ -2,9 +2,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
-  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, respostaDoPedido, type ContaDoGrupo, type ContaParaResponder, type GrupoComSim,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
+import { HISTORICO_DESDE } from './sync-incremental'
 
 const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
 const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
@@ -327,6 +328,28 @@ test('pedido: "Não" onde outro grupo tem "Sim" é aceito (a trava só barra o "
   assert.deepEqual(r, grava({ despesa: false, despesaDesde: null, pix: false }))
 })
 
+// N2 (3b-3): a tela manda "Não" na pergunta travada por outro grupo, porque ela não mostra Sim/Não. Esse "Não" é só de enchimento: o servidor mantém o valor guardado.
+test('pedido: a pergunta travada por outro grupo mantém o "Sim" guardado (o "Não" da tela não o apaga); a outra segue o pedido', () => {
+  const pixGuardado = paraResponder({ pix: true })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01', pix: false }), pixGuardado, { pix: 'Grupo H', despesa: null }),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: true }))
+  const despesaGuardada = paraResponder({ despesa: true, despesaDesde: '2026-01-01' })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: false, pix: true, custo: '0,2' }), despesaGuardada, { pix: null, despesa: 'Grupo H' }),
+    grava({ despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.002' }))
+})
+
+test('pedido: a pergunta travada guarda também o que não tem "Sim" (Não, sem data), e a não travada segue apagando com o "Não" do pedido', () => {
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01' }), paraResponder(), { pix: 'Grupo H', despesa: null }),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: false }))
+  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ pix: true, despesa: true, despesaDesde: '2026-01-01' }), NINGUEM),
+    grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: pedir "Sim" na pergunta travada segue recusado, mesmo com o "Sim" já guardado na linha', () => {
+  assert.deepEqual(respostaDoPedido(pedido({ pix: true }), paraResponder({ pix: true }), { pix: 'Grupo H', despesa: null }),
+    recusa('Não salvo: esta conta já entra no PIX de Grupo H. Responda Não lá antes.'))
+})
+
 test('fraseDaTrava: a do PIX é a do protótipo aprovado', () => {
   assert.equal(fraseDaTrava('pix', 'Grupo Sul'), 'Não salvo: esta conta já entra no PIX de Grupo Sul. Responda Não lá antes.')
 })
@@ -350,4 +373,152 @@ test('pedido: o que não é objeto, ou tem despesa ou PIX que não é booleano, 
 test('pedido: campos a mais não entram na resposta', () => {
   const p = pedido({ pix: true, contaId: 'x', respondidoPor: 'y', legadoPix: true, titularDocumento: '1', vistaEm: 'z', contaMcpai: 'w' })
   assert.deepEqual(respostaDoPedido(p, paraResponder(), NINGUEM), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0' }))
+})
+
+// ─── janelasDoPix (PR5a): as contas que o PIX lê num grupo convertido e desde quando ─────────────────────────
+
+const doPix = (id: string, o: Partial<ContaDoPix> = {}): ContaDoPix => ({ ...conta({ pix: true }), contaMcpai: id, pixLidoEm: null, ...o })
+const janelas = (vivas: { id: string; subtype?: string }[], guardadas: ContaDoPix[]) => [...janelasDoPix(vivas, guardadas)]
+
+test('janelas do PIX: conta "Sim" respondida e presente entra; sem marca lê desde o histórico', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x')]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: com marca, a janela é a marca menos 30 dias', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { pixLidoEm: new Date('2026-12-18T12:00:00.000Z') })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas do PIX: marca recente demais para a margem alcançar o histórico lê desde o histórico, e não antes dele', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { pixLidoEm: new Date('2025-01-10T00:00:00.000Z') })]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: cada conta tem a janela da sua própria marca', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelas([{ id: 'a' }, { id: 'b' }], [doPix('a', { pixLidoEm: lida }), doPix('b')]), [['a', new Date('2026-11-18T12:00:00.000Z')], ['b', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: a ordem de leitura é a da marca mais antiga para a mais nova, e a conta sem marca (a do histórico, mais demorada) por último', () => {
+  const [velha, nova] = [new Date('2026-12-10T12:00:00.000Z'), new Date('2026-12-16T12:00:00.000Z')]
+  const guardadas = [doPix('sem-marca'), doPix('recente', { pixLidoEm: nova }), doPix('antiga', { pixLidoEm: velha })]
+  assert.deepEqual(janelas(guardadas.map(g => ({ id: g.contaMcpai })), guardadas).map(([id]) => id), ['antiga', 'recente', 'sem-marca'])
+})
+
+test('janelas do PIX: "Não", conta nova sem resposta e conta que sumiu ficam fora', () => {
+  const fora = [doPix('nao', { pix: false }), doPix('nova', { pix: false, respondidoEm: null }), doPix('sumiu', { ausenteDesde: SUMIU_DESDE })]
+  assert.deepEqual(janelas(fora.map(f => ({ id: f.contaMcpai })), fora), [])
+})
+
+test('janelas do PIX: poupança, cartão e titular de outra Rede ficam fora, mesmo com "Sim" guardado', () => {
+  const fora = [doPix('poupanca', { tipo: 'poupanca' }), doPix('cartao', { tipo: 'cartao' }), doPix('outra', { titularDeOutraRede: true })]
+  assert.deepEqual(janelas(fora.map(f => ({ id: f.contaMcpai })), fora), [])
+})
+
+test('janelas do PIX: poupança na leitura ao vivo fica fora, mesmo guardada como corrente', () => {
+  assert.deepEqual(janelas([{ id: 'x', subtype: 'SAVINGS_ACCOUNT' }], [doPix('x')]), [])
+  assert.deepEqual(janelas([{ id: 'x', subtype: 'CHECKING_ACCOUNT' }], [doPix('x')]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas do PIX: conta ao vivo sem linha guardada fica fora, e linha guardada que não veio ao vivo não é lida', () => {
+  assert.deepEqual(janelas([{ id: 'sem-linha' }], [doPix('outra')]), [])
+})
+
+test('janelas do PIX: a trava de outro grupo não tira o "Sim" do grupo (a conta que já está nos dois grupos segue como hoje)', () => {
+  assert.deepEqual(janelas([{ id: 'x' }], [doPix('x', { travadaPix: true })]), [['x', HISTORICO_DESDE]])
+})
+
+test('janelas por conta: a marca e a regra de entrada vêm de quem chama, não do PIX', () => {
+  type ComMarcaPropria = ContaDoSync & { lidaEm: Date | null }
+  const guardada = (id: string, o: Partial<ComMarcaPropria> = {}): ComMarcaPropria => ({ ...conta({ despesa: true }), contaMcpai: id, lidaEm: null, ...o })
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [guardada('sem-marca'), guardada('com-marca', { lidaEm: lida }), guardada('so-pix', { despesa: false, pix: true, lidaEm: lida })]
+  const janelasDaDespesa = janelasPorConta(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, { entra: c => c.despesa, marca: c => c.lidaEm })
+  assert.deepEqual([...janelasDaDespesa], [['com-marca', new Date('2026-11-18T12:00:00.000Z')], ['sem-marca', HISTORICO_DESDE]])
+})
+
+test('janelas por conta: o piso da conta só avança a janela, nunca a recua', () => {
+  type ComPiso = ContaDoSync & { lidaEm: Date | null; piso: Date | null }
+  const guardada = (id: string, o: Partial<ComPiso> = {}): ComPiso => ({ ...conta({ despesa: true }), contaMcpai: id, lidaEm: null, piso: null, ...o })
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [
+    guardada('piso-depois-da-marca', { lidaEm: lida, piso: new Date('2026-12-10T00:00:00.000Z') }),
+    guardada('piso-antes-da-marca', { lidaEm: lida, piso: new Date('2026-10-01T00:00:00.000Z') }),
+    guardada('sem-marca', { piso: new Date('2026-06-15T00:00:00.000Z') }),
+    guardada('piso-antes-do-historico', { piso: new Date('2024-06-01T00:00:00.000Z') }),
+  ]
+  const lidas = janelasPorConta(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, { entra: c => c.despesa, marca: c => c.lidaEm, piso: c => c.piso })
+  assert.deepEqual(Object.fromEntries(lidas), {
+    'piso-depois-da-marca': new Date('2026-12-10T00:00:00.000Z'),
+    'piso-antes-da-marca': new Date('2026-11-18T12:00:00.000Z'),
+    'sem-marca': new Date('2026-06-15T00:00:00.000Z'),
+    'piso-antes-do-historico': HISTORICO_DESDE,
+  })
+})
+
+// ─── Despesas pelas respostas por conta (PR6a) ───────────────────────────────
+
+const deDespesas = (id: string, o: Partial<ContaDeDespesas> = {}): ContaDeDespesas => ({ ...conta({ despesa: true }), contaMcpai: id, despesaLidaEm: null, ...o })
+const janelasDespesas = (guardadas: ContaDeDespesas[], completo = false) => [...janelasDeDespesas(guardadas.map(g => ({ id: g.contaMcpai })), guardadas, completo)]
+
+test('janelas de Despesas: a conta "Sim" sem "Desde" nem marca lê o histórico; a marca dela (e só a de Despesas) vira a janela de 30 dias', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelasDespesas([deDespesas('x')]), [['x', HISTORICO_DESDE]])
+  // A marca do PIX da mesma conta não conta para Despesas.
+  assert.deepEqual(janelasDespesas([{ ...deDespesas('x'), pixLidoEm: lida } as ContaDeDespesas]), [['x', HISTORICO_DESDE]])
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaLidaEm: lida })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas de Despesas: o "Desde" é o piso da janela, na meia-noite UTC do dia dele (3h antes do dia de Brasília)', () => {
+  // Sem marca: lê a partir do dia do "Desde", e não do histórico.
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-10-01' })]), [['x', new Date('2026-10-01T00:00:00.000Z')]])
+  // Com marca que alcança antes do "Desde": o "Desde" segura. Com marca mais nova que o "Desde": vale a marca.
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-12-10', despesaLidaEm: lida })]), [['x', new Date('2026-12-10T00:00:00.000Z')]])
+  assert.deepEqual(janelasDespesas([deDespesas('x', { despesaDesde: '2026-10-01', despesaLidaEm: lida })]), [['x', new Date('2026-11-18T12:00:00.000Z')]])
+})
+
+test('janelas de Despesas: o modo completo ignora a marca de cada conta e mantém o "Desde"', () => {
+  const lida = new Date('2026-12-18T12:00:00.000Z')
+  const guardadas = [deDespesas('com-desde', { despesaDesde: '2026-10-01', despesaLidaEm: lida }), deDespesas('sem-desde', { despesaLidaEm: lida })]
+  assert.deepEqual(janelasDespesas(guardadas, true), [['com-desde', new Date('2026-10-01T00:00:00.000Z')], ['sem-desde', HISTORICO_DESDE]])
+})
+
+test('janelas de Despesas: só "Sim" em Despesas numa conta respondida e presente entra (o "Sim" do PIX, a nova, a sumida, a poupança e o titular de outra Rede não)', () => {
+  const fora = [
+    deDespesas('so-pix', { despesa: false, pix: true }), deDespesas('nova', { respondidoEm: null, despesa: false }), deDespesas('sumida', { ausenteDesde: SUMIU_DESDE }),
+    deDespesas('poupanca', { tipo: 'poupanca' }), deDespesas('outra', { titularDeOutraRede: true }),
+  ]
+  assert.deepEqual(janelasDespesas(fora), [])
+})
+
+test('dia da saída: data sem hora é o próprio dia; com hora é o dia de Brasília, 21h à meia-noite inclusive', () => {
+  assert.equal(diaDaSaida('2026-12-10'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-10T01:00:00.000Z'), '2026-12-09') // 22h de Brasília do dia anterior
+  assert.equal(diaDaSaida('2026-12-10T02:59:59.999Z'), '2026-12-09')
+  assert.equal(diaDaSaida('2026-12-10T03:00:00.000Z'), '2026-12-10') // meia-noite de Brasília
+  assert.equal(diaDaSaida('2026-12-10T03:10:00.000Z'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-10T00:10:00-03:00'), '2026-12-10')
+  assert.equal(diaDaSaida('2026-12-09T23:50:00-03:00'), '2026-12-09')
+})
+
+test('dia da saída: a saída do dia do "Desde" entra nos dois formatos, e a das 22h do dia anterior não', () => {
+  const c = conta({ despesa: true, despesaDesde: '2026-12-10' })
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10')), true)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10T03:10:00.000Z')), true)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-10T01:00:00.000Z')), false)
+  assert.equal(contaEntraEmDespesas(c, diaDaSaida('2026-12-09')), false)
+})
+
+test('Salvar: a conta lê Despesas de novo quando passa a "Sim", ou quando o "Desde" fica mais cedo ou vazio', () => {
+  const lerDeNovo = (antes: [boolean, string | null], depois: [boolean, string | null]) =>
+    despesaPedeLerDeNovo({ despesa: antes[0], despesaDesde: antes[1] }, { despesa: depois[0], despesaDesde: depois[1] })
+  assert.equal(lerDeNovo([false, null], [true, '2026-12-10']), true, 'Não para Sim')
+  assert.equal(lerDeNovo([false, null], [true, null]), true, 'Não para Sim desde o começo')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-01']), true, '"Desde" mais cedo')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, null]), true, '"Desde" vazio (desde o começo)')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-10']), false, 'Sim para Sim, nada mudou (só o custo do PIX)')
+  assert.equal(lerDeNovo([true, '2026-12-10'], [true, '2026-12-20']), false, '"Desde" mais tarde: o que já entrou fica')
+  assert.equal(lerDeNovo([true, null], [true, '2026-12-20']), false, 'de "desde o começo" para uma data: mais tarde')
+  assert.equal(lerDeNovo([true, null], [true, null]), false)
+  assert.equal(lerDeNovo([true, '2026-12-10'], [false, null]), false, 'Sim para Não')
+  assert.equal(lerDeNovo([false, null], [false, null]), false)
 })

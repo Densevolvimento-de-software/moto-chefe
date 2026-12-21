@@ -243,6 +243,13 @@ test('Open Finance: a conversão do grupo aparece com as contagens do PIX e de D
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { opcao: 'open_finance_conversao' } })), 'Open Finance: grupo convertido · grupo excluído · ? contas no PIX · ? em Despesas')
 })
 
+test('os preços copiados aparecem com a origem e o que mudou em cada loja, e não como "Metas individuais" (#932)', () => {
+  const detalhe = { opcao: 'precos_copiados', origem: 'Loja Centro', lojas: [{ nome: 'Loja Norte', mudam: 12 }, { nome: 'Loja Leste', mudam: 1 }] }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Preços copiados de Loja Centro para Loja Norte (12 preços), Loja Leste (1 preço) no grupo Grupo Sul')
+  // Linha sem os campos: só o que se sabe, nunca "undefined".
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { opcao: 'precos_copiados' } })), 'Preços copiados de ? para ? · grupo excluído')
+})
+
 test('venda cancelada pela devolução mostra a NF devolvida e a NF de devolução (#713)', () => {
   assert.equal(
     resumoDoEvento(ev({ tipo: 'venda_cancelada', detalhe: { numeroVenda: 30035, cliente: 'Fulano', valor: '7990.00', motivo: 'desistiu', nfVenda: '1234', nfDevolucao: '1250' } })),

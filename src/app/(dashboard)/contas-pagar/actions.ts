@@ -233,7 +233,8 @@ const CAMPOS_OCORRENCIA = {
   pago: contasPagarOcorrencias.pago,
   pagoEm: contasPagarOcorrencias.pagoEm,
   pagoPorNome: usuarios.nome,
-  observacao: contasPagarOcorrencias.observacao,
+  // A do cadastro, que vale para todos os meses (#964): a coluna da ocorrência não tem quem a grave.
+  observacao: contasPagar.observacao,
   formulaBase: contasPagar.formulaBase,
   formulaPercentual: contasPagar.formulaPercentual,
   formulaMesRef: contasPagar.formulaMesRef,

@@ -27,7 +27,7 @@ const INICIO = '2026-09-01T03:00:00.000Z'
 const PERIODO = { inicio: new Date('2026-08-01T03:00:00.000Z'), fim: new Date('2026-09-30T02:59:59.000Z') }
 const MESMO_SITE = { origin: 'http://localhost' }
 const OUTRO_SITE = { origin: 'https://atacante.invalido.test' }
-const FRASE_FALHOU = 'Não deu para ler agora. Tente de novo.'
+const FRASE_FALHOU = 'Não deu para ler agora. Nada mudou. Tente de novo.'
 
 let sessao: Record<string, unknown> | null = null
 const mocks = [

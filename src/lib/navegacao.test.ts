@@ -180,14 +180,15 @@ test('Grupos: só o admin_geral, nem com liberação individual (#306)', () => {
 })
 
 // As actions dessas três telas só aceitam o papel principal admin_geral; sem a trava no menu, a liberação gravada
-// por pessoa abria a página, e a action recusava (#897).
+// por pessoa abria a página, e a action recusava (#897). A Saúde financeira (#971) não tem action: a trava é só a do menu e da página.
 const SO_ADMIN_GERAL_897 = [
   { id: 'adesoes', href: '/admin/adesoes' },
   { id: 'mensalidades', href: '/admin/mensalidades' },
   { id: 'acoes', href: '/admin/acoes' },
+  { id: 'saude-financeira', href: '/admin/saude-financeira' },
 ]
 
-test('Adesões, Mensalidades e Ações: só o admin_geral, nem com a liberação por pessoa já gravada (#897)', () => {
+test('Adesões, Mensalidades, Ações e Saúde financeira: só o admin_geral, nem com a liberação por pessoa já gravada (#897, #971)', () => {
   const ids897 = SO_ADMIN_GERAL_897.map(i => i.id)
   for (const base of [{ papel: 'admin_socio' }, { papel: 'aux_adm' }, { papel: 'vendedor' }] as const) {
     const liberado: UsuarioNav = { ...base, modulosExtras: ids897 }
@@ -204,10 +205,10 @@ test('Adesões, Mensalidades e Ações: só o admin_geral, nem com a liberação
   }
 })
 
-test('Adesões, Mensalidades e Ações: o admin_geral continua abrindo e vendo no menu (#897)', () => {
+test('Adesões, Mensalidades, Ações e Saúde financeira: o admin_geral abre e vê no menu (#897, #971)', () => {
   for (const { href } of SO_ADMIN_GERAL_897) assert.equal(podeAcessar(ADMIN_GERAL, href, SEM_REGRA_PROPRIA), true, href)
   const noMenu = itensDoMenu(ADMIN_GERAL, SEM_REGRA_PROPRIA).map(i => i.id)
-  assert.ok(noMenu.includes('adesoes') && noMenu.includes('mensalidades'), 'Adesões e Mensalidades aparecem no menu')
+  assert.ok(noMenu.includes('adesoes') && noMenu.includes('mensalidades') && noMenu.includes('saude-financeira'), 'Adesões, Mensalidades e Saúde financeira aparecem no menu')
   assert.ok(!noMenu.includes('acoes'), 'Ações é oculto: abre pelo endereço, sem item no menu')
 })
 

@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { TaxasForm } from './taxas-form'
 import { ModeloDialog } from './modelo-dialog'
 import { ImportarPrecos } from './importar-precos'
+import { CopiarPrecos } from './copiar-precos-dialog'
 import { PadraoSimuladorCard } from './padrao-simulador-card'
 import { EntradaMinimaCard } from './entrada-minima-card'
 import { toggleAtivoAction, excluirModeloAction, type TaxasPayload } from '../actions'
@@ -37,6 +38,8 @@ type Props = {
   padraoSimulador: PadraoSimulador
   /** Lojas ativas do grupo com a entrada mínima da reserva de cada uma (#283). */
   lojasEntradaMinima: LojaComEntradaMinima[]
+  /** Lojas do seletor para onde dá para copiar os preços (#932), sem a da tela. Vazio: sem o botão (chave desligada ou sem seletor). */
+  copiarPara?: { id: string; nome: string }[]
 }
 
 
@@ -61,7 +64,7 @@ function corMargem(pct: number) {
   return { badge: 'text-destructive bg-destructive/10 border-destructive/30', text: 'text-destructive' }
 }
 
-export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSimulador, lojasEntradaMinima }: Props) {
+export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSimulador, lojasEntradaMinima, copiarPara = [] }: Props) {
   const [dialogAberto, setDialogAberto] = useState(false)
   const [modeloEdicao, setModeloEdicao] = useState<Modelo | null>(null)
 
@@ -131,6 +134,7 @@ export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSim
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ImportarPrecos lojaId={lojaId} />
+            {copiarPara.length > 0 && <CopiarPrecos origem={{ id: lojaId, nome: lojaNome }} destinos={copiarPara} />}
             <Button onClick={() => editar(null)} className="gap-1.5">
               <Plus size={16} /> Novo Modelo
             </Button>
