@@ -73,7 +73,7 @@ export function validarDifalDigitado(
   const interna = typeof internaBruta === 'string' ? parseNumeroBR(internaBruta) : null
   if (!percentual(interna)) return { ok: false, erro: 'A alíquota interna do estado do comprador precisa ser um número entre 0 e 100.' }
   if (interna < aliquotaInterestadual) {
-    return { ok: false, erro: `A alíquota interna (${interna}%) é menor que a interestadual da regra (${aliquotaInterestadual}%): confira o valor.` }
+    return { ok: false, erro: `A alíquota interna (${interna}%) é menor que a interestadual da nota (${aliquotaInterestadual}%): confira o valor.` }
   }
   const fcp = typeof fcpBruto === 'string' ? (fcpBruto.trim() ? parseNumeroBR(fcpBruto) : 0) : null
   if (!percentual(fcp)) return { ok: false, erro: 'O FCP precisa ser um número entre 0 e 100, ou ficar vazio.' }

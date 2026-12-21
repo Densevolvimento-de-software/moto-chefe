@@ -250,10 +250,10 @@ test('campo fora da lista no pedido forjado não chega à nota: sai o NCM editad
   user = f.user
   const { payloads } = network<Payload>()
   const outroGrupoId = randomUUID()
-  const r = await transmitir(f, { ncm: CINCO.ncm, cstIcms: '41', aliquotaIcms: '99', cstPis: '99', grupoId: outroGrupoId })
+  const r = await transmitir(f, { ncm: CINCO.ncm, cstPis: '99', classTribIbsCbs: '000999', grupoId: outroGrupoId })
   assert.equal(r.ok, true, JSON.stringify(r))
-  const { icms, pis } = payloads[0].itens[0].impostos
-  assert.deepEqual([payloads[0].itens[0].ncm, icms.situacaoTributaria, icms.aliquota, pis.situacaoTributaria], [CINCO.ncm, '00', undefined, '49'])
+  const { pis, ibsCbs } = payloads[0].itens[0].impostos
+  assert.deepEqual([payloads[0].itens[0].ncm, pis.situacaoTributaria, ibsCbs?.classificacaoTributaria], [CINCO.ncm, '49', '000001'])
   assert.deepEqual((await notas(f)).map(n => n.grupo_id), [f.grupoId])
 })
 
@@ -266,7 +266,7 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
   assert.equal(semChave.tributacao, null)
 
   const f = await fixture({ chave: true, origemFixa: '4' })
-  const padrao = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4' }
+  const padrao = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '' }
   user = f.user
   const admin = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(admin.ok)

@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
-import { avisosDoCfop, CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { avisosDoCfop, CAMPOS_DO_PRODUTO, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -408,12 +408,12 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         <>
           <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>
           <div className="grid gap-x-3 gap-y-2 pt-1 sm:grid-cols-2">
-            {CAMPOS_EDITAVEIS.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
+            {CAMPOS_DO_PRODUTO.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
           </div>
         </>
       )}
       <dl>
-        {!edita && CAMPOS_EDITAVEIS.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
+        {!edita && CAMPOS_DO_PRODUTO.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
         <Linha rotulo="CST do ICMS">{resumo.produto.cst}</Linha>
         <Linha rotulo="PIS">{resumo.tributos.pis}</Linha>
         <Linha rotulo="COFINS">{resumo.tributos.cofins}</Linha>

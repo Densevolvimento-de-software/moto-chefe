@@ -677,7 +677,7 @@ export async function corrigirEReenviarNfAction(
       const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha)
       if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
       const { indicadorIe, uf } = compradorParaDifal(depois)
-      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
+      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra.aliquotaIcmsInterestadual, difal, complemento)
       if (!d.ok) throw new RecusaUsuario(d.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota, tributacao)
@@ -864,7 +864,7 @@ export async function transmitirNfePropriaAction(
     // Confere o DIFAL antes de gravar qualquer coisa: sem ele a nota sairia recusada (697, #247).
     const uf = await ufDaEmpresa(e.cfg)
     const dados = dadosDaVenda(eDaNota, uf, idExterno, transporteValidado)
-    const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
+    const d = difalDaVenda(dados, e.regra.aliquotaIcmsInterestadual, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
     const dadosComDifal = { ...dados, ...(d.difal ? { difal: d.difal } : {}) }
