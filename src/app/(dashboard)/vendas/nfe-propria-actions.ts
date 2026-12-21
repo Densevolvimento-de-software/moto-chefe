@@ -23,7 +23,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { aplicarEdicao, camposMudados, conferirIcms, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { alinharAliquotasAoCodigo, aplicarEdicao, camposMudados, conferirIcms, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
 import type { RegimeDoIcms } from '@/lib/notagateway/avisos-cadastro'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
@@ -431,9 +431,11 @@ function tributacaoEDifalDaVenda(venda: VendaParaTributar, regra: RegraSaida, ed
   const padrao = tributacaoDaNota(venda, regra)
   const icms = conferirIcms(padraoEditavel(padrao), edicao, { exigeDifal: vendaExigeDifal(venda) })
   if (!icms.ok) return { ok: false as const, erro: icms.erro }
-  const nota = aplicarEdicao(padrao, icms.edicao)
+  // PIS, COFINS e IPI: o código que não usa alíquota a zera, sobre a edição já conferida do ICMS; a devolvida é esta, a mesma da nota.
+  const edicaoAlinhada = alinharAliquotasAoCodigo(padraoEditavel(padrao), icms.edicao)
+  const nota = aplicarEdicao(padrao, edicaoAlinhada)
   const d = difalDaVenda(venda, nota.aliquotaIcms, difal, complemento)
-  return d.ok ? { ok: true as const, padrao, edicao: icms.edicao, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
+  return d.ok ? { ok: true as const, padrao, edicao: edicaoAlinhada, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
 }
 
 async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {

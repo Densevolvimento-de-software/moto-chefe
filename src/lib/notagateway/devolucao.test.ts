@@ -90,7 +90,10 @@ test('devolução de venda com PIS, COFINS e IPI editados leva os códigos e as 
     [c.cstPis, c.aliquotaPis, c.cstCofins, c.aliquotaCofins, c.cstIpi, c.aliquotaIpi],
     ['07', '', '02', '7,6', '50', '5'],
   )
-  const impostos = devolucao({ ...c, cfop: '1411' }, o).itens[0].impostos
+  // A tela traz as alíquotas com vírgula; `validarCampos` as devolve com ponto para a nota.
+  const lidos = validarCampos({ ...c, cfop: '1411' })
+  assert.ok(lidos.ok)
+  const impostos = devolucao(lidos.campos, o).itens[0].impostos
   assert.deepEqual([impostos.pis, impostos.cofins, impostos.ipi], [
     { situacaoTributaria: '07' },
     { situacaoTributaria: '02', porAliquota: { aliquota: 7.6 } },
