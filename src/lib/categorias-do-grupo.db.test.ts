@@ -333,7 +333,8 @@ test('investimento do A não muda o DRE do B, que tem categoria de mesmo nome op
   const memoA = await memorandoDoMes(a.grupoId, [a.lojaId], 2026, 9)
   assert.equal(memoA.investimentos, 100, 'no A o valor é investimento')
   const dreA = await dreDoMes({ grupoId: a.grupoId, lojaIds: [a.lojaId], ano: 2026, mes: 9 })
-  assert.deepEqual(dreA.colunas.map(c => c.entrada.despesasPorGrupo), [{}], 'e não entra nas despesas do A')
+  assert.deepEqual(dreA.colunas.flatMap(c => Object.values(c.entrada.despesasPorGrupo)), [], 'e não entra nas despesas do A')
+  assert.deepEqual(dreA.semGrupo, [], 'nem vira categoria sem grupo')
 
   const memoB = await memorandoDoMes(b.grupoId, [b.lojaId], 2026, 9)
   assert.equal(memoB.investimentos, 0, 'o B não ganha investimento')
