@@ -6,6 +6,7 @@ import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, sem
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import type { DadosTransporte } from './transporte'
 import type { montarNfeVendaMoto } from './payload'
 
@@ -28,9 +29,9 @@ const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
-  // A emissão lê a chave nf_ano_revisao, que outros arquivos do test:db gravam: segura a trava e parte de desligada.
+  // A emissão lê as chaves nf_ano_revisao e nf_tributacao_editavel, que outros arquivos do test:db gravam: segura a trava e parte de desligadas.
   soltarTrava = await travarChaveDeTeste()
-  await desligarLiberacao(db, 'nf_ano_revisao')
+  await desligarLiberacao(db, 'nf_ano_revisao', CHAVE_NF_TRIBUTACAO_EDITAVEL)
 })
 afterEach(() => mock.restoreAll())
 after(async () => {

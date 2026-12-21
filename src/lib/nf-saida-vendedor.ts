@@ -11,6 +11,9 @@ import type { CompradorVenda } from './venda-comprador'
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
 const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
 
+/** O vendedor só vê a tributação da nota (#842): a edição forjada que muda a nota, válida ou não, é recusada no servidor. */
+export const MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO = 'A tributação da nota é alterada pela administração.'
+
 /** Venda que exige o ano da nota: quem não administra não o preenche, então o reenvio espera a administração (#535). */
 export const MENSAGEM_ANO_DA_ADMINISTRACAO = 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.'
 

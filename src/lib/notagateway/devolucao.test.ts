@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { DadosVendaMoto, RegraSaida } from './payload'
+import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
+import { tributacaoDaNota } from './tributacao'
+import { aplicarEdicao } from './tributacao-editada'
 import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { observacoesVendaMoto } from '../nfe-observacoes'
 import {
@@ -65,6 +67,15 @@ test('payload da devolução', () => {
   assert.match(p.informacoesAdicionais, /^DEVOLUÇÃO REFERENTE À NOTA FISCAL 1234 DATADA DE 20\/07\/2026\nMotivo: Troca/)
   assert.match(p.informacoesAdicionais, /Chassi: /)
   assert.doesNotMatch(p.informacoesAdicionais, /GARANTIA/)
+})
+
+test('devolução de venda com NCM, CEST e origem editados na nota leva os mesmos três; natureza e CFOP são da devolução (#842)', () => {
+  const v = venda()
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), { naturezaOperacao: 'Venda editada', cfop: '5101', ncm: '87116010', cest: '2100100', origem: '3' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const p = devolucao({ ...camposIniciais(o.payload), cfop: '1411' }, o)
+  assert.deepEqual([p.itens[0].ncm, p.itens[0].cest, p.itens[0].impostos.icms.origem], ['87116010', '2100100', 3])
+  assert.deepEqual([p.naturezaOperacao, p.itens[0].cfop], ['Devolução de venda', '1411'])
 })
 
 test('camposIniciais: CFOP vazio e os CST da venda', () => {

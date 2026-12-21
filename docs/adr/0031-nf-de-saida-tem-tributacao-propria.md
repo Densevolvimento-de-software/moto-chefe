@@ -32,11 +32,13 @@ Dá autonomia a quem emite sem que o ajuste de uma nota mude as seguintes, e o r
 - **Copiar a tributação da última nota:** criaria uma regra que ninguém aprovou.
 - **Abrir todos os campos, como no Bling:** ST destacada, redução e desoneração só com caso real e teste em homologação.
 
-## Situação em 2026-12-16
+## Situação em 2026-12-17
 
-Só o primeiro passo existe (#841): a tributação da nota é resolvida num passo próprio, `tributacaoDaNota` (`src/lib/notagateway/tributacao.ts`),
-e a montagem do payload só a escreve no formato da Nota Gateway. A nota sai igual à de antes. A edição na tela, a chave de liberação, o
-CNPJ sem regra e o registro do que mudou ainda não existem. A edição de IBS/CBS na nota com regra espera a documentação da Nota Gateway.
+A tributação da nota é resolvida num passo próprio, `tributacaoDaNota` (`src/lib/notagateway/tributacao.ts`), e a montagem do payload só a
+escreve no formato da Nota Gateway (#841). A edição dos 5 campos (natureza, CFOP, NCM, CEST e origem) existe atrás da chave
+`nf_tributacao_editavel` (#842): o servidor lê o pedido campo a campo, confere, recusa o vendedor e aplica a edição sobre o padrão
+(`aplicarEdicao`), sem mexer na regra nem na ficha. O CNPJ sem regra e o registro do que mudou ainda não existem. A edição de IBS/CBS na
+nota com regra espera a documentação da Nota Gateway.
 
 ## Quando revisar
 
