@@ -926,7 +926,8 @@ export async function transmitirNfePropriaAction(
       if (err instanceof RecusaUsuario) return { ok: false, error: err.message }
       throw err
     }
-    const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente }
+    // O que a nota levou de diferente do padrão deste envio: sai da edição já conferida (a que foi para `aplicarEdicao`), não da que chegou no pedido.
+    const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente, alteracoes: camposMudados(t.padrao, t.edicao) }
 
     try {
       await enviarNfe(e.cfg, payload)

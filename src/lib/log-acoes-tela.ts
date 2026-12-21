@@ -4,6 +4,8 @@ import { descreverForma, type FormaComissao } from '@/lib/comissao-forma'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
+import { ehObjeto } from '@/lib/objeto'
+import { ROTULO_DO_CAMPO, valorParaTela, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 import { plural } from '@/lib/texto'
 
@@ -167,6 +169,19 @@ function resumoDosPrecosCopiados(d: Record<string, unknown>, grupo: string): str
   return `Preços copiados de ${d.origem ?? '?'} para ${lojas.length ? lojas.join(', ') : '?'} ${grupo}`
 }
 
+// O que a NF levou de diferente do padrão (#845). O detalhe guarda o nome do campo e o valor cru; a tela os traduz com o texto do
+// cartão "O que mudou". Item sem nome de campo some; campo que esta versão não conhece aparece pelo nome gravado.
+function resumoDasAlteracoes(lista: unknown): string | null {
+  if (!Array.isArray(lista)) return null
+  const valor = (campo: string, v: unknown) => (typeof v === 'string' || v === null ? valorParaTela(campo, v) : '?')
+  const linhas = lista.flatMap(a => {
+    if (!ehObjeto(a) || typeof a.campo !== 'string') return []
+    const nome = Object.hasOwn(ROTULO_DO_CAMPO, a.campo) ? ROTULO_DO_CAMPO[a.campo as CampoEditavel] : a.campo
+    return [`${nome} ${valor(a.campo, a.de)} → ${valor(a.campo, a.para)}`]
+  })
+  return linhas.length ? `alterado nesta nota: ${linhas.join('; ')}` : null
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -186,6 +201,8 @@ export function resumoDoEvento(e: EventoLog): string {
       if (d.ambiente === 'Homologacao') partes.push('homologação')
       if (d.origem === 'bling') partes.push('pelo Bling')
       if (d.origem === 'confirmada') partes.push('emitida fora e confirmada')
+      const alteradas = resumoDasAlteracoes(d.alteracoes)
+      if (alteradas) partes.push(alteradas)
       return partes.join(' · ')
     }
     case 'nf_cancelada':
