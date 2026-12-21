@@ -433,7 +433,7 @@ function tributacaoEDifalDaVenda(venda: VendaParaTributar, regra: RegraSaida, ed
   if (!icms.ok) return { ok: false as const, erro: icms.erro }
   const nota = aplicarEdicao(padrao, icms.edicao)
   const d = difalDaVenda(venda, nota.aliquotaIcms, difal, complemento)
-  return d.ok ? { ok: true as const, edicao: icms.edicao, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
+  return d.ok ? { ok: true as const, padrao, edicao: icms.edicao, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
 }
 
 async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
@@ -697,8 +697,8 @@ export async function corrigirEReenviarNfAction(
       const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha)
       if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
       const { indicadorIe, uf } = compradorParaDifal(depois)
-      const t = tributacaoEDifalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } }, moto }, e.regra, lida.edicao, difal, complemento)
-      if (!t.ok) throw new RecusaUsuario(t.erro)
+      const trib = tributacaoEDifalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } }, moto }, e.regra, lida.edicao, difal, complemento)
+      if (!trib.ok) throw new RecusaUsuario(trib.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota, tributacao)
   } catch (err) {
