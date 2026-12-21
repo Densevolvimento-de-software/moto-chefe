@@ -118,15 +118,21 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
 
   useEffect(() => carregar(true), [motoId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Só a prévia: o que a pessoa digitou no painel (RENAVE, frete, observação, ano, DIFAL) fica como está, ao contrário do `carregar`.
+  async function relerPrevia() {
+    const p = await previsualizarNfePropriaAction(motoId)
+    if (p.ok) setPrevia(p)
+    return p
+  }
+
   function salvarFicha() {
     if (!ficha) return
     setErro('')
     startTransition(async () => {
       const r = await salvarFichaMotoAction(motoId, ficha)
       if (!r.ok) { setErro(r.error); return }
-      const p = await previsualizarNfePropriaAction(motoId)
+      const p = await relerPrevia()
       if (!p.ok) { setErro(p.error); return }
-      setPrevia(p)
       setFicha(p.ficha ? null : p.sugestao)
     })
   }
@@ -137,9 +143,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     startTransition(async () => {
       const r = await salvarCestMotoAction(motoId, cestEdicao)
       if (!r.ok) { setErro(r.error); return }
-      const p = await previsualizarNfePropriaAction(motoId)
+      const p = await relerPrevia()
       if (!p.ok) { setErro(p.error); return }
-      setPrevia(p)
       setCestEdicao(null)
     })
   }
@@ -186,6 +191,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       const r = podeAdministrar
         ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
         : await corrigirEReenviarNfAction(motoId, c)
+      // O servidor gravou a correção antes de transmitir: a recusa seguinte parte do cadastro gravado, não do da abertura (#991).
+      if (r.nota && ehRecusada(r.nota.status)) await relerPrevia().catch(() => undefined)
       setTransmitindo(false)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
@@ -741,7 +748,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
   // previa nulo só antes da primeira carga, e o Resultado nunca abre antes dela.
   return (
     <NfeRecusa
-      // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
+      // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
       key={`${nota.id}-${nota.motivoStatus}`}
       nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
