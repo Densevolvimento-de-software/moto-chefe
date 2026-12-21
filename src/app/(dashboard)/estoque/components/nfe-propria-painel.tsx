@@ -36,8 +36,6 @@ const ROTULO_PAGAMENTO: Record<string, string> = {
   CartaoDeDebito: 'Cartão de débito',
 }
 
-const AVISO_SEM_RELEITURA = 'A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.'
-
 const ORIGENS: [string, string][] = [
   ['0', '0 — Nacional'],
   ['1', '1 — Estrangeira, importação direta'],
@@ -98,7 +96,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
-  // A releitura da prévia falhou depois do reenvio recusado: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
+  // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
   const [cadastroSemReler, setCadastroSemReler] = useState(false)
 
   function carregar(abrirRecusa: boolean) {
@@ -136,7 +134,6 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   async function mostrarNota(nota: NotaResumo, erro?: string) {
     const releu = !ehRecusada(nota.status) || await relerPrevia().then(p => p.ok, () => false)
     setCadastroSemReler(!releu)
-    if (!releu) setErroCorrecao(AVISO_SEM_RELEITURA)
     setResultado({ nota, erro })
   }
 

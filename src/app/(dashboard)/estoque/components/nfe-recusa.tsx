@@ -20,6 +20,9 @@ import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 
 type Previa = Extract<PreviaNfe, { ok: true }>
+
+const AVISO_SEM_RELEITURA = 'A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.'
+
 type Comprador = NonNullable<CorrecaoNf['comprador']>
 
 type Props = {
@@ -30,7 +33,7 @@ type Props = {
   podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
-  /** A prévia não foi relida depois do reenvio recusado: o formulário tem o cadastro de antes, e salvar o regravaria (#991). */
+  /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
   cadastroSemReler: boolean
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
@@ -236,6 +239,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadast
 
       {pedeDifal && <DifalForm dados={difal} onChange={onDifal} />}
 
+      {/* O aviso sai da trava na hora de mostrar: desligá-la o apaga, sem estado próprio para limpar. */}
+      {cadastroSemReler && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{AVISO_SEM_RELEITURA}</p>}
       {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
       <details className="text-xs text-muted-foreground">
