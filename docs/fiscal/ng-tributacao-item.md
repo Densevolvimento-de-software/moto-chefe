@@ -6,6 +6,7 @@ Resumo escrito à mão para decidir mudanças na tributação da NF-e de saída 
 - CST ICMS e CSOSN: https://docs.notagateway.com.br/v2/docs/cst-icms-e-csosn, `updatedAt` `2026-11-26T22:17:15.000Z`.
 - CST PIS e COFINS: https://docs.notagateway.com.br/v2/docs/cst-pis-e-cofins, `updatedAt` `2026-11-26T22:17:17.000Z`.
 - CST IPI: https://docs.notagateway.com.br/v2/docs/cst-ipi, `updatedAt` `2026-11-26T22:17:16.000Z`.
+- Origem da mercadoria (Tabela A): artigo da Central de Atendimento https://atendimento.notagateway.com.br/kb/pt-br/article/202681/s-e-csosn-o-que-e-e-como-informar-corretamente-nas-emissoes-sefa ("informar a Origem (um número inteiro, que conste na Tabela A)"; a tabela está em imagem) e resposta do suporte da NG em 21/12/2026: a API aceita 0 a 8, também com CSOSN.
 - Para saber se este resumo está velho: `curl -s <página>.md | head -3`.
 
 ## O que a doc diz
@@ -16,7 +17,7 @@ O corpo da emissão é o JSON da nota, com a tributação em `itens[].impostos`.
 |---|---|---|
 | `cfop`, `ncm`, `cest` | texto; os exemplos usam CFOP de 4 dígitos e NCM de 8 | CFOP da regra, interno ou interestadual conforme a UF do comprador; NCM e CEST da ficha da moto; sem CEST, o campo não vai. Com a chave `nf_tributacao_editavel` ligada no grupo que emite, os três podem vir da edição da nota |
 | `impostos.icms.situacaoTributaria` | CST: 00, 10, 20, 30, 40, 41, 50, 51, 60, 70, 90. CSOSN: 101, 102, 103, 201, 202, 203, 300, 400, 500, 900 | CST da regra, interno ou interestadual conforme a UF do comprador |
-| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2, o resto passa igual, ficha vazia sai 0). Com a chave ligada, pode vir da edição da nota |
+| `icms.origem` | 0 a 8, a Tabela A do MOC 7.0 (campo N11 `orig`), com CST e com CSOSN; 8 é conteúdo de importação acima de 70% e 3 vai de 40% a 70%. A página de CST ICMS lista só 0 a 7 e o 3 sem o teto: está desatualizada, segundo o suporte da NG (21/12/2026). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2, o resto passa igual, ficha vazia sai 0). Com a chave ligada, pode vir da edição da nota |
 | `icms.aliquota`, `icms.baseCalculo` | números, sem dizer quando valem | só na venda interestadual: alíquota da regra e base igual ao valor da venda |
 | outros campos de `icms` (modalidade e redução da base, ST) | estão no "JSON Completo" | não manda |
 | `impostos.pis` e `impostos.cofins` | `situacaoTributaria` e `porAliquota.aliquota`. CST: 01 a 09, 49, 50 a 56, 60 a 67, 70 a 75, 98, 99 | CST e alíquota da regra; a alíquota só vai dentro de `porAliquota` |
