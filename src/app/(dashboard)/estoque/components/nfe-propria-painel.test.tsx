@@ -852,6 +852,26 @@ test('a primeira transmissão volta recusada: o formulário parte do cadastro gr
   assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
 })
 
+test('o aviso da releitura que falhou some quando a trava desliga: "Reenviar" e a nova recusa voltam sem a frase (#991)', async () => {
+  const recusa539: NotaResumo = { ...recusa478, motivoStatus: '539 - Rejeição: Duplicidade de NF-e' }
+  servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa539])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  // Só a leitura 2, a que vem logo depois do reenvio, falha; a 3 (o "Reenviar") e a 4 (a nova recusa) leem o cadastro.
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'recusada de novo', nota: recusa806 }) }
+  const { container, click } = await abrirPainel()
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  await click(/^Reenviar nº 650/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.match(textoDaTela(container), /Falta o CEST da moto/)
+  assert.doesNotMatch(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
+})
+
 // ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
 // O texto muda por quem grava a numeração: o servidor manda `podeGravarNumeracao` na prévia e a tela só o lê.
 
