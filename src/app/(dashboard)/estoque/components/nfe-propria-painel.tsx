@@ -826,9 +826,9 @@ function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, tributaca
   if (abas) {
     return (
       <RecusaEmAbas
-        // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
+        // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
         key={`${nota.id}-${nota.motivoStatus}`}
-        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} tributacaoAlterada={tributacaoAlterada}
+        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler} tributacaoAlterada={tributacaoAlterada}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
         historico={historico} onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo}
       />

@@ -2168,6 +2168,104 @@ test('erro da correção sem nota: a frase aparece no rodapé com role=alert e o
   assert.equal(botao(container, /^Salvar e reenviar nº 650/)?.disabled, false)
 })
 
+// ─── #991 nas abas: a recusa em abas parte do cadastro que o reenvio gravou e trava quando a releitura da prévia falha ────────────────
+test('chave ligada, CPF corrigido na 237 e a mesma nota volta com a 806: a aba Comprador traz o CPF gravado e o próximo reenvio o leva (#991)', async () => {
+  const { envios } = servidorQueGravaNoReenvio(comAbas(), recusa237, [recusa806Abas])
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Comprador')
+  await digitar(campo(container, 'corr-doc')!, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.match(faixaDaRecusa(container)?.textContent ?? '', /CEST/)
+  await irPara(container, 'Comprador')
+  assert.equal(campo(container, 'corr-doc')?.value, '52998224725')
+  await click(/^Salvar e reenviar/)
+  assert.equal(envios.length, 2)
+  assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
+})
+
+test('chave ligada, reenvio com a tributação editada e a nota volta recusada: a prévia é relida e o reenvio seguinte ainda leva a edição (#991, #842)', async () => {
+  let leituras = 0
+  const reenvios: unknown[][] = []
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => { leituras++; return comAbas() },
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: recusa806Abas }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { reenvios.push(args); return { ok: false, error: 'recusada de novo', nota: { ...recusa806Abas, id: 'nota-806-nova' } } } }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(leituras, 2, 'a recusa do envio relê a prévia')
+  await click(/^Salvar e reenviar/)
+  assert.equal(leituras, 3, 'a recusa do reenvio com edição relê a prévia')
+  assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[1][7], { ncm: '87116010' }, 'a edição da tributação sobrevive à releitura')
+})
+
+for (const [falha, leitura] of [
+  ['volta com erro', async () => ({ ok: false, error: 'sem resposta' }) as PreviaNfe],
+  ['lança exceção', async (): Promise<PreviaNfe> => { throw new Error('sem rede') }],
+] as const) {
+  test(`chave ligada, a releitura da prévia ${falha} depois do reenvio recusado: a recusa fica com o aviso e o "Salvar e reenviar" trava até reabrir a nota (#991)`, async () => {
+    const { envios } = servidorQueGravaNoReenvio(comAbas(), recusa237, [recusa806Abas])
+    const leituraNormal = acoes.previsualizarNfePropriaAction
+    let leituras = 0
+    // A leitura 2 é a que vem logo depois do reenvio recusado.
+    acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? leitura() : leituraNormal()) }
+    const { container, click } = await abrirPainel()
+    await irPara(container, 'Comprador')
+    await digitar(campo(container, 'corr-doc')!, '52998224725')
+    await click(/^Salvar e reenviar/)
+    assert.match(faixaDaRecusa(container)?.textContent ?? '', /CEST/)
+    assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+    assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+    await click(/^Salvar e reenviar/)
+    assert.equal(envios.length, 1, 'com o cadastro sem reler, o botão não reenvia o de antes')
+
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+    const reaberto = await abrirPainel()
+    assert.doesNotMatch(textoDaTela(reaberto.container), FRASE_DA_RELEITURA)
+    assert.equal(botao(reaberto.container, /^Salvar e reenviar/)?.disabled, false)
+    await irPara(reaberto.container, 'Comprador')
+    assert.equal(campo(reaberto.container, 'corr-doc')?.value, '52998224725')
+  })
+}
+
+test('chave ligada, a releitura da prévia falha depois da denegada 302 reenviada: o "Salvar e emitir a nova nota" também trava (#991)', async () => {
+  const denegada: NotaResumo = { ...recusa478, id: 'nota-denegada', status: 'Denegada', motivoStatus: '302 - Uso Denegado: irregularidade fiscal do destinatário' }
+  const juridica = comAbas({ correcao: { ...previaSemRenave.correcao,
+    comprador: { ...previaSemRenave.correcao.comprador, clienteNome: 'Empresa de teste', clienteCpf: '11222333000181', clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '111222333' } } })
+  const { envios } = servidorQueGravaNoReenvio(juridica, denegada, [{ ...denegada, id: 'nota-denegada-2', numero: '651' }])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => (++leituras === 2 ? ({ ok: false, error: 'sem resposta' }) as PreviaNfe : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-ie-numero')!, '444555666')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.match(textoDaTela(container), /Nota nº 651/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
+  await click(/^Salvar e emitir a nova nota/)
+  assert.equal(envios.length, 1)
+})
+
+test('chave ligada, a releitura da prévia falha e a nova recusa é de duplicidade: o aviso aparece e o "Reenviar", que relê ao voltar à conferência, não trava (#991)', async () => {
+  const recusa539: NotaResumo = { ...recusa478, motivoStatus: '539 - Rejeição: Duplicidade de NF-e' }
+  servidorQueGravaNoReenvio(comAbas(), recusa237, [recusa539])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: () => (++leituras === 2 ? Promise.resolve({ ok: false, error: 'sem resposta' } as PreviaNfe) : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await click(/^Salvar e reenviar/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Reenviar nº 650/)?.disabled, false)
+  await click(/^Reenviar nº 650/)
+  assert.doesNotMatch(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.ok(abaDe(container, 'Venda'), 'voltou à conferência em abas')
+})
+
 test('com a chave ligada, o que não é recusa segue como hoje: "ainda não respondeu" e a nota descartada com "Tentar de novo" (cenário 45, guarda)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
     transmitirNfePropriaAction: async () => ({ ok: false, error: 'Sem resposta', nota: { ...recusa478, id: 'nota-processando', status: 'Processando', motivoStatus: null } }) }

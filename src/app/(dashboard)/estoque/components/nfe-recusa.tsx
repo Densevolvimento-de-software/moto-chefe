@@ -23,8 +23,6 @@ import type { MudancaDeCampo } from './rascunho-tributacao'
 
 export type Previa = Extract<PreviaNfe, { ok: true }>
 
-const AVISO_SEM_RELEITURA = 'A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.'
-
 export type Comprador = NonNullable<CorrecaoNf['comprador']>
 export type IeEmCorrecao = { indicador: string; numero: string }
 
@@ -207,7 +205,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadast
       {pedeDifal && <DifalForm dados={difal} onChange={onDifal} />}
 
       {/* O aviso sai da trava na hora de mostrar: desligá-la o apaga, sem estado próprio para limpar. */}
-      {cadastroSemReler && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{AVISO_SEM_RELEITURA}</p>}
+      {cadastroSemReler && <AvisoSemReleitura />}
       {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
       <DetalhesTecnicosDaRecusa motivo={nota.motivoStatus} />
@@ -335,6 +333,15 @@ export function DetalhesTecnicosDaRecusa({ motivo }: { motivo: string | null }) 
       <summary className="cursor-pointer">Detalhes técnicos</summary>
       <p className="mt-1 whitespace-pre-line wrap-anywhere">{motivo ?? 'Sem motivo informado.'}</p>
     </details>
+  )
+}
+
+/** A frase da trava `cadastroSemReler` (#991): a tela de hoje e a recusa em abas mostram a mesma, derivada da prop, sem estado próprio. */
+export function AvisoSemReleitura() {
+  return (
+    <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+      A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.
+    </p>
   )
 }
 
