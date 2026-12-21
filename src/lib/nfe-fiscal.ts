@@ -27,7 +27,7 @@
  * `motos_fiscal`, e o que se grava é o que a pessoa confirmou.
  */
 
-import { mapearModelo, tagNfe as tag, grupoNfe as grupo, lerItensDaNfe, ehNcmDeMoto } from './nfe-entrada'
+import { mapearModelo, tagNfe as tag, grupoNfe as grupo, lerItensDaNfe, ehNcmDeMoto, origemDoItem } from './nfe-entrada'
 
 export type FichaFiscal = {
   /** `cProd` — código do produto na nota do fornecedor. É por ele que se acha o modelo. */
@@ -111,7 +111,7 @@ export function extrairFiscalDaNfe(xml: string): FichaFiscal[] {
       cest: tag(prod, 'CEST'),
       cfopEntrada: tag(prod, 'CFOP'),
       unidade: tag(prod, 'uCom'),
-      origem: tag(icms, 'orig'),
+      origem: origemDoItem(imposto),
       cstIcmsEntrada: tag(icms, 'CST') || tag(icms, 'CSOSN'),
       cstPis: tag(grupo(imposto, 'PIS'), 'CST'),
       cstCofins: tag(grupo(imposto, 'COFINS'), 'CST'),
