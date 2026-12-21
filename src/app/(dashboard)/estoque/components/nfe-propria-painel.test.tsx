@@ -687,6 +687,7 @@ for (const [quem, podeAdministrar] of [['admin', true], ['vendedor', false]] as 
 }
 
 test('mesma nota, mesmo código e mesmo texto: o formulário segue com o que foi digitado e o 2º reenvio leva o mesmo (#991)', async () => {
+  // O cadastro gravado é o que foi digitado: o formulário que volta depois do envio mostra o mesmo.
   const { envios } = servidorQueGravaNoReenvio(previaSemRenave, recusa237, [recusa237])
   const { container, click } = await abrirPainel()
   await digitar(campo(container, 'corr-doc')!, '52998224725')
@@ -701,7 +702,7 @@ test('o que o operador digitou fora do cadastro (RENAVE, frete, observação e D
   const base: PreviaOk = { ...preview, exigeDifal: true, correcao: compradorEm('SP'), observacaoAnterior: 'EDITADO ANTES',
     transporteAnterior: { modalidade: modalidade4, enderecoEntrega: entregaDoComprador } }
   const recusa842: NotaResumo = { ...recusa478, motivoStatus: '842 - Rejeição: Código da espécie de Veículo inexistente' }
-  // A leitura nova traz outros valores: quem a trocasse pelo `carregar` perderia o que foi digitado.
+  // A leitura seguinte traz outro RENAVE, outro frete e outra observação: o reenvio leva o que foi digitado, não o que a leitura trouxe.
   const { envios } = servidorQueGravaNoReenvio(base, recusa237, [recusa842],
     n => (n === 1 ? {} : { renave: { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, tipoCombustivel: '01' }, transporteAnterior: null, observacaoAnterior: 'OUTRA' }))
   const { container, click, escolherFrete } = await abrirPainel()
@@ -761,6 +762,24 @@ for (const [falha, leitura] of [
     assert.equal(correcaoDoEnvio(envios[1]).comprador?.clienteCpf, '52998224725')
   })
 }
+
+test('a releitura da prévia falha depois da denegada 302 reenviada: o "Salvar e emitir a nova nota" também trava (#991)', async () => {
+  const denegada: NotaResumo = { ...recusa478, id: 'nota-denegada', status: 'Denegada', motivoStatus: '302 - Uso Denegado: irregularidade fiscal do destinatário' }
+  const juridica: PreviaOk = { ...previaSemRenave, correcao: { ...previaSemRenave.correcao,
+    comprador: { ...previaSemRenave.correcao.comprador, clienteNome: 'Empresa de teste', clienteCpf: '11222333000181', clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '111222333' } } }
+  const { envios } = servidorQueGravaNoReenvio(juridica, denegada, [{ ...denegada, id: 'nota-denegada-2', numero: '651' }])
+  const leituraNormal = acoes.previsualizarNfePropriaAction
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => (++leituras === 2 ? ({ ok: false, error: 'sem resposta' }) as PreviaNfe : leituraNormal()) }
+  const { container, click } = await abrirPainel()
+  await digitar(campo(container, 'corr-ie-numero')!, '444555666')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.match(textoDaTela(container), /Nota nº 651/)
+  assert.match(textoDaTela(container), FRASE_DA_RELEITURA)
+  assert.equal(botao(container, /^Salvar e emitir a nova nota/)?.disabled, true)
+  await click(/^Salvar e emitir a nova nota/)
+  assert.equal(envios.length, 1)
+})
 
 // ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
 // O texto muda por quem grava a numeração: o servidor manda `podeGravarNumeracao` na prévia e a tela só o lê.

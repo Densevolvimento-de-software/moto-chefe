@@ -36,6 +36,8 @@ const ROTULO_PAGAMENTO: Record<string, string> = {
   CartaoDeDebito: 'Cartão de débito',
 }
 
+const AVISO_SEM_RELEITURA = 'A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.'
+
 const ORIGENS: [string, string][] = [
   ['0', '0 — Nacional'],
   ['1', '1 — Estrangeira, importação direta'],
@@ -96,6 +98,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
+  // A releitura da prévia falhou depois do reenvio recusado: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
+  const [cadastroSemReler, setCadastroSemReler] = useState(false)
 
   function carregar(abrirRecusa: boolean) {
     setErro('')
@@ -103,6 +107,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       const r = await previsualizarNfePropriaAction(motoId)
       if (!r.ok) { setErro(r.error); return }
       setPrevia(r)
+      setCadastroSemReler(false)
       setFicha(r.ficha ? null : r.sugestao)
       setRenave(r.exigeRenave ? r.renave : null)
       setRenaveOrigem(r.renaveOrigem)
@@ -192,8 +197,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
         : await corrigirEReenviarNfAction(motoId, c)
       // O servidor gravou a correção antes de transmitir: a recusa seguinte parte do cadastro gravado, não do da abertura (#991).
-      if (r.nota && ehRecusada(r.nota.status)) await relerPrevia().catch(() => undefined)
+      const releu = !r.nota || !ehRecusada(r.nota.status) || await relerPrevia().then(p => p.ok, () => false)
+      setCadastroSemReler(!releu)
       setTransmitindo(false)
+      if (!releu) setErroCorrecao(AVISO_SEM_RELEITURA)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
     })
@@ -281,7 +288,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       <Resultado
         podeAdministrar={podeAdministrar}
         papel={papel}
-        r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
+        r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} cadastroSemReler={cadastroSemReler} pending={pending}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
         onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
@@ -679,13 +686,14 @@ function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: Not
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
+function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
   r: { nota: NotaResumo; erro?: string }
   podeAdministrar: boolean
   papel: string
   teste: boolean
   previa: Previa | null
   erroCorrecao: string | null
+  cadastroSemReler: boolean
   difal: EntradaDifal
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
   renave: DadosRenave | null
@@ -750,7 +758,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     <NfeRecusa
       // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
       key={`${nota.id}-${nota.motivoStatus}`}
-      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
+      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler} podeAdministrar={podeAdministrar}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />
