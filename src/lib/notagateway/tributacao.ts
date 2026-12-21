@@ -17,7 +17,7 @@ export type TributacaoNota = {
   cest: string
   origem: string
   cstIcms: string
-  /** Só a venda interestadual destaca ICMS (alíquota e base). */
+  /** Sem edição, só a venda interestadual destaca ICMS (alíquota e base). Com a edição da nota (#843), a interna também, quando o código pede (CST 00). */
   aliquotaIcms: string | null
   cstPis: string
   aliquotaPis: string | null
@@ -46,7 +46,7 @@ export function origemDeSaida(origemEntrada: string | null | undefined): string 
 }
 
 /** O que a escolha lê da venda: o destino (UF do emitente e do comprador) e a ficha da moto. */
-type VendaParaTributar = VendaParaDifal & { moto: Pick<DadosVendaMoto['moto'], 'ncm' | 'cest' | 'origem'> }
+export type VendaParaTributar = VendaParaDifal & { moto: Pick<DadosVendaMoto['moto'], 'ncm' | 'cest' | 'origem'> }
 
 export function tributacaoDaNota(venda: VendaParaTributar, regra: RegraSaida): TributacaoNota {
   const interestadual = ehInterestadual(venda)
