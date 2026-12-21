@@ -126,6 +126,10 @@ export const ORIGENS: readonly (readonly [string, string])[] = [
 
 export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor === v)
 
+/** O valor como a tela o mostra: a origem com o nome e o campo vazio dito por extenso. O cartão, a recusa e o log da NF usam esta. */
+export const valorParaTela = (campo: CampoEditavel, valor: string): string =>
+  campo === 'origem' ? (ORIGENS.find(([v]) => v === valor)?.[1] ?? valor) : (valor || 'vazio')
+
 type Leitura = { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo?: CampoEditavel }
 type Campo = { ok: true; valor: string } | { ok: false; erro: string }
 
