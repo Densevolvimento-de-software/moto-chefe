@@ -278,3 +278,18 @@ export function normalizarCest(bruto: string): { ok: true; cest: string | null }
   if (cest && cest.length !== 7) return { ok: false, error: 'CEST precisa ter 7 dígitos (ou ficar vazio)' }
   return { ok: true, cest: cest || null }
 }
+
+/**
+ * NCM: 8 dígitos, com ou sem máscara. Vazio também é recusado: quem aceita campo
+ * vazio (cadastro da peça) confere isso antes de chamar.
+ */
+export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: false; error: string } {
+  const ncm = bruto.replace(/\D/g, '')
+  if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
+  return { ok: true, ncm }
+}
+
+/** Origem da mercadoria (`orig`): um dígito de 0 a 8. */
+export function origemValida(origem: string): boolean {
+  return /^[0-8]$/.test(origem)
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest } from './nfe-fiscal'
+import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest, normalizarNcm, origemValida } from './nfe-fiscal'
 
 // <det> reais, copiados de notas que o Radar Fiscal já baixou da SEFAZ.
 // O primeiro é a moto GIGA da Q.P.A (a fábrica): ICMS-ST já recolhido por ela,
@@ -88,6 +88,23 @@ test('normalizarCest aceita 7 dígitos, com ou sem máscara, e vazio vira nulo',
 test('normalizarCest recusa quantidade de dígitos diferente de 7', () => {
   assert.equal(normalizarCest('26001').ok, false)
   assert.equal(normalizarCest('260010012').ok, false)
+})
+
+test('normalizarNcm aceita 8 dígitos, com ou sem máscara, e devolve só os dígitos', () => {
+  assert.deepEqual(normalizarNcm('87141000'), { ok: true, ncm: '87141000' })
+  assert.deepEqual(normalizarNcm('8714.10.00'), { ok: true, ncm: '87141000' })
+  assert.deepEqual(normalizarNcm('  8714 1000 '), { ok: true, ncm: '87141000' })
+})
+
+test('normalizarNcm recusa vazio e quantidade de dígitos diferente de 8, com a frase da emissão', () => {
+  for (const ruim of ['', '  ', '8714100', '871410000', '00']) {
+    assert.deepEqual(normalizarNcm(ruim), { ok: false, error: 'NCM precisa ter 8 dígitos' }, `"${ruim}"`)
+  }
+})
+
+test('origemValida aceita um dígito de 0 a 8 e recusa o resto', () => {
+  for (const o of ['0', '1', '2', '8']) assert.equal(origemValida(o), true, o)
+  for (const o of ['', '9', '12', 'a', ' 2']) assert.equal(origemValida(o), false, `"${o}"`)
 })
 
 test('lê o tpPint do veicProd da nota de entrada; sem veicProd fica vazio', () => {
