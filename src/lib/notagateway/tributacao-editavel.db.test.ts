@@ -981,3 +981,137 @@ test('#847 Conta B em "Editar CEST" e "Salvar ficha" da moto da Conta A recebe a
   assert.deepEqual(fichaDaA, await actions.salvarFichaMotoAction(randomUUID(), FICHA_NOVA))
   assert.deepEqual(await fichaERegra(a), antes)
 })
+
+// #845: o registro "Emitiu NF" de cada envio lista o que a nota levou de diferente do padrão da regra e da ficha.
+type RegistroDoEnvio = { usuario_id: string; grupo_id: string; conta_id: string; detalhe: Record<string, unknown> }
+/** Os registros nf_emitida da venda, do mais antigo ao mais novo (cada um grava numa transação própria). */
+const registrosDoEnvio = (f: Cenario) =>
+  rows<RegistroDoEnvio>(sql`select usuario_id, grupo_id, conta_id, detalhe from log_acoes
+    where tipo = 'nf_emitida' and detalhe->>'vendaId' = ${f.saleId} order by criado_em, id`)
+const idDe = (u: object) => (u as { id: string }).id
+/** Os 5 campos de `CINCO` contra o que a regra e a ficha da fixture dão (Venda, 5102, 87116000, sem CEST, origem 0). */
+const DOS_CINCO = [
+  { campo: 'naturezaOperacao', de: 'Venda', para: 'Venda de moto elétrica' },
+  { campo: 'cfop', de: '5102', para: '5101' },
+  { campo: 'ncm', de: '87116000', para: '87116010' },
+  { campo: 'cest', de: '', para: '2100100' },
+  { campo: 'origem', de: '0', para: '2' },
+]
+const SO_O_NCM = [{ campo: 'ncm', de: '87116000', para: CINCO.ncm }]
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#845: ${papel} emite com os 5 campos editados e o registro do envio traz os 5, com o padrão e o valor da nota (cenário 1)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    network<Payload>()
+    const r = await transmitir(f, CINCO)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    const registros = await registrosDoEnvio(f)
+    assert.equal(registros.length, 1)
+    assert.deepEqual([registros[0].usuario_id, registros[0].grupo_id, registros[0].conta_id], [idDe(user), f.grupoId, f.contaId])
+    assert.deepEqual(registros[0].detalhe.alteracoes, DOS_CINCO)
+  })
+}
+
+test('#845: campo igual ao padrão não entra no registro; só o que difere (cenário 2)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  network<Payload>()
+  assert.equal((await transmitir(f, { cfop: '5102', ncm: CINCO.ncm })).ok, true)
+  assert.deepEqual((await registrosDoEnvio(f)).map(r => r.detalhe.alteracoes), [SO_O_NCM])
+})
+
+test('#845: sem edição, com a chave ligada ou desligada, o registro do envio é o de hoje, sem a lista (cenário 3)', async () => {
+  network<Payload>()
+  for (const chave of [false, true]) {
+    const f = await fixture({ chave })
+    user = f.user
+    assert.equal((await transmitir(f)).ok, true)
+    const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+    const [{ id: notaId }] = await notas(f)
+    const registros = await registrosDoEnvio(f)
+    assert.equal(registros.length, 1)
+    assert.deepEqual(registros[0].detalhe,
+      { origem: 'mova', notaId, vendaId: f.saleId, numeroVenda: numero, numeroNf: '9001', ambiente: 'Homologacao', status: 'Autorizada', motivoStatus: null }, `chave ${chave}`)
+  }
+})
+
+test('#845: a recusa 4xx da Nota Gateway também registra o que a nota levou de diferente (cenário 4)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  network<Payload>({ status: 400, corpo: 'corpo de teste' })
+  const r = await transmitir(f, { ncm: CINCO.ncm })
+  assert.equal(r.ok, false)
+  const registros = await registrosDoEnvio(f)
+  assert.deepEqual(registros.map(r => [r.detalhe.status, r.detalhe.alteracoes]), [['Negada', SO_O_NCM]])
+})
+
+test('#845: no reenvio, cada envio guarda a sua lista, com o padrão da regra daquele momento; o registro do reenvio fica sem lista (cenário 5)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  net.responder = (metodo, caminho) => (metodo === 'POST' && caminho.endsWith('/nf-e') ? new Response('corpo de teste', { status: 400 }) : undefined)
+  assert.equal((await transmitir(f, { ncm: CINCO.ncm })).ok, false)
+  // A regra muda no meio do caminho: o "de" do 2º envio é o CFOP novo da regra.
+  net.responder = undefined
+  await db.execute(sql`update regras_fiscais_saida set cfop_interno = '5405' where grupo_id = ${f.grupoId}`)
+  const r = await transmitir(f, { cfop: '6102' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const registros = await registrosDoEnvio(f)
+  assert.deepEqual(registros.map(r => [r.detalhe.etapa ?? null, r.detalhe.status ?? null, r.detalhe.alteracoes ?? null]), [
+    [null, 'Negada', SO_O_NCM],
+    ['reenvio', null, null],
+    [null, 'Autorizada', [{ campo: 'cfop', de: '5405', para: '6102' }]],
+  ])
+})
+
+test('#845: o vendedor emite sem edição, ou com edição igual ao padrão, e o registro sai sem lista, no nome dele (cenário 6)', async () => {
+  network<Payload>()
+  for (const tributacao of [undefined, { cfop: '5102' }]) {
+    const f = await fixture({ chave: true })
+    user = await entrar(f, 'vendedor')
+    assert.equal((await transmitir(f, tributacao)).ok, true, JSON.stringify(tributacao))
+    const registros = await registrosDoEnvio(f)
+    assert.deepEqual(registros.map(r => [r.usuario_id, 'alteracoes' in r.detalhe]), [[idDe(user), false]], JSON.stringify(tributacao))
+  }
+})
+
+test('#845: edição recusada (NCM inválido, ou forjada pelo vendedor) não registra envio, porque nada foi enviado (cenário 7)', async () => {
+  const f = await fixture({ chave: true })
+  const net = network<Payload>()
+  user = f.user
+  assert.equal(erroDe(await transmitir(f, { ncm: '8711601' })), 'NCM precisa ter 8 dígitos')
+  user = await entrar(f, 'vendedor')
+  assert.equal(erroDe(await transmitir(f, { ncm: CINCO.ncm })), 'A tributação da nota é alterada pela administração.')
+  assert.deepEqual([net.payloads.length, (await registrosDoEnvio(f)).length], [0, 0])
+})
+
+test('#845: o registro do envio fica na Conta da nota, e a tela de outra Conta não o traz (cenário 9)', async () => {
+  const { listarLog } = await import('@/lib/queries/log-acoes')
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  network<Payload>()
+  user = a.user
+  assert.equal((await transmitir(a, { ncm: CINCO.ncm })).ok, true)
+  user = b.user
+  assert.equal((await transmitir(b, { cfop: '6102' })).ok, true)
+  const periodo = { de: '2000-01-01', ate: '2999-12-31' }
+  const vendasNoLog = async (contaId: string) =>
+    (await listarLog({ contaId, ...periodo })).filter(e => e.tipo === 'nf_emitida').map(e => [e.detalhe?.vendaId, e.contaId, e.detalhe?.alteracoes])
+  assert.deepEqual(await vendasNoLog(a.contaId), [[a.saleId, a.contaId, SO_O_NCM]])
+  assert.deepEqual(await vendasNoLog(b.contaId), [[b.saleId, b.contaId, [{ campo: 'cfop', de: '5102', para: '6102' }]]])
+})
+
+test('#845, #552: moto comprada por outro grupo da Conta: o registro leva o padrão da regra do grupo que emite, na mesma Conta (cenário 10)', async () => {
+  const f = await fixture()
+  const entrada = await outroGrupo(f.contaId, { chave: true, natureza: 'Venda pelo emissor' })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+  user = f.user
+  network<Payload>()
+  const r = await transmitir(f, { naturezaOperacao: 'Venda de moto elétrica' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const registros = await registrosDoEnvio(f)
+  assert.deepEqual(registros.map(r => [r.grupo_id, r.conta_id, r.detalhe.alteracoes]),
+    [[entrada.grupoId, f.contaId, [{ campo: 'naturezaOperacao', de: 'Venda pelo emissor', para: 'Venda de moto elétrica' }]]])
+})

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
   aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota,
+  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 
 // Dados fictícios.
@@ -574,4 +574,13 @@ test('avisosDaTributacao não avisa quando a alíquota está lá (inclusive 0) o
     assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstPis, aliquotaPis: '', cstIpi, aliquotaIpi: '' }, CONTEXTO), [], `${cstPis} ${cstIpi}`)
   }
   assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstIpi: null, aliquotaIpi: '' }, CONTEXTO), [], 'regra sem IPI')
+})
+
+test('valorParaTela: a origem com o nome, o campo vazio por extenso e o padrão nulo como vazio (#845)', () => {
+  assert.equal(valorParaTela('origem', '2'), '2 — Estrangeira, adquirida no mercado interno')
+  assert.equal(valorParaTela('origem', '9'), '9', 'código fora da tabela aparece como veio')
+  assert.equal(valorParaTela('cest', ''), 'vazio')
+  assert.equal(valorParaTela('cfop', '5102'), '5102')
+  assert.equal(valorParaTela('ncm', null), 'vazio')
+  assert.equal(valorParaTela('origem', null), 'vazio')
 })
