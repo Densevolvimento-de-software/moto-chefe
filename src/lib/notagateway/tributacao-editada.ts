@@ -101,9 +101,15 @@ const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   aliquotaIcms: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaIcms),
 }
 
-/** Campos lidos como percentual: "4.00" e "4" são o mesmo valor, e vazio (sem percentual) não é 0. */
-const CAMPOS_PERCENTUAIS = ['aliquotaIcms'] as const satisfies readonly CampoEditavel[]
-const ehPercentual = (campo: CampoEditavel) => (CAMPOS_PERCENTUAIS as readonly CampoEditavel[]).includes(campo)
+/**
+ * Como `camposMudados` compara cada campo: o percentual pelo número ("4.00" e "4" são o mesmo valor, e vazio, sem percentual, não é 0),
+ * o resto pelo texto. É `Record` para o TypeScript cobrar a classificação de todo campo novo: esquecer um percentual aqui faria
+ * "0.6500" contra "0.65" virar mudança.
+ */
+const TIPO_DO_CAMPO: Record<CampoEditavel, 'texto' | 'percentual'> = {
+  naturezaOperacao: 'texto', cfop: 'texto', ncm: 'texto', cest: 'texto', origem: 'texto', cstIcms: 'texto', aliquotaIcms: 'percentual',
+}
+const ehPercentual = (campo: CampoEditavel) => TIPO_DO_CAMPO[campo] === 'percentual'
 
 /**
  * Lê o que o navegador mandou: só os campos editáveis, por nome, e confere cada um. O resto do objeto nunca chega à nota (#891).
