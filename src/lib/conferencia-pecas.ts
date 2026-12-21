@@ -74,7 +74,8 @@ export function resumoDaLinha(l: LinhaConferencia, loja: string, nomePeca?: stri
 /** Linhas prontas para o servidor; quem chama confere antes que nenhuma tem problema. */
 export function paraGravacao(linhas: LinhaConferencia[]): LinhaEntradaPeca[] {
   return linhas.filter(l => l.destino !== 'ignorar').map(l => {
-    const base = { codigo: l.item.codigo, nomeXml: l.item.nomeXml, quantidade: numero(l.quantidade), custoUnitario: l.item.custoUnitario }
+    const { ncm, cest, origem } = l.item
+    const base = { codigo: l.item.codigo, nomeXml: l.item.nomeXml, quantidade: numero(l.quantidade), custoUnitario: l.item.custoUnitario, fiscal: { ncm, cest, origem } }
     return l.destino === 'nova'
       ? { ...base, nova: { nome: l.nome.trim(), valor: Number(l.preco) } }
       : { ...base, pecaId: l.pecaId }

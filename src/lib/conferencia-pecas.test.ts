@@ -4,8 +4,11 @@ import { linhaInicial, problemaDaLinha, avisoDaLinha, resumoDaLinha, paraGravaca
 
 const item = (p: Partial<{ quantidade: number; unidade: string }> = {}) => ({
   codigo: '26302', nomeXml: 'CAPACETE AZUL &amp; PRETO', nomeLegivel: 'CAPACETE AZUL & PRETO', unidade: p.unidade ?? 'PECAS',
-  quantidade: p.quantidade ?? 2, quantidadeInteira: Number.isInteger(p.quantidade ?? 2) && (p.quantidade ?? 2) > 0, custoUnitario: 32.61, ncm: '65069900',
+  quantidade: p.quantidade ?? 2, quantidadeInteira: Number.isInteger(p.quantidade ?? 2) && (p.quantidade ?? 2) > 0, custoUnitario: 32.61, ncm: '65069900', cest: '', origem: '1',
 })
+
+// NCM, CEST e origem do item seguem na linha de gravação (#992).
+const FISCAL = { ncm: '65069900', cest: '', origem: '1' }
 
 test('linha com sugestão começa no catálogo; sem sugestão, como peça nova com o nome legível', () => {
   assert.deepEqual(linhaInicial(item(), 'p1'), { item: item(), quantidade: '2', destino: 'catalogo', pecaId: 'p1', nome: '', preco: '' })
@@ -47,8 +50,8 @@ test('para gravar: pula "não dar entrada", converte quantidade e preço, e mand
   const cat = { ...linhaInicial(item({ quantidade: 4 }), 'p1') }
   const fora = { ...linhaInicial(item(), null), destino: 'ignorar' as const }
   assert.deepEqual(paraGravacao([nova, cat, fora]), [
-    { codigo: '26302', nomeXml: 'CAPACETE AZUL &amp; PRETO', quantidade: 2, custoUnitario: 32.61, nova: { nome: 'Capacete azul', valor: 79.9 } },
-    { codigo: '26302', nomeXml: 'CAPACETE AZUL &amp; PRETO', quantidade: 4, custoUnitario: 32.61, pecaId: 'p1' },
+    { codigo: '26302', nomeXml: 'CAPACETE AZUL &amp; PRETO', quantidade: 2, custoUnitario: 32.61, fiscal: FISCAL, nova: { nome: 'Capacete azul', valor: 79.9 } },
+    { codigo: '26302', nomeXml: 'CAPACETE AZUL &amp; PRETO', quantidade: 4, custoUnitario: 32.61, fiscal: FISCAL, pecaId: 'p1' },
   ])
 })
 
