@@ -331,7 +331,8 @@ Mão de obra do catálogo de uma Rede, cobrada numa OS. Grupos e lojas da mesma 
 o catálogo e o preço de cada serviço. O nome e o valor registrados numa OS preservam seu histórico.
 
 **Peça**:
-Item do catálogo de peças e acessórios, com quantidade em estoque.
+Item do catálogo de peças e acessórios, com quantidade em estoque e, para a nota fiscal, NCM, CEST (opcional) e
+origem. Vêm da última nota de entrada por XML; o NCM e o CEST também se corrigem no cadastro.
 
 **Venda de peça**:
 Venda de balcão de peças e acessórios, sem nota fiscal.

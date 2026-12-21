@@ -12,9 +12,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CurrencyInput } from '@/components/ui/currency-input'
+import { normalizarFiscalDoCadastro } from '@/lib/nfe-fiscal'
 import { criarPecaAction, atualizarPecaAction, type PecaInput } from '../actions'
 
-type PecaInicial = { id: string; nome: string; valor: string; quantidadeEstoque: number }
+/** `ncm` e `cest` só existem na peça lida do catálogo (Editar); a recém-criada não os traz. */
+type PecaInicial = { id: string; nome: string; valor: string; quantidadeEstoque: number; ncm?: string | null; cest?: string | null }
 
 type Props = {
   /** Sem trigger o form vira controlado por quem chama — ver `open`/`onOpenChange`. */
@@ -44,13 +46,13 @@ type Props = {
   estoqueInicial?: boolean
 }
 
-type FormState = { nome: string; valor: string; quantidadeEstoque: string }
+type FormState = { nome: string; valor: string; quantidadeEstoque: string; ncm: string; cest: string }
 
-const FORM_VAZIO: FormState = { nome: '', valor: '', quantidadeEstoque: '0' }
+const FORM_VAZIO: FormState = { nome: '', valor: '', quantidadeEstoque: '0', ncm: '', cest: '' }
 
 function paraFormState(p?: PecaInicial, nomeInicial?: string): FormState {
   if (!p) return { ...FORM_VAZIO, nome: nomeInicial ?? '' }
-  return { nome: p.nome, valor: p.valor, quantidadeEstoque: String(p.quantidadeEstoque) }
+  return { nome: p.nome, valor: p.valor, quantidadeEstoque: String(p.quantidadeEstoque), ncm: p.ncm ?? '', cest: p.cest ?? '' }
 }
 
 export function PecaForm({
@@ -97,11 +99,18 @@ export function PecaForm({
     // número lido na abertura apagaria uma venda feita nesse meio-tempo.
     const quantidadeEstoque = estoqueInicial && lojaEstoque && form.quantidadeEstoque ? Number(form.quantidadeEstoque) : 0
     const estoqueMudou = !pecaInicial || quantidadeEstoque !== pecaInicial.quantidadeEstoque
+    // NCM e CEST: só no Editar e só se mudaram, pelo mesmo motivo do estoque (uma nota de entrada pode tê-los gravado desde a abertura).
+    const fiscalMudou = !!pecaInicial && (form.ncm !== (pecaInicial.ncm ?? '') || form.cest !== (pecaInicial.cest ?? ''))
+    if (fiscalMudou) {
+      const fiscal = normalizarFiscalDoCadastro(form.ncm, form.cest)
+      if (!fiscal.ok) { toast.error(fiscal.error); return }
+    }
     const input: PecaInput = {
       nome: form.nome,
       valor: form.valor ? parseFloat(form.valor) : 0,
       quantidadeEstoque,
       lojaId: estoqueMudou ? lojaEstoque?.id ?? null : null,
+      ...(fiscalMudou ? { fiscal: { ncm: form.ncm, cest: form.cest } } : {}),
     }
     setLoading(true)
     try {
@@ -163,6 +172,16 @@ export function PecaForm({
                 value={form.quantidadeEstoque}
                 onChange={e => setCampo('quantidadeEstoque', e.target.value)}
               />
+            </div>}
+            {isEdit && <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="peca-ncm">NCM</Label>
+                <Input id="peca-ncm" inputMode="numeric" value={form.ncm} onChange={e => setCampo('ncm', e.target.value)} placeholder="87141000" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="peca-cest">CEST (opcional)</Label>
+                <Input id="peca-cest" inputMode="numeric" value={form.cest} onChange={e => setCampo('cest', e.target.value)} placeholder="2800100" />
+              </div>
             </div>}
           </div>
 
