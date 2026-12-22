@@ -32,7 +32,13 @@ type Modelo = {
 type Loja = { id: string; nome: string; tipo?: string }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
-export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
+type EntradaFormProps = {
+  modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[]
+  /** Quem tem o lápis (podeEditarLapis) muda o preço de venda da peça existente na conferência; os outros papéis só o veem. */
+  podeMudarPreco: boolean
+}
+
+export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [], podeMudarPreco }: EntradaFormProps) {
   const [modo, setModo] = useState<'manual' | 'planilha'>('planilha')
 
   const [notaFiscal, setNotaFiscal] = useState('')
@@ -740,6 +746,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                     pecas={conferencia.pecas}
                     sugestoes={conferencia.sugestoes}
                     lojaNome={lojaDestino?.nome ?? 'loja'}
+                    podeMudarPreco={podeMudarPreco}
                   />
                 </>
               )}
@@ -768,7 +775,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           )}
         </form>
         {/* Fora do form das motos: tem gravação própria (#519). */}
-        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojaDestino?.nome ?? 'loja'} lojaEhCd={ehLojaCd(lojaDestino?.tipo)} />
+        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojaDestino?.nome ?? 'loja'} lojaEhCd={ehLojaCd(lojaDestino?.tipo)} podeMudarPreco={podeMudarPreco} />
         </div>
       )}
 

@@ -1,11 +1,12 @@
-// Conferência das peças da nota (#993): o campo de preço de venda da peça do catálogo, com o preço atual da peça, e o aviso de
-// nota de remessa. A tela roda de verdade (ConferenciaPecas com o estado das linhas, como a entrada), sem mock.
+// Conferência das peças da nota (#993): o campo de preço de venda da peça do catálogo, com o preço atual da peça, só para quem
+// tem o lápis (sem ele, o preço atual aparece como texto), e o aviso de nota de remessa. A tela roda de verdade (ConferenciaPecas
+// com o estado das linhas, como a entrada), sem mock.
 import { createElement, useState } from 'react'
 import test, { after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, escolher } from '@/test/eventos-dom'
-import { linhaInicial, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import { linhaInicial, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -28,7 +29,7 @@ afterEach(async () => {
 // Estado das linhas fora do componente, para o teste olhar o que a entrada mandaria ao servidor.
 let linhasAgora: LinhaConferencia[] = []
 
-async function montar(cfop = '6102') {
+async function montar(cfop = '6102', podeMudarPreco = true) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { ConferenciaPecas } = await import('./conferencia-pecas')
@@ -36,7 +37,7 @@ async function montar(cfop = '6102') {
     const [linhas, setLinhas] = useState([linhaInicial(item(cfop), 'p1', PECAS)])
     linhasAgora = linhas
     return createElement(ConferenciaPecas, {
-      linhas, pecas: PECAS, sugestoes: ['p1'], lojaNome: 'Loja Centro',
+      linhas, pecas: PECAS, sugestoes: ['p1'], lojaNome: 'Loja Centro', podeMudarPreco,
       onChange: (i: number, patch: Partial<LinhaConferencia>) => setLinhas(prev => prev.map((l, k) => k === i ? { ...l, ...patch } : l)),
     })
   }
@@ -91,4 +92,31 @@ test('nota de remessa avisa que o custo da peça não muda; nota de compra não 
   for (const desmontar of montados.splice(0)) await desmontar()
   await montar('6102')
   assert.doesNotMatch(texto(), /Nota de remessa/)
+})
+
+test('sem o lápis, a peça do catálogo mostra o preço atual só como texto: sem campo de preço, e o envio não leva `valor`', async () => {
+  await montar('6102', false)
+  const painel = document.querySelector('aside')!.textContent ?? ''
+  assert.equal(Boolean(campoDePreco()), false, 'campo de preço da peça do catálogo') // booleano: diff de elemento do JSDOM trava o teste
+  assert.doesNotMatch(texto(), /Preço de venda \(R\$\)/)
+  assert.match(painel, /Preço de venda: R\$\s90,00/)
+  assert.doesNotMatch(painel, /Atual:/)
+  assert.deepEqual(paraGravacao(linhasAgora).map(l => 'valor' in l), [false])
+
+  await escolher(seletorDePeca(), 'p2')
+  assert.equal(Boolean(campoDePreco()), false, 'campo de preço depois de trocar de peça')
+  assert.match(document.querySelector('aside')!.textContent ?? '', /Preço de venda: R\$\s120,00/)
+  assert.equal(problemaDaLinha(linhasAgora[0]), null)
+  const [linha] = paraGravacao(linhasAgora)
+  assert.equal((linha as { pecaId: string }).pecaId, 'p2')
+  assert.equal('valor' in linha, false)
+})
+
+test('sem o lápis, a peça nova segue com o campo de preço, e vai com o preço digitado', async () => {
+  await montar('6102', false)
+  await clicar(radio('Cadastrar peça nova'))
+  assert.ok(campoDePreco(), 'campo de preço da peça nova')
+  await digitar(campoDePreco()!, '7700')
+  const [linha] = paraGravacao(linhasAgora)
+  assert.equal((linha as { nova: { valor: number } }).nova.valor, 77)
 })

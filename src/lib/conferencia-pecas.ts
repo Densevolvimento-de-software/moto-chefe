@@ -21,7 +21,7 @@ export type LinhaConferencia = {
   preco: string
   /** Preço de venda que a peça do catálogo escolhida tinha ao abrir a conferência; vazio sem peça escolhida. */
   precoAtual: string
-  /** Preço de venda digitado para a peça do catálogo (#993); começa igual ao atual, e só o que mudar vai para o servidor. */
+  /** Preço de venda digitado para a peça do catálogo (#993); começa igual ao atual, e só o que mudar vai para o servidor. Sem o lápis a tela não tem o campo: fica igual ao atual. */
   precoPeca: string
 }
 

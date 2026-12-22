@@ -26,9 +26,11 @@ type Props = {
   lojaNome: string
   /** De onde vêm as linhas; muda só os rótulos. */
   origem?: 'nota' | 'planilha'
+  /** Quem tem o lápis (podeEditarLapis, decidido pelo servidor da página). Sem ele, a peça do catálogo mostra o preço só como texto. */
+  podeMudarPreco: boolean
 }
 
-export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome, origem = 'nota' }: Props) {
+export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome, origem = 'nota', podeMudarPreco }: Props) {
   const de = origem === 'nota' ? 'da nota' : 'da planilha'
   const custo = origem === 'nota' ? 'Custo na nota' : 'Custo unitário'
   const [sel, setSel] = useState(0)
@@ -162,16 +164,19 @@ export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome,
                         </select>
                         {atual.pecaId && (
                           <>
-                            <label className="block">
-                              <span className="block text-xs text-muted-foreground mb-1">Preço de venda (R$)</span>
-                              <CurrencyInput
-                                placeholder="0,00"
-                                value={atual.precoPeca}
-                                onChange={v => onChange(sel, { precoPeca: v })}
-                              />
-                            </label>
+                            {/* Sem o lápis o campo não existe: `precoPeca` fica igual ao `precoAtual` e a linha segue sem `valor`. */}
+                            {podeMudarPreco && (
+                              <label className="block">
+                                <span className="block text-xs text-muted-foreground mb-1">Preço de venda (R$)</span>
+                                <CurrencyInput
+                                  placeholder="0,00"
+                                  value={atual.precoPeca}
+                                  onChange={v => onChange(sel, { precoPeca: v })}
+                                />
+                              </label>
+                            )}
                             <p className="text-xs text-muted-foreground">
-                              Atual: {real(atual.precoAtual || 0)}
+                              {podeMudarPreco ? 'Atual' : 'Preço de venda'}: {real(atual.precoAtual || 0)}
                               {sugestoes[sel] === atual.pecaId ? (origem === 'nota' ? '. Sugerida pelo fornecedor.' : '. Sugerida pelo nome ou pelo fornecedor.') : ''}
                             </p>
                           </>
