@@ -19,7 +19,7 @@ export async function custosDoPixDoGrupo(grupo: GrupoComConta): Promise<CustosDo
   const linhas = await db.select({ contaMcpai: openFinanceContas.contaMcpai, banco: openFinanceContas.banco, final: openFinanceContas.final, titular: openFinanceContas.titularDocumento, taxa: openFinanceContas.pixCustoTaxa, pix: openFinanceContas.pix, ausenteDesde: openFinanceContas.ausenteDesde }).from(openFinanceContas)
     .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
   const comSim = linhas.filter(l => l.pix && l.ausenteDesde === null)
-  // Conta de titular de loja de outra Rede não recebe PIX aqui (o sync a tira): fora de `comPix`, para não virar opção nem decidir "custos diferentes". Uma consulta por titular distinto, só nas contas com "Sim".
+  // Conta cujo titular guardado é loja de outra Rede não recebe PIX aqui (o sync a tira): fora de `comPix`, para não virar opção nem decidir "custos diferentes". Uma consulta por titular distinto, só nas contas com "Sim".
   const titulares = [...new Set(comSim.flatMap(l => (l.titular ? [l.titular] : [])))]
   const deOutraRede = new Set<string>()
   for (const t of titulares) if (await titularDeOutraRede(db, grupo.contaId, t)) deOutraRede.add(t)
