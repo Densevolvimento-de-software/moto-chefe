@@ -8,7 +8,7 @@ import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
 import { getUsuarioLogado } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
 import { decifrar } from '@/lib/cripto'
-import { cifrarChaveMcp } from '@/lib/chave-mcp'
+import { cifrarChaveMcp, pedeMexerNaChaveMcp } from '@/lib/chave-mcp'
 import { credencialMcpDoGrupoPorId, resumirEndpoint } from '@/lib/mcpai-credencial'
 import { rotulosDasContasDaChave } from '@/lib/mcpai'
 import { idsContasPixDoPedido } from '@/lib/pix-contas-liberadas'
@@ -225,9 +225,9 @@ function lerDadosDaEmpresa(c: Record<string, unknown>): DadosDaEmpresa {
   return dados as DadosDaEmpresa
 }
 
-/** O pedido traz URL (não em branco), remoção da chave ou a lista de IDs do PIX, mesmo vazia (que apagaria os IDs)? O campo vem do navegador: só `undefined` é "não mexi". */
+/** O pedido mexe na chave ou traz a lista de IDs do PIX, mesmo vazia (que apagaria os IDs)? Na lista, só `undefined` é "não mexi". */
 const pedeMexerNaUrlOuNosIds = (d: Pick<GrupoInput, 'mcpaiEndpointUrl' | 'mcpaiRemover' | 'mcpaiContasPix'>) =>
-  !!d.mcpaiRemover || String(d.mcpaiEndpointUrl ?? '').trim() !== '' || d.mcpaiContasPix !== undefined
+  pedeMexerNaChaveMcp(d) || d.mcpaiContasPix !== undefined
 
 function lerCnpjsEditados(brutos: unknown): { id: string; dados: DadosDaEmpresa }[] {
   if (!Array.isArray(brutos)) throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)

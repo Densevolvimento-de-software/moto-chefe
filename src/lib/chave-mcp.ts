@@ -12,12 +12,17 @@ export function cifrarUrlMcp(url: string): string {
   return cifrar(url)
 }
 
-/**
- * `undefined` = não mexer na coluna; `null` = apagar; string = novo valor cifrado. Campo em branco é "não mexi",
- * porque o valor nunca volta para a tela.
- */
-export function cifrarChaveMcp(dados: { mcpaiRemover?: boolean; mcpaiEndpointUrl?: string }): string | null | undefined {
+type PedidoDaChave = { mcpaiRemover?: boolean; mcpaiEndpointUrl?: string }
+
+/** A URL do pedido sem espaços nas pontas. O campo vem do navegador: `String(...)` aguenta um valor forjado que não é texto. */
+const urlDoPedido = (dados: PedidoDaChave) => String(dados.mcpaiEndpointUrl ?? '').trim()
+
+/** O pedido mexe na chave? Remover, ou URL não em branco: campo em branco é "não mexi", porque o valor nunca volta para a tela. */
+export const pedeMexerNaChaveMcp = (dados: PedidoDaChave): boolean => !!dados.mcpaiRemover || urlDoPedido(dados) !== ''
+
+/** `undefined` = não mexer na coluna; `null` = apagar; string = novo valor cifrado. Lê a URL pela mesma `urlDoPedido` de `pedeMexerNaChaveMcp`. */
+export function cifrarChaveMcp(dados: PedidoDaChave): string | null | undefined {
   if (dados.mcpaiRemover) return null
-  const url = dados.mcpaiEndpointUrl?.trim()
+  const url = urlDoPedido(dados)
   return url ? cifrarUrlMcp(url) : undefined
 }
