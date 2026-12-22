@@ -2463,6 +2463,8 @@ test('recusa 678 e 806, vendedor: sem campo editável nem selo, a faixa e a aba 
     assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null, `${codigo}: nenhum campo editável`)
     assert.match(textoDa(painelDaAba(container)), /Para mudar a tributação, peça à administração\./, codigo)
     assert.doesNotMatch(textoDa(painelDaAba(container)), /Corrigir aqui/, codigo)
+    await irPara(container, 'ICMS')
+    assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null, `${codigo}: nenhum campo editável no ICMS`)
     await click(/^Salvar e reenviar nº 650/)
     assert.equal(chamadas[0].length, 2, `${codigo}: o reenvio do vendedor só leva a correção`)
     await act(async () => root!.unmount())

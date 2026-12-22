@@ -152,8 +152,7 @@ export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor
 
 /**
  * O valor como a tela o mostra: a origem e o código do ICMS com o nome, a alíquota com o % e o campo vazio dito por extenso (`null`
- * também é vazio). O cartão, a
- * recusa e o log da NF usam esta; o log chama com o nome gravado, por isso `campo` é texto.
+ * também é vazio). O cartão, a recusa e o log da NF usam esta; o log chama com o nome gravado, por isso `campo` é texto.
  */
 export function valorParaTela(campo: string, valor: string | null): string {
   switch (campo) {
