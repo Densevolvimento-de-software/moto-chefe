@@ -171,9 +171,14 @@ function resumoDosPrecosCopiados(d: Record<string, unknown>, grupo: string): str
 
 // O que a NF levou de diferente do padrão (#845). O detalhe guarda o nome do campo e o valor cru; a tela os traduz com o texto do
 // cartão "O que mudou". Item sem nome de campo some; campo que esta versão não conhece aparece pelo nome gravado.
+// O valor vai entre aspas, como o motivo do cancelamento: ele é texto digitado, e um " · " dentro dele imitaria outro pedaço da linha.
+// "vazio" fica sem aspas, para o texto "vazio" digitado se distinguir da palavra que diz que não há valor.
 function resumoDasAlteracoes(lista: unknown): string | null {
   if (!Array.isArray(lista)) return null
-  const valor = (campo: string, v: unknown) => (typeof v === 'string' || v === null ? valorParaTela(campo, v) : '?')
+  const valor = (campo: string, v: unknown) => {
+    if (typeof v !== 'string' && v !== null) return '?'
+    return v ? `“${valorParaTela(campo, v)}”` : 'vazio'
+  }
   const linhas = lista.flatMap(a => {
     if (!ehObjeto(a) || typeof a.campo !== 'string') return []
     const nome = Object.hasOwn(ROTULO_DO_CAMPO, a.campo) ? ROTULO_DO_CAMPO[a.campo as CampoEditavel] : a.campo

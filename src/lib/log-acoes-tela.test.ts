@@ -71,11 +71,21 @@ test('NF emitida com a tributação editada: a linha lista o que a nota levou, c
     { campo: 'cest', de: '2100100', para: '' },
     { campo: 'ncm', de: null, para: '87116010' },
   ])
-  assert.equal(texto, 'NF 415 da venda #30041 · Autorizada · alterado nesta nota: CFOP 5102 → 6102; '
-    + 'Origem fiscal 1 — Estrangeira, importação direta → 2 — Estrangeira, adquirida no mercado interno; CEST 2100100 → vazio; NCM vazio → 87116010')
+  assert.equal(texto, 'NF 415 da venda #30041 · Autorizada · alterado nesta nota: CFOP “5102” → “6102”; '
+    + 'Origem fiscal “1 — Estrangeira, importação direta” → “2 — Estrangeira, adquirida no mercado interno”; CEST “2100100” → vazio; NCM vazio → “87116010”')
   assert.doesNotMatch(texto, /cfop|origem|cest|ncm|undefined|null/, 'o nome interno do campo não aparece')
   const homologacao = resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Negada', ambiente: 'Homologacao', alteracoes: [{ campo: 'natureza', de: 'a', para: 'b' }, { campo: 'naturezaOperacao', de: 'Venda', para: 'Venda de moto elétrica' }] } }))
-  assert.equal(homologacao, 'NF 415 da venda #30041 · Negada · homologação · alterado nesta nota: natureza a → b; Natureza da operação Venda → Venda de moto elétrica')
+  assert.equal(homologacao, 'NF 415 da venda #30041 · Negada · homologação · alterado nesta nota: natureza “a” → “b”; Natureza da operação “Venda” → “Venda de moto elétrica”')
+})
+
+test('NF emitida: o texto digitado vai entre aspas, e um " · " dentro dele não vira outro pedaço da linha (#845)', () => {
+  const nf = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
+  const imitacao = 'Venda · homologação · pelo Bling'
+  assert.equal(nf([{ campo: 'naturezaOperacao', de: 'Venda', para: imitacao }]),
+    'NF 415 da venda #30041 · Autorizada · alterado nesta nota: Natureza da operação “Venda” → “Venda · homologação · pelo Bling”')
+  // "vazio" sem aspas é a palavra da tela; o texto "vazio" digitado leva aspas e se distingue dela.
+  assert.equal(nf([{ campo: 'naturezaOperacao', de: 'vazio', para: 'x' }, { campo: 'cest', de: '2100100', para: '' }]),
+    'NF 415 da venda #30041 · Autorizada · alterado nesta nota: Natureza da operação “vazio” → “x”; CEST “2100100” → vazio')
 })
 
 test('NF emitida: lista vazia ou malformada não quebra a linha; só o item sem nome de campo some (#845)', () => {
@@ -84,11 +94,11 @@ test('NF emitida: lista vazia ou malformada não quebra a linha; só o item sem 
   const com = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
   for (const lixo of [[], 'x', 7, {}, [{}], [null], [{ campo: 5, de: 'a', para: 'b' }], [[]]]) assert.equal(com(lixo), antiga, JSON.stringify(lixo))
   // Campo que esta versão não conhece (de uma lista que cresceu depois) aparece pelo nome gravado, e valor fora do texto vira "?".
-  assert.equal(com([{ campo: 'xpto', de: null, para: '1' }]), `${antiga} · alterado nesta nota: xpto vazio → 1`)
-  assert.equal(com([{ campo: 'cfop', de: 5102 }, { campo: 'ncm', de: '87116000', para: '87116010' }]), `${antiga} · alterado nesta nota: CFOP ? → ?; NCM 87116000 → 87116010`)
-  assert.equal(com([{}, { campo: 'cfop', de: '5102', para: '6102' }]), `${antiga} · alterado nesta nota: CFOP 5102 → 6102`)
+  assert.equal(com([{ campo: 'xpto', de: null, para: '1' }]), `${antiga} · alterado nesta nota: xpto vazio → “1”`)
+  assert.equal(com([{ campo: 'cfop', de: 5102 }, { campo: 'ncm', de: '87116000', para: '87116010' }]), `${antiga} · alterado nesta nota: CFOP ? → ?; NCM “87116000” → “87116010”`)
+  assert.equal(com([{}, { campo: 'cfop', de: '5102', para: '6102' }]), `${antiga} · alterado nesta nota: CFOP “5102” → “6102”`)
   // Nome do protótipo não é rótulo: aparece como veio.
-  assert.equal(com([{ campo: 'constructor', de: 'a', para: 'b' }]), `${antiga} · alterado nesta nota: constructor a → b`)
+  assert.equal(com([{ campo: 'constructor', de: 'a', para: 'b' }]), `${antiga} · alterado nesta nota: constructor “a” → “b”`)
 })
 
 test('mudança de permissão usa o texto da tela de usuários, não o nome do campo (#620)', () => {
