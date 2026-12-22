@@ -62,6 +62,18 @@ export const codigoIcmsPedeAliquota = (codigo: string): boolean => CODIGOS_ICMS.
  */
 export const icmsUsaAliquota = (cst: string, exigeDifal: boolean): boolean => codigoIcmsPedeAliquota(cst) || exigeDifal
 
+/** Um campo de código e o campo da alíquota que ele decide. */
+type ParDeCodigo = { cst: CampoEditavel; aliquota: CampoEditavel }
+
+/**
+ * Os pares código e alíquota. Quando o código muda, a alíquota do par vai no pedido junto, mesmo igual ao padrão: a do padrão era do código
+ * antigo, e o servidor não pode confundi-la com uma escolha (a #844 recusa o código que pede alíquota trocado sem ela). Campo de código novo
+ * entra aqui, com o campo da alíquota dele.
+ */
+export const PARES_DE_CODIGO: readonly ParDeCodigo[] = [
+  { cst: 'cstIcms', aliquota: 'aliquotaIcms' },
+]
+
 /** A lista para a tela: os códigos do regime da empresa na NG primeiro; sem regime conhecido, a ordem da lista. */
 export function ordenarCodigosIcms(regime: RegimeDoIcms | null): readonly CodigoIcms[] {
   if (!regime) return CODIGOS_ICMS

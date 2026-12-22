@@ -1,5 +1,5 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, conferirIcms, icmsUsaAliquota, lerEdicao, ROTULO_DO_CAMPO, valorParaTela,
+  camposMudados, CAMPOS_EDITAVEIS, conferirIcms, icmsUsaAliquota, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
   type CampoEditavel, type EdicaoTributacao, type PadraoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 
@@ -16,7 +16,7 @@ export type LeituraDoRascunho = {
   mudados: MudancaDeCampo[]
   /** A frase do servidor para cada campo digitado que a nota não aceita. */
   erros: Partial<Record<CampoEditavel, string>>
-  /** O que o envio leva; ausente quando nada muda, para o pedido ser o de hoje. */
+  /** O que o envio leva: o que mudou, mais a alíquota do par de cada código trocado (mesmo igual ao padrão). Ausente quando nada muda, para o pedido ser o de hoje. */
   edicao: EdicaoTributacao | undefined
   /** A nota usa alíquota do ICMS (o código pede ou a venda leva DIFAL): só então a tela mostra o campo, e o que sobrou digitado nele não vale. */
   usaAliquotaIcms: boolean
@@ -50,7 +50,13 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
   const mudados = camposMudados(padrao, edicaoDoIcms).map(m => ({
     campo: m.campo, rotulo: ROTULO_DO_CAMPO[m.campo], de: valorParaTela(m.campo, m.de), para: valorParaTela(m.campo, m.para),
   }))
-  const edicao = mudados.length ? Object.fromEntries(mudados.map(m => [m.campo, edicaoDoIcms[m.campo]])) : undefined
+  const edicao: EdicaoTributacao | undefined = mudados.length ? Object.fromEntries(mudados.map(m => [m.campo, edicaoDoIcms[m.campo]])) : undefined
+  // Só o pedido leva a alíquota igual ao padrão: o cartão ("mudados") continua só com o que mudou.
+  if (edicao) {
+    for (const { cst, aliquota } of PARES_DE_CODIGO) {
+      if (edicao[cst] !== undefined && edicao[aliquota] === undefined) edicao[aliquota] = edicaoDoIcms[aliquota] ?? lidos[aliquota] ?? padrao[aliquota]
+    }
+  }
   return { mudados, erros, edicao, usaAliquotaIcms }
 }
 
