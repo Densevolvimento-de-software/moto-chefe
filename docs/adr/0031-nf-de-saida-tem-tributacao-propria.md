@@ -43,6 +43,10 @@ Em 2026-12-21 o CST e a classificação do IBS/CBS entram na mesma lista de camp
 segue obrigatória (6 números), o CST pode ficar vazio, e quem troca só a classificação leva o CST vazio. A alíquota de IBS e CBS não existe
 no MOVA: a Nota Gateway a calcula.
 
+Em 2026-12-22 o registro do envio guarda o que mudou (#845), e o CNPJ sem regra emite quando quem administra preenche a tributação na
+própria nota, com a chave ligada (#848): natureza, CFOP, CST do ICMS, do PIS e da COFINS e classificação do IBS/CBS são obrigatórios, e
+nada grava regra. O vendedor continua parado sem regra.
+
 ## Quando revisar
 
 Se as edições se repetirem para o mesmo CNPJ (sinal de regra errada) ou quando a doc de IBS/CBS chegar.
