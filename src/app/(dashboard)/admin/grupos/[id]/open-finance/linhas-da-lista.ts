@@ -1,7 +1,7 @@
 // Regra pura da lista de contas do Open Finance do grupo (#634, PR3a-2 B): o que a tela escreve em cada linha. Sem banco: a casca
 // entrega as linhas guardadas e o que o MOVA sabe de cada CNPJ. O que sai daqui vai ao navegador, então só leva texto já pronto
 // (nunca a URL, o número inteiro da conta nem o id dela no mcp.ai).
-import { percentualDoPix } from '@/lib/custo-pix'
+import { finalDaConta, percentualDoPix } from '@/lib/custo-pix'
 import { dataEAsHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
@@ -74,6 +74,7 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
   const linhas: LinhaDaTela[] = contas.map(c => {
     const conhecido = c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined
     const trava = travasPorLinha.get(c.id) ?? SEM_TRAVAS
+    const final = finalDaConta(c)
     const situacao: ContaDoGrupo = { ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null }
     const estado = estadoDaConta(situacao)
     // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela. Na sumida o "Não" grava mesmo na pergunta que outro grupo tem em "Sim" (`respostaDoPedido`): não há texto de trava.
@@ -81,7 +82,7 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
     const soNao = soAceitaNao(situacao) ? soNaoDaConta(c) : null
     return {
       id: c.id,
-      rotulo: `${c.banco} · ${TIPO[c.tipo]}${c.final ? ` · final ${c.final}` : ''}`,
+      rotulo: `${c.banco} · ${TIPO[c.tipo]}${final ? ` · ${final}` : ''}`,
       sumiuEm: c.ausenteDesde ? diaBrt(c.ausenteDesde) : null,
       ...titularDaTela(c.titularDocumento, conhecido),
       estado,

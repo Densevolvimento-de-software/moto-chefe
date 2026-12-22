@@ -156,8 +156,8 @@ test('conta de outro CNPJ cadastrada pelo item_id (liberação ligada) vai ao bl
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(ids(r.contas), ['c-grupo'])
-  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj, numero: c.numero, saldo: c.saldo })), [
-    { id: 'c-outra', cnpj: cnpjOutro, numero: '1', saldo: { valor: '1234.56', tempoReal: true, atualizadoEm: null } },
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, titularDocumento: c.titularDocumento, numero: c.numero, saldo: c.saldo })), [
+    { id: 'c-outra', titularDocumento: cnpjOutro, numero: '1', saldo: { valor: '1234.56', tempoReal: true, atualizadoEm: null } },
   ])
   // Poupança fica de fora mesmo cadastrada: o bloco é de conta corrente.
   assert.equal(pedidosDeSaldo.includes('c-poupanca'), false)

@@ -27,12 +27,11 @@ export type ContaBancaria = {
 }
 
 // Conta de outro titular que a tela mostra fora do total: a de outro CNPJ cadastrada no grupo (#577) ou, no fluxo por conta (#634, PR7), qualquer
-// uma da URL do grupo. O list_accounts não traz o nome do titular, só o documento, e nem sempre: null = o banco não informou o titular (#918).
-// O nome `cnpj` é o de antes do fluxo por conta: nele o documento pode ser um CPF (sócio).
-export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string | null }
+// uma da URL do grupo. O list_accounts não traz o nome do titular, só o documento (CNPJ ou CPF de sócio), e nem sempre: null = o banco não informou o titular (#918).
+export type ContaDeOutroTitular = ContaBancaria & { titularDocumento: string | null }
 
 type ResultadoSaldos =
-  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
+  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroTitular[] }
   | { ok: false; erro: string }
 
 /**
@@ -794,12 +793,12 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
       // Só o saldo que o provedor deu — sem fallback pro balance do list_accounts (lixo no Sicoob)
       saldo: saldosAoVivo.get(r.id) ?? null,
     }))
-    const contasDeOutroCnpjLidas: ContaDeOutroCnpj[] = deOutroCnpj.map(r => ({
+    const contasDeOutroCnpjLidas: ContaDeOutroTitular[] = deOutroCnpj.map(r => ({
       id: r.id,
       ...rotulo(r),
       tipo: 'corrente',
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber?.trim() || null,
+      titularDocumento: r.taxNumber?.trim() || null,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
@@ -829,7 +828,7 @@ export type CartaoDoGrupo = {
 }
 
 /** Cartão de outro titular, só no fluxo por conta: o documento do titular da conexão (CNPJ ou CPF), ou null se a conexão não tem conta bancária que o diga (#918). */
-export type CartaoDeOutroTitular = CartaoDoGrupo & { cnpj: string | null }
+export type CartaoDeOutroTitular = CartaoDoGrupo & { titularDocumento: string | null }
 
 type ResultadoCartoes =
   | { ok: true; cartoes: CartaoDoGrupo[]; cartoesDeOutroTitular: CartaoDeOutroTitular[] }
@@ -940,7 +939,7 @@ export async function buscarFaturasCartao(grupo: GrupoDaTela, decidirPorConta?: 
         usado: numero(c.creditData?.usedAmount),
         faturas: agruparEmFaturas(lancamentos, faturasPayload?.results ?? []),
       }
-      if (porConta && !doGrupo(c)) cartoesDeOutroTitular.push({ ...cartao, cnpj: cnpjPorItem.get(c.item_id ?? '')?.trim() || null })
+      if (porConta && !doGrupo(c)) cartoesDeOutroTitular.push({ ...cartao, titularDocumento: cnpjPorItem.get(c.item_id ?? '')?.trim() || null })
       else cartoes.push(cartao)
     }
 
