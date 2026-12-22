@@ -37,7 +37,7 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: s
     return <p className="text-sm text-destructive">Não foi possível buscar os saldos: {resultado.erro}</p>
   }
 
-  const { contas, contasDeOutroCnpj } = resultado
+  const { contas, contasDeOutroCnpj, porConta } = resultado
   if (contas.length === 0 && contasDeOutroCnpj.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -83,7 +83,8 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: s
       )}
       {contasDeOutroCnpj.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Contas de outro CNPJ (fora do total)</h2>
+          {/* No fluxo por conta o titular pode ser um CPF (sócio): o bloco não diz "CNPJ". */}
+          <h2 className="text-sm font-medium text-muted-foreground">Contas de outro {porConta ? 'titular' : 'CNPJ'} (fora do total)</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {contasDeOutroCnpj.map(c => <CardConta key={c.id} c={c} />)}
           </div>

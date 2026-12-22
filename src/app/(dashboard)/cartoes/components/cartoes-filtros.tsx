@@ -2,7 +2,8 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTransition } from 'react'
 
-export type OpcaoConta = { accountId: string; rotulo: string }
+// `outroTitular`: o cartão é de titular que não é do grupo (fluxo por conta, #634) e fica no grupo "Outro titular" do seletor.
+export type OpcaoConta = { accountId: string; rotulo: string; outroTitular?: boolean }
 export type OpcaoFatura = { ref: string; rotulo: string }
 
 export function CartoesFiltros({ contas, faturas, contaAtual, faturaAtual }: {
@@ -27,12 +28,15 @@ export function CartoesFiltros({ contas, faturas, contaAtual, faturaAtual }: {
   // <select> nativo: o <Select> do projeto mostra o value cru quando ele difere
   // do rótulo, e aqui o value é um uuid de conta.
   const classe = 'h-9 rounded-md border border-input bg-transparent px-3 text-sm disabled:opacity-60'
+  const opcao = (c: OpcaoConta) => <option key={c.accountId} value={c.accountId}>{c.rotulo}</option>
+  const deOutroTitular = contas.filter(c => c.outroTitular)
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {contas.length > 1 && (
         <select value={contaAtual} onChange={e => trocar('conta', e.target.value)} disabled={pendente} className={classe}>
-          {contas.map(c => <option key={c.accountId} value={c.accountId}>{c.rotulo}</option>)}
+          {contas.filter(c => !c.outroTitular).map(opcao)}
+          {deOutroTitular.length > 0 && <optgroup label="Outro titular">{deOutroTitular.map(opcao)}</optgroup>}
         </select>
       )}
       <select value={faturaAtual} onChange={e => trocar('fatura', e.target.value)} disabled={pendente} className={classe}>
