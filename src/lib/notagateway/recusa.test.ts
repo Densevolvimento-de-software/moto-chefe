@@ -188,6 +188,17 @@ test('o código de barras (891, 892) só se corrige trocando o NCM ou o CEST: co
   }
 })
 
+test('com a tributação editável, o código desconhecido abre o comprador e a Tributação, não a ficha da moto; sem a chave abre a moto (#847)', () => {
+  for (const motivo of ['999 - Rejeição: Erro não catalogado', 'sem código']) {
+    for (const renave of [false, true]) {
+      assert.deepEqual(gruposDaRecusa(motivo, renave, true), ['comprador', 'tributacao'], `${motivo} renave=${renave}`)
+      assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, renave, true), { tipo: 'corrigir', abertos: ['comprador', 'tributacao'], empresa: false }, `${motivo} renave=${renave}`)
+    }
+    assert.deepEqual(gruposDaRecusa(motivo, false, false), ['comprador', 'moto'], motivo)
+    assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, false), { tipo: 'corrigir', abertos: ['comprador', 'moto'], empresa: false }, motivo)
+  }
+})
+
 test('o campo que a recusa aponta: CEST, NCM e CFOP; IE da empresa, código sem campo e sem código não apontam nenhum (#847)', () => {
   const campo = campoDaRecusa
   for (const m of ['892 - Rejeição: GTIN incompatível com CEST', '806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', 'Código: CEST001\r\nDescrição: x']) assert.equal(campo(m), 'cest', m)
