@@ -1041,15 +1041,15 @@ test('chave ligada: cada aba mostra o que a prévia traz, e a tributação é s�
   const moto = painelDaAba(container)
   assert.ok(moto)
   assert.deepEqual(
-    ['Produto', 'Chassi', 'Natureza da operação', 'CFOP', 'NCM', 'CEST', 'Origem fiscal', 'PIS', 'COFINS'].map(r => valorDa(container, r)),
-    ['Ciclomotor de teste', 'HL5TCAH33S9W66988', 'Venda de moto elétrica', '5102', '87116000', '—', '0 — Nacional', '49', '49'],
+    ['Produto', 'Chassi', 'Natureza da operação', 'CFOP', 'NCM', 'CEST', 'Origem fiscal'].map(r => valorDa(container, r)),
+    ['Ciclomotor de teste', 'HL5TCAH33S9W66988', 'Venda de moto elétrica', '5102', '87116000', '—', '0 — Nacional'],
   )
   assert.equal(moto.querySelector('input, select, textarea'), null, 'sem a edição, nenhum campo da tributação é editável')
   assert.equal(botao(container, /Editar CEST/), undefined)
   await irPara(container, 'ICMS')
   assert.deepEqual(
-    ['Código do ICMS', 'Alíquota do ICMS', 'Base do ICMS', 'PIS', 'COFINS'].map(r => valorDa(container, r)),
-    ['60 · ICMS cobrado anteriormente por substituição tributária', 'sem alíquota', undefined, '49', '49'],
+    ['Código do ICMS', 'Alíquota do ICMS', 'Base do ICMS'].map(r => valorDa(container, r)),
+    ['60 · ICMS cobrado anteriormente por substituição tributária', 'sem alíquota', undefined],
   )
   assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null, 'o ICMS também é só leitura')
 
@@ -1368,7 +1368,7 @@ async function abasPedindoAdministracao(difal: boolean) {
   const nada = () => {}
   await act(async () => root!.render(createElement(ConferenciaEmAbas, {
     resumo: previaSemRenave.resumo!, vendaNumero: 1, comprador: previaSemRenave.correcao.comprador, chassi: null,
-    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, aliquotasEscondidas: ['aliquotaIcms'] }, onMudar: nada, onVoltar: nada },
+    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, conferida: {}, aliquotasEscondidas: ['aliquotaIcms'] }, onMudar: nada, onVoltar: nada },
     teste: true, somenteLeitura: false, pedeAdministracao: true, podeAdministrar: false,
     ano: null, veiculo: null, exigeEntrega: false, transporte: { modalidade: '' }, onTransporte: nada,
     difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
@@ -1392,6 +1392,71 @@ test('quem não administra, com a aba DIFAL na nota: a marca vai para a aba DIFA
   const container = await abasPedindoAdministracao(true)
   assert.ok(marcaDeErro(container, 'DIFAL'))
   assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
+})
+
+// Achado do bot na #1036, o mesmo padrão do CST do IBS/CBS: a alíquota vazia que o código trocado deriva é derivada, e a edição guardada com ela
+// reabre a recusa com a alíquota como "digitada", embora ninguém a tenha digitado vazia.
+const REGRA_COM_ICMS_00 = { ...PADRAO_DO_GRUPO, cstIcms: '00', aliquotaIcms: '12.00' }
+// A recusa lê o padrão de `padraoPorDestino`, não de `padrao`: a regra com alíquota vale nos dois destinos, e a venda é interestadual como `comIcms` pede.
+const recusaComIcms00 = (tributacaoAnterior: ReturnType<typeof guardadaPeloServidor>) => recusaEmAbas(recusa478, {
+  tributacao: { ...tributacaoDoGrupo(), padrao: REGRA_COM_ICMS_00, padraoPorDestino: { interno: REGRA_COM_ICMS_00, interestadual: REGRA_COM_ICMS_00 } },
+  resumo: { ...previaSemRenave.resumo!, interestadual: true }, tributacaoAnterior,
+})
+
+test('recusa reaberta com o PIS trocado para um código sem alíquota: escolher outro código que a cobra leva a alíquota da regra, não uma vazia', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '07' }) }) }
+  const { container, click } = await abrirPainel()
+  assert.match(textoDa(cartaoDaRecusa(container)), /Alíquota do PIS:\s*0,65%\s*→\s*mudou para\s*sem alíquota/, 'a nota sai sem a alíquota')
+  await irParaSub(container, 'PIS/COFINS')
+  assert.equal(codigoDe(container, 'cstPis')?.value, '07')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'a alíquota é a da regra: o vazio guardado era derivado, não digitado')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { cstPis: '02', aliquotaPis: '0.6500' })
+})
+
+test('recusa reaberta com o PIS trocado para um código sem alíquota: o "Voltar" do código volta à regra com a alíquota dela, e o cartão sai', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '07' }) }) }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  await clicar(botao(container, /^Voltar CST do PIS$/))
+  assert.equal(codigoDe(container, 'cstPis')?.value, '01')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
+  assert.equal(cartaoDaRecusa(container), null, 'sem mudança nenhuma, o cartão da recusa sai')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0][7], undefined, 'o reenvio não leva tributação: a nota sai como a regra manda')
+})
+
+test('recusa reaberta com o ICMS trocado para um código sem alíquota: o "Voltar" do código volta ao da regra com a alíquota dela, sem erro', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComIcms00(guardadaPeloServidor({ cstIcms: '40' }, REGRA_COM_ICMS_00)) }
+  const { container, click } = await abrirPainel()
+  assert.match(textoDa(cartaoDaRecusa(container)), /Alíquota do ICMS:\s*12%\s*→\s*mudou para\s*sem alíquota/, 'a nota sai sem a alíquota')
+  await irParaIcms(container)
+  assert.equal(codigoIcms(container)?.value, '40')
+  assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o 40 não usa alíquota: o campo some')
+  await click(/^Voltar Código do ICMS$/)
+  assert.equal(codigoIcms(container)?.value, '00')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '12', 'a alíquota é a da regra, não uma vazia que ficou digitada')
+  assert.ok(!entradaDe(container, 'aliquotaIcms')?.getAttribute('aria-invalid'))
+  assert.doesNotMatch(textoDaTela(container), /Informe a alíquota do ICMS/)
+  assert.equal(cartaoDaRecusa(container), null, 'sem mudança nenhuma, o cartão da recusa sai')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0][7], undefined, 'o reenvio não leva tributação: a nota sai como a regra manda')
+})
+
+test('recusa reaberta com a alíquota do par guardada: PIS 01 com 0,65 trocado para 02 segue com a alíquota da regra, e a do IPI 50 digitada vazia segue vazia', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '02', aliquotaPis: '0,65', cstIpi: '50', aliquotaIpi: '' }) }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  assert.equal(codigoDe(container, 'cstPis')?.value, '02')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.65', 'a alíquota que o código trocado levou, como foi guardada')
+  await irPara(container, 'Outros')
+  assert.equal(codigoDe(container, 'cstIpi')?.value, '50')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '', 'o IPI 50 sem alíquota foi escolha: fica vazio e a tela avisa')
+  assert.match(textoDa(painelDaAba(container)), ALIQUOTA_VAZIA_DO_IPI)
 })
 
 // ─── #842, PR3b: quem administra edita os 5 campos da tributação na aba Moto e tributação ───────────────────────────────
@@ -1427,7 +1492,7 @@ test('edita CFOP e NCM: o cartão "O que mudou" lista de → para e conta 2 camp
   assert.equal(botao(container, /Transmitir teste/)?.disabled, true, 'o Emitir espera o Conferi do que mudou')
 })
 
-test('quem administra vê os campos do Produto e do ICMS preenchidos com o padrão, e PIS e COFINS seguem só leitura abaixo da barra (cenário 23)', async () => {
+test('quem administra vê os campos do Produto e do ICMS preenchidos com o padrão (cenário 23)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
   const { container } = await abrirPainel()
   await irPara(container, 'Moto e tributação')
@@ -1436,12 +1501,10 @@ test('quem administra vê os campos do Produto e do ICMS preenchidos com o padr�
     ['Venda de moto elétrica', '5102', '87116000', ''],
   )
   assert.equal(container.querySelector<HTMLSelectElement>('select#tributacao-origem')?.value, '0')
-  assert.deepEqual(['PIS', 'COFINS'].map(r => valorDa(container, r)), ['49', '49'])
   assert.match(painelDaAba(container)?.textContent ?? '', /Vale só para esta nota/)
   await irPara(container, 'ICMS')
   assert.equal(codigoIcms(container)?.value, '60')
   assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o CST 60 não leva alíquota: o campo não aparece')
-  assert.deepEqual(['PIS', 'COFINS'].map(r => valorDa(container, r)), ['49', '49'], 'PIS e COFINS ficam abaixo da barra em toda sub-aba')
   assert.equal(cartaoDoQueMudou(container), null, 'sem mudança não há cartão')
 })
 
@@ -2501,14 +2564,14 @@ test('recusa 678, aux_adm: abre em Moto e tributação com a marca e o selo "Cor
   assert.equal(correcaoDoEnvio(chamadas[0]).moto, undefined, 'a ficha da moto não vai na correção')
 })
 
-test('recusa de código de imposto (GW3331): abre a Tributação sem campo apontado e o foco vai ao primeiro campo; o "Por quê?" fala da nota (cenário 12)', async () => {
+test('recusa de código de imposto (GW3331): abre a Tributação e o foco vai ao código do ICMS; o "Por quê?" fala da nota (cenário 12)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusaGw3331) }
   const { container, click } = await abrirPainel()
   assert.equal(abaAberta(container), 'Moto e tributação')
   assert.match(textoDa(faixaDaRecusa(container)), /Por quê\? O código do ICMS da nota não é aceito\./)
   assert.doesNotMatch(textoDa(faixaDaRecusa(container)), /O que fazer|configura/)
   await click(/^Corrigir em Moto e tributação/)
-  assert.equal(document.activeElement?.id, 'tributacao-naturezaOperacao')
+  assert.equal(document.activeElement?.id, 'tributacao-cstIcms')
 })
 
 const interestadualDoGrupo = { ...PADRAO_DO_GRUPO, cfop: '6102', cstIcms: '00', aliquotaIcms: '12' }
@@ -2677,11 +2740,11 @@ const textoDaOpcao = (container: Element, codigo: string) => [...(codigoIcms(con
 const descricaoDoCampo = (container: Element, campo: Element | null) =>
   (campo?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map(id => container.querySelector(`[id="${id}"]`)?.textContent ?? '').join(' | ')
 
-test('a Tributação tem as sub-abas Produto, ICMS e IBS/CBS, e o que se digita em uma segue lá depois de trocar (cenário 24)', async () => {
+test('a Tributação tem as sub-abas Produto, ICMS, PIS/COFINS, Outros e IBS/CBS, e o que se digita em uma segue lá depois de trocar (cenário 24)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
   const { container } = await abrirPainel()
   await irPara(container, 'Moto e tributação')
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'])
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'])
   assert.ok(entradaDe(container, 'cfop'), 'abre na sub-aba Produto')
   assert.equal(codigoIcms(container), null, 'o ICMS mora na outra sub-aba')
   await digitar(entradaDe(container, 'cfop')!, '5405')
@@ -2776,7 +2839,7 @@ test('venda com DIFAL: a alíquota aparece em qualquer código, e apagá-la trav
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comDifal }
   const { container } = await abrirPainel()
   await irParaIcms(container)
-  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4.00', 'o CST 60 leva a alíquota da regra quando a venda tem DIFAL')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4', 'o CST 60 leva a alíquota da regra quando a venda tem DIFAL')
   await escolher(codigoIcms(container)!, '40')
   assert.ok(entradaDe(container, 'aliquotaIcms'), 'com DIFAL o campo segue na tela')
   await digitar(entradaDe(container, 'aliquotaIcms')!, '')
@@ -2790,7 +2853,7 @@ test('interestadual sem DIFAL e sem edição: o CST 60 segue levando a alíquota
   const { container } = await abrirPainel()
   await irParaIcms(container)
   assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o 60 não pede alíquota e a venda não leva DIFAL')
-  assert.equal(valorDa(container, 'Alíquota do ICMS'), '4,00%', 'a nota sai como hoje, com a alíquota da regra')
+  assert.equal(valorDa(container, 'Alíquota do ICMS'), '4%', 'a nota sai como hoje, com a alíquota da regra')
   assert.match(valorDa(container, 'Base do ICMS') ?? '', /R\$\s1\.000,00/)
   assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /sem alíquota e sem base/)
 })
@@ -2824,7 +2887,7 @@ test('trocar o código e manter a alíquota da regra: o pedido leva a alíquota 
   const { container, click } = await abrirPainel()
   await irParaIcms(container)
   await escolher(codigoIcms(container)!, '00')
-  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4.00', 'o CST 00 mostra a alíquota da regra, sem pedir nada')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4', 'o CST 00 mostra a alíquota da regra, sem pedir nada')
   const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
   assert.match(cartao, /1 campo/)
   assert.doesNotMatch(cartao, /Alíquota do ICMS/, 'a alíquota é igual à da regra: não mudou')
@@ -2847,7 +2910,7 @@ test('venda com DIFAL: trocar o código mantendo a alíquota da regra também ma
   assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '4.00' })
 })
 
-test('a regra sem alíquota e o código trocado para um que não a leva: o pedido leva a alíquota vazia (cenário 27)', async () => {
+test('a regra sem alíquota e o código trocado para um que não a leva: o pedido leva só o código, o servidor deriva a alíquota vazia (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '60', aliquotaIcms: '' }) }
   const { container, click } = await abrirPainel()
@@ -2855,10 +2918,10 @@ test('a regra sem alíquota e o código trocado para um que não a leva: o pedid
   await escolher(codigoIcms(container)!, '40')
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40' })
 })
 
-test('trocar para um código que não leva alíquota mostra a alíquota que sai e manda a edição já sem ela (cenário 27)', async () => {
+test('trocar para um código que não leva alíquota mostra a alíquota que sai e manda só o código, que o servidor deriva sem ela (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
   const { container, click } = await abrirPainel()
@@ -2872,7 +2935,7 @@ test('trocar para um código que não leva alíquota mostra a alíquota que sai 
   assert.equal(valorDa(container, 'Base do ICMS'), undefined, 'sem alíquota, sem base')
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40' })
 })
 
 // A alíquota que a troca do código tira não foi digitada: o cartão a mostra, mas o "Desfazer" é um só, o do código, e leva as duas linhas.
@@ -2976,7 +3039,7 @@ test('vendedor com a chave ligada: a sub-aba ICMS é só leitura e pede à admin
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }, { editavel: false }) }
   const { container } = await abrirPainel(false)
   await irParaIcms(container)
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'], 'as três sub-abas aparecem')
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'], 'as cinco sub-abas aparecem')
   assert.equal(valorDa(container, 'Código do ICMS'), '00 · Tributada integralmente')
   assert.equal(valorDa(container, 'Alíquota do ICMS'), '18%')
   assert.match(valorDa(container, 'Base do ICMS') ?? '', /R\$\s1\.000,00/)
@@ -3003,7 +3066,7 @@ test('recusa depois de emitir com o ICMS editado: quem administra segue editando
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.equal(abaAberta(container), 'Moto e tributação')
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'])
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'])
   await irPara(container, 'ICMS')
   assert.equal(codigoIcms(container)?.value, '00', 'a aba mostra o código que vai, não o da regra')
   assert.equal(codigoIcms(container)?.disabled, false, 'na recusa quem administra edita o ICMS (#847)')
@@ -3012,7 +3075,8 @@ test('recusa depois de emitir com o ICMS editado: quem administra segue editando
 
 // ─── #851, PR2: o CST e a classificação do IBS/CBS na sub-aba IBS/CBS ───────────────────────────────────────────────────
 // Fixture: regra com CST 000 e classificação 000001, a da maioria dos grupos. Trocar só a classificação leva o CST vazio, e a Nota Gateway o
-// preenche pela classificação nova (decisão do Luis, 22/12): a tela mostra o campo vazio e o pedido leva `cstIbsCbs: ''`.
+// preenche pela classificação nova (decisão do Luis, 22/12): a tela mostra o campo vazio e a nota sai sem CST. O pedido leva só a classificação:
+// o CST vazio é derivado, o servidor o põe de novo (`conferirIbsCbs`) e a coluna da NF não o guarda (`edicaoParaGuardar`).
 const irParaIbsCbs = async (container: Element) => { await irPara(container, 'Moto e tributação'); await irPara(container, 'IBS/CBS') }
 const DICA_DO_CST_VAZIO = 'Em branco, a Nota Gateway preenche pela classificação.'
 const dicaDe = (container: Element, campo: string) => container.querySelector(`[id="tributacao-${campo}-dica"]`)?.textContent ?? ''
@@ -3048,7 +3112,7 @@ test('trocar a classificação esvazia o CST na tela com a dica, e o cartão e o
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.deepEqual(chamadas[0].slice(0, 6), ENVIO_DE_HOJE)
-  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001' })
 })
 
 test('digitar o CST depois de trocar a classificação: o pedido leva o CST como foi digitado, também quando igual ao da regra (cenário 15)', async () => {
@@ -3179,18 +3243,18 @@ test('recusa reaberta com a classificação trocada, quem administra: o campo do
   assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '200001')
   assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001' })
 })
 
 // Achado do bot na #1036: a recusa reabre com o que a NF guardou, e toda chave guardada vira "digitada" na tela. O CST que a troca da
 // classificação esvazia é derivado (`conferirIbsCbs`): guardado, ganharia um "Voltar" que só some e não muda campo, cartão nem reenvio.
 // A edição guardada sai das funções do servidor (envio conferido e `edicaoParaGuardar`), não de um literal à mão.
-const guardadaPeloServidor = (pedido: Record<string, string>) => {
+const guardadaPeloServidor = (pedido: Record<string, string>, padrao: typeof PADRAO_DO_GRUPO = PADRAO_DO_GRUPO) => {
   const lida = lerEdicao(pedido)
   if (!lida.ok) assert.fail(lida.erro)
-  const conferida = conferirEdicaoDaNota(PADRAO_DO_GRUPO, lida.edicao, { exigeDifal: false })
+  const conferida = conferirEdicaoDaNota(padrao, lida.edicao, { exigeDifal: false })
   if (!conferida.ok) assert.fail(conferida.erro)
-  return edicaoParaGuardar(PADRAO_DO_GRUPO, conferida.edicao)
+  return edicaoParaGuardar(padrao, conferida.edicao, { exigeDifal: false })
 }
 
 test('recusa reaberta com a classificação trocada guardada pelo servidor: o CST que ela esvazia não ganha um "Voltar" que não desfaz nada', async () => {
@@ -3205,7 +3269,7 @@ test('recusa reaberta com a classificação trocada guardada pelo servidor: o CS
   assert.ok(botao(container, /^Voltar Classificação tributária do IBS\/CBS$/), 'a classificação foi escolhida: o "Voltar" dela a desfaz')
   assert.ok(!botao(container, /^Voltar CST do IBS\/CBS$/), 'o CST é derivado da classificação: um "Voltar" nele não mudaria nada')
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001' })
 })
 
 test('recusa reaberta com o CST esvaziado e a classificação da regra: o "Voltar" do CST fica, porque desfaz de fato', async () => {
@@ -3216,4 +3280,267 @@ test('recusa reaberta com o CST esvaziado e a classificação da regra: o "Volta
   assert.ok(botao(container, /^Voltar CST do IBS\/CBS$/), 'a classificação é a da regra: o CST vazio foi escolha, e voltar o leva ao da regra')
   await click(/^Voltar CST do IBS\/CBS$/)
   assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '000')
+})
+
+// ─── #844, PR2: PIS, COFINS, IPI e IBPT nas sub-abas PIS/COFINS e Outros ────────────────────────────────────────────
+// Fixture: a regra do grupo (PIS 01 com 0,65%, COFINS 01 com 3%, IPI 99 com 0, sem IBPT) e a venda de R$ 1.000,00.
+const codigoDe = (container: Element, campo: string) => container.querySelector<HTMLSelectElement>(`select#tributacao-${campo}`)
+const valoresDe = (select: HTMLSelectElement | null) => [...(select?.options ?? [])].map(o => o.value)
+const irParaSub = async (container: Element, sub: string) => { await irPara(container, 'Moto e tributação'); await irPara(container, sub) }
+const subAbaAberta = (container: Element) => container.querySelector('[aria-label="Partes da tributação"] [role=tab][aria-selected=true]')?.textContent?.trim()
+// Elemento do DOM que falha dentro do `assert.equal` trava o Node (o diff é o elemento inteiro): aqui compara-se um booleano.
+const existe = (el: Element | null | undefined) => el != null
+const ALIQUOTA_VAZIA_DO_IPI = /A nota sai sem a alíquota do IPI\./
+const CODIGOS_DE_PIS = ['01', '02', '04', '05', '06', '07', '08', '09', '49', '99']
+
+test('as sub-abas PIS/COFINS e Outros entram depois do ICMS; o que se digita numa segue lá depois de trocar', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'])
+  await irPara(container, 'PIS/COFINS')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  await irPara(container, 'Outros')
+  assert.equal(existe(codigoDe(container, 'cstPis')), false, 'o PIS saiu da tela')
+  await irPara(container, 'PIS/COFINS')
+  assert.equal(codigoDe(container, 'cstPis')?.value, '02')
+  assert.ok(marcaDaAba(container, 'PIS/COFINS', 'tem mudança'))
+  assert.equal(existe(marcaDaAba(container, 'Outros', 'tem mudança')), false, 'só a sub-aba que mudou leva a marca')
+})
+
+test('PIS/COFINS: os 10 códigos da lista, o da regra que está fora dela primeiro, a alíquota some no 07 e volta no 01 (P11)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstPis: '03' }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  assert.deepEqual(valoresDe(codigoDe(container, 'cstPis')), ['03', ...CODIGOS_DE_PIS])
+  assert.deepEqual(valoresDe(codigoDe(container, 'cstCofins')), CODIGOS_DE_PIS)
+  assert.equal([...codigoDe(container, 'cstPis')!.options][0].textContent, '03 (da regra)')
+  assert.equal([...codigoDe(container, 'cstCofins')!.options][5].textContent, '07 · Operação isenta da contribuição')
+  await escolher(codigoDe(container, 'cstPis')!, '07')
+  assert.equal(existe(entradaDe(container, 'aliquotaPis')), false, 'o 07 não usa alíquota')
+  assert.ok(entradaDe(container, 'aliquotaCofins'), 'a COFINS segue com a dela')
+  await escolher(codigoDe(container, 'cstPis')!, '01')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'o 01 mostra a alíquota da regra')
+})
+
+test('PIS 01 sem alíquota na regra: o campo diz que a nota sai sem a alíquota, e o Emitir liga depois do Conferi (P11)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ aliquotaPis: '' }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  assert.match(textoDa(painelDaAba(container)), /A nota sai sem a alíquota do PIS\./)
+  assert.equal(entradaDe(container, 'aliquotaPis')?.getAttribute('aria-describedby')?.includes('tributacao-aliquotaPis-aviso-0'), true)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false, 'o aviso não trava')
+})
+
+test('PIS 07 sobre a regra 01 com 0,65: o pedido leva só o código, e o cartão mostra as duas linhas, a alíquota que sai também (P12)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  await escolher(codigoDe(container, 'cstPis')!, '07')
+  const cartao = textoDa(cartaoDoQueMudou(container))
+  assert.match(cartao, /2 campos/)
+  assert.match(cartao, /CST do PIS:\s*01 · Operação tributável com alíquota básica\s*→\s*mudou para\s*07 · Operação isenta da contribuição/)
+  assert.match(cartao, /Alíquota do PIS:\s*0,65%\s*→\s*mudou para\s*sem alíquota/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstPis: '07' })
+})
+
+test('PIS 01 com 0,65 para 02 mantendo a alíquota, e IPI 99 com 0 para 50 digitando 0: o pedido leva a alíquota igual à do padrão, e o cartão só o código', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'a alíquota que a regra dava segue na tela')
+  await irPara(container, 'Outros')
+  await escolher(codigoDe(container, 'cstIpi')!, '50')
+  await digitar(entradaDe(container, 'aliquotaIpi')!, '0')
+  const cartao = textoDa(cartaoDoQueMudou(container))
+  assert.match(cartao, /2 campos/)
+  assert.doesNotMatch(cartao, /Alíquota/, 'as duas alíquotas são iguais às da regra: não mudaram')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstPis: '02', aliquotaPis: '0.6500', cstIpi: '50', aliquotaIpi: '0' })
+})
+
+test('IPI 50 sobre a regra com 0 fixo: a tela tira o 0 herdado, avisa que a nota sai sem alíquota e o pedido leva a alíquota vazia', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '0', 'o 99 da regra leva 0')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), ALIQUOTA_VAZIA_DO_IPI)
+  await escolher(codigoDe(container, 'cstIpi')!, '50')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '')
+  assert.match(textoDa(painelDaAba(container)), ALIQUOTA_VAZIA_DO_IPI)
+  assert.match(textoDa(cartaoDoQueMudou(container)), ALIQUOTA_VAZIA_DO_IPI, 'o aviso também vai no cartão')
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false, 'só avisa, não trava')
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstIpi: '50', aliquotaIpi: '' })
+})
+
+test('IPI: Sem IPI, 50, 51, 53 e 99, com o código da regra fora da lista primeiro; a alíquota aparece no 99, some no 53 e no Sem IPI (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIpi: '52' }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  const select = codigoDe(container, 'cstIpi')!
+  assert.deepEqual(valoresDe(select), ['52', '', '50', '51', '53', '99'])
+  assert.equal([...select.options][0].textContent, '52 (da regra)')
+  assert.equal([...select.options][1].textContent, 'Sem IPI')
+  assert.ok(entradaDe(container, 'aliquotaIpi'), 'o código da regra fora da lista deixa a alíquota livre')
+  await escolher(select, '53')
+  assert.equal(existe(entradaDe(container, 'aliquotaIpi')), false)
+  await escolher(select, '')
+  assert.equal(existe(entradaDe(container, 'aliquotaIpi')), false)
+  assert.match(textoDa(cartaoDoQueMudou(container)), /CST do IPI:\s*52\s*→\s*mudou para\s*Sem IPI/)
+  await escolher(select, '99')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '0', 'o 99 começa em 0')
+  await escolher(select, '52')
+  assert.equal(existe(cartaoDoQueMudou(container)), false, 'voltar ao código da regra desfaz a mudança')
+})
+
+test('IBPT 20 e 10 numa venda de R$ 1.000,00: o total aproximado muda na hora, o cartão lista os dois e o Conferi desmarca (cenário 20)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  assert.match(textoDa(painelDaAba(container)), /Em branco, a nota sai sem o valor aproximado dos tributos\./)
+  assert.equal(valorDa(container, 'Tributos aproximados (IBPT)'), undefined, 'sem os dois percentuais não há total')
+  await marcarConferido(container)
+  await digitar(entradaDe(container, 'ibptFederal')!, '20')
+  assert.match(valorDa(container, 'Tributos aproximados (IBPT)') ?? '', /R\$\s200,00/)
+  assert.doesNotMatch(textoDa(painelDaAba(container)), /Em branco, a nota sai sem o valor/)
+  await digitar(entradaDe(container, 'ibptEstadual')!, '10')
+  assert.match(valorDa(container, 'Tributos aproximados (IBPT)') ?? '', /R\$\s300,00/)
+  assert.match(textoDa(cartaoDoQueMudou(container)), /IBPT federal:\s*sem percentual\s*→\s*mudou para\s*20%/)
+  assert.equal(container.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked, false)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { ibptFederal: '20', ibptEstadual: '10' })
+})
+
+test('alíquota do IPI 101: a frase fica no campo, a sub-aba e a aba levam a marca e o Emitir diz o campo (cenário 21)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  await digitar(entradaDe(container, 'aliquotaIpi')!, '101')
+  assert.match(textoDa(painelDaAba(container)), /Alíquota do IPI precisa ser um número de 0 a 100/)
+  assert.ok(marcaDaAba(container, 'Outros', 'tem campo a corrigir'))
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.equal(motivoDoBotao(container), 'Corrija antes de emitir: Alíquota do IPI.')
+})
+
+test('IPI 50 com 5: o pedido leva só o código e a alíquota (cenário 22)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  await escolher(codigoDe(container, 'cstIpi')!, '50')
+  await digitar(entradaDe(container, 'aliquotaIpi')!, '5')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), ALIQUOTA_VAZIA_DO_IPI)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0].slice(0, 6), ENVIO_DE_HOJE)
+  assert.deepEqual(chamadas[0][6], { cstIpi: '50', aliquotaIpi: '5' })
+})
+
+test('regra sem CST de PIS (nota em branco): o select mostra "Escolha o código" desabilitado, e escolher um código o troca (P14)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstPis: '', aliquotaPis: '' }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  const select = codigoDe(container, 'cstPis')!
+  assert.deepEqual(valoresDe(select), ['', ...CODIGOS_DE_PIS])
+  assert.equal(select.value, '')
+  assert.equal([...select.options][0].textContent, 'Escolha o código')
+  assert.equal([...select.options][0].disabled, true)
+  await escolher(select, '01')
+  assert.equal(select.value, '01')
+  assert.ok(entradaDe(container, 'aliquotaPis'))
+})
+
+test('vendedor: PIS, COFINS, IPI e IBPT em linhas só leitura, com o nome do código e o total aproximado que vai (cenário 23)', async () => {
+  const doVendedor = comIcms({ cstIpi: '50', aliquotaIpi: '5', ibptFederal: '20.00', ibptEstadual: '10.00' }, { editavel: false })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => doVendedor }
+  const { container } = await abrirPainel(false)
+  await irParaSub(container, 'PIS/COFINS')
+  assert.deepEqual(['CST do PIS', 'Alíquota do PIS', 'CST da COFINS', 'Alíquota da COFINS'].map(r => valorDa(container, r)),
+    ['01 · Operação tributável com alíquota básica', '0,65%', '01 · Operação tributável com alíquota básica', '3%'])
+  assert.equal(existe(painelDaAba(container)?.querySelector('input, select, textarea')), false)
+  await irPara(container, 'Outros')
+  assert.deepEqual(['CST do IPI', 'Alíquota do IPI', 'IBPT federal', 'IBPT estadual'].map(r => valorDa(container, r)), ['50 · Saída tributada', '5%', '20%', '10%'])
+  assert.match(valorDa(container, 'Tributos aproximados (IBPT)') ?? '', /R\$\s300,00/)
+  assert.equal(existe(painelDaAba(container)?.querySelector('input, select, textarea')), false)
+})
+
+test('recusa reaberta com IPI editado, quem administra: o cartão lista o IPI e o reenvio o leva; código trocado com alíquota igual à do padrão não a perde', async () => {
+  const reenvios = registrarReenvios()
+  const editadaAntes = { cstIpi: '50', aliquotaIpi: '0', cstPis: '02', aliquotaPis: '0.65', ibptFederal: '12' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: editadaAntes }) }
+  const { container, click } = await abrirPainel()
+  const cartao = textoDa(cartaoDaRecusa(container))
+  assert.match(cartao, /CST do IPI:\s*99 · Outras saídas\s*→\s*mudou para\s*50 · Saída tributada/)
+  assert.match(cartao, /IBPT federal:\s*sem percentual\s*→\s*mudou para\s*12%/)
+  assert.doesNotMatch(cartao, /Alíquota do IPI|Alíquota do PIS/, 'as duas alíquotas são iguais às da regra')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], editadaAntes)
+})
+
+// A recusa que a SEFAZ aponta num código: o "Corrigir em ..." abre a sub-aba do campo antes de pôr o foco nele.
+const recusaGw3332: NotaResumo = { ...recusa478, id: 'nota-gw3332', motivoStatus: 'Código: GW3332\r\nDescrição: A tributação de PIS não é aceita.' }
+const recusaGw3333: NotaResumo = { ...recusa478, id: 'nota-gw3333', motivoStatus: 'Código: GW3333\r\nDescrição: A tributação de COFINS não é aceita.' }
+
+for (const [nota, campoApontado, sub] of [[recusaGw3331, 'cstIcms', 'ICMS'], [recusaGw3332, 'cstPis', 'PIS/COFINS'], [recusaGw3333, 'cstCofins', 'PIS/COFINS'], [recusa678, 'cfop', 'Produto']] as const) {
+  test(`recusa ${nota.motivoStatus?.match(/GW\d+|^\d+/)?.[0]}, quem administra: "Corrigir em Moto e tributação" abre a sub-aba ${sub} e põe o foco em ${campoApontado}`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, SO_O_ADMIN) }
+    const { container, click } = await abrirPainel()
+    // Estando noutra sub-aba: o foco não pode cair no primeiro campo dela.
+    await irPara(container, sub === 'Produto' ? 'ICMS' : 'Produto')
+    await click(/^Corrigir em Moto e tributação/)
+    assert.equal(subAbaAberta(container), sub)
+    assert.equal(document.activeElement?.id, `tributacao-${campoApontado}`)
+  })
+}
+
+// A recusa que já abre em Moto e tributação (o vendedor ou a administração chegam nela sem clicar): a sub-aba aberta é a do campo apontado.
+for (const [nota, sub] of [[recusaGw3331, 'ICMS'], [recusaGw3332, 'PIS/COFINS'], [recusaGw3333, 'PIS/COFINS'], [recusa678, 'Produto']] as const) {
+  test(`recusa ${nota.motivoStatus?.match(/GW\d+|^\d+/)?.[0]} que já abre em Moto e tributação: começa na sub-aba ${sub}, sem clicar`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, SO_O_ADMIN) }
+    const { container } = await abrirPainel()
+    assert.equal(abaAberta(container), 'Moto e tributação')
+    assert.equal(subAbaAberta(container), sub)
+  })
+}
+
+test('"Desfazer" o código do IPI no cartão leva a alíquota que a troca pôs junto, e o foco vai ao Conferi (cartão vazio)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'Outros')
+  await escolher(codigoDe(container, 'cstIpi')!, '50')
+  assert.match(textoDa(cartaoDoQueMudou(container)), /2 campos/)
+  await clicar(desfazerDe(container, 'CST do IPI'))
+  assert.equal(existe(cartaoDoQueMudou(container)), false, 'a alíquota que a troca tirou volta com o código')
+  assert.equal(codigoDe(container, 'cstIpi')?.value, '99')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '0')
+  assert.equal(document.activeElement === container.querySelector('input[type=checkbox]'), true, 'o foco vai ao Conferi')
+})
+
+test('"Voltar" no código do PIS e escolher o código da regra desfazem as duas mudanças: a alíquota digitada para o outro código não fica', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  await digitar(entradaDe(container, 'aliquotaPis')!, '1,65')
+  await clicar(botao(container, /^Voltar CST do PIS$/))
+  assert.equal(existe(cartaoDoQueMudou(container)), false)
+  assert.equal(codigoDe(container, 'cstPis')?.value, '01')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  await digitar(entradaDe(container, 'aliquotaPis')!, '1,65')
+  await escolher(codigoDe(container, 'cstPis')!, '01')
+  assert.equal(existe(cartaoDoQueMudou(container)), false)
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
 })

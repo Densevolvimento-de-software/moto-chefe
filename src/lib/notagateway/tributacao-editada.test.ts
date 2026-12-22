@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
-  aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
+  aliquotaAoTrocarCodigo, aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
+  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, percentualParaDigitar, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 
@@ -734,8 +734,8 @@ test('conferirEdicaoDaNota leva o IBS/CBS no fim da cadeia, sobre a edição já
 // #846: o que a NF guarda para reabrir a recusa tem que passar de novo pela conferência do servidor, que reaplica a edição no reenvio do vendedor.
 
 test('edicaoParaGuardar guarda só o que difere do padrão: campo igual, em outro formato, fica de fora', () => {
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cfop: '5102', ncm: '87116010', aliquotaPis: '0.65', ibptFederal: '' }), { ncm: '87116010' })
-  assert.deepEqual(edicaoParaGuardar(PADRAO, {}), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cfop: '5102', ncm: '87116010', aliquotaPis: '0.65', ibptFederal: '' }, SEM_DIFAL), { ncm: '87116010' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, {}, SEM_DIFAL), {})
 })
 
 test('edicaoParaGuardar leva a alíquota do par do código trocado, mesmo igual ao padrão: ICMS, PIS, COFINS e IPI', () => {
@@ -745,18 +745,18 @@ test('edicaoParaGuardar leva a alíquota do par do código trocado, mesmo igual 
     ['COFINS', PADRAO, { cstCofins: '02', aliquotaCofins: '3' }],
     ['IPI', PADRAO, { cstIpi: '50', aliquotaIpi: '0' }],
   ]
-  for (const [tributo, padrao, edicao] of casos) assert.deepEqual(edicaoParaGuardar(padrao, edicao), edicao, tributo)
+  for (const [tributo, padrao, edicao] of casos) assert.deepEqual(edicaoParaGuardar(padrao, edicao, SEM_DIFAL), edicao, tributo)
 })
 
 test('edicaoParaGuardar só leva a alíquota que a edição trouxe, e só com o código trocado', () => {
   // Código igual ao da regra: a alíquota igual ao padrão não é escolha.
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '0.65' }), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '0.65' }, SEM_DIFAL), {})
   // Código trocado sem alíquota na edição (um código que a aceita sem ela): não inventa uma.
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '99' }), { cstPis: '99' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '99' }, SEM_DIFAL), { cstPis: '99' })
   // Alíquota editada com o código da regra: já é uma mudança, vai como veio.
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '1.65' }), { aliquotaPis: '1.65' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '1.65' }, SEM_DIFAL), { aliquotaPis: '1.65' })
   // A alíquota de um tributo não vai pelo código de outro.
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '02', aliquotaPis: '0.65', aliquotaCofins: '3' }), { cstPis: '02', aliquotaPis: '0.65' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '02', aliquotaPis: '0.65', aliquotaCofins: '3' }, SEM_DIFAL), { cstPis: '02', aliquotaPis: '0.65' })
 })
 
 // #851: o CST do IBS/CBS vai junto da classificação trocada, igual ao da regra ou não. O CST vazio não vai: com a classificação trocada a
@@ -770,7 +770,7 @@ test('edicaoParaGuardar guarda o CST do IBS/CBS que veio com a classificação t
   ] as const) {
     const enviada = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
     if (!enviada.ok) assert.fail(`${JSON.stringify(pedido)} devia passar no envio: ${enviada.erro}`)
-    const guardada = edicaoParaGuardar(PADRAO, enviada.edicao)
+    const guardada = edicaoParaGuardar(PADRAO, enviada.edicao, SEM_DIFAL)
     assert.deepEqual(guardada, guardadaEsperada, JSON.stringify(pedido))
     const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
     assert.ok(reaplicada.ok, JSON.stringify(pedido))
@@ -783,16 +783,16 @@ test('edicaoParaGuardar: classificação trocada sem CST no pedido guarda só a 
   const enviada = conferirEdicaoDaNota(padrao, aceita({ classTribIbsCbs: '200001' }), SEM_DIFAL)
   if (!enviada.ok) assert.fail(enviada.erro)
   assert.equal(enviada.edicao.cstIbsCbs, '', 'o envio leva o CST vazio que a conferência pôs')
-  const guardada = edicaoParaGuardar(PADRAO, enviada.edicao)
+  const guardada = edicaoParaGuardar(PADRAO, enviada.edicao, SEM_DIFAL)
   assert.deepEqual(guardada, { classTribIbsCbs: '200001' })
   const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
   assert.ok(reaplicada.ok)
   assert.deepEqual(reaplicada.edicao, enviada.edicao, 'a releitura chega à mesma edição do envio')
   assert.equal(aplicarEdicao(PADRAO, reaplicada.edicao).cstIbsCbs, '')
   // O CST sozinho, igual ao da regra, e a classificação de volta ao padrão não são escolha: nada a guardar.
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '000' }), {})
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { classTribIbsCbs: '000001', cstIbsCbs: '000' }), {})
-  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '200' }), { cstIbsCbs: '200' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '000' }, SEM_DIFAL), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { classTribIbsCbs: '000001', cstIbsCbs: '000' }, SEM_DIFAL), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '200' }, SEM_DIFAL), { cstIbsCbs: '200' })
 })
 
 test('edicaoParaGuardar: o CST vazio é escolha quando a classificação não trocou, e sem CST na regra a classificação trocada guarda só ela', () => {
@@ -800,7 +800,7 @@ test('edicaoParaGuardar: o CST vazio é escolha quando a classificação não tr
   const padrao = padraoEditavel(PADRAO)
   const soOCstVazio = conferirEdicaoDaNota(padrao, aceita({ cstIbsCbs: '' }), SEM_DIFAL)
   if (!soOCstVazio.ok) assert.fail(soOCstVazio.erro)
-  const guardada = edicaoParaGuardar(PADRAO, soOCstVazio.edicao)
+  const guardada = edicaoParaGuardar(PADRAO, soOCstVazio.edicao, SEM_DIFAL)
   assert.deepEqual(guardada, { cstIbsCbs: '' })
   const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
   assert.ok(reaplicada.ok)
@@ -809,11 +809,81 @@ test('edicaoParaGuardar: o CST vazio é escolha quando a classificação não tr
   const semCst: TributacaoNota = { ...PADRAO, cstIbsCbs: '' }
   const enviada = conferirEdicaoDaNota(padraoEditavel(semCst), aceita({ classTribIbsCbs: '200001' }), SEM_DIFAL)
   if (!enviada.ok) assert.fail(enviada.erro)
-  const guardadaSemCst = edicaoParaGuardar(semCst, enviada.edicao)
+  const guardadaSemCst = edicaoParaGuardar(semCst, enviada.edicao, SEM_DIFAL)
   assert.deepEqual(guardadaSemCst, { classTribIbsCbs: '200001' })
   const reaplicadaSemCst = conferirEdicaoDaNota(padraoEditavel(semCst), aceita(guardadaSemCst), SEM_DIFAL)
   assert.ok(reaplicadaSemCst.ok)
   assert.deepEqual(aplicarEdicao(semCst, reaplicadaSemCst.edicao), aplicarEdicao(semCst, enviada.edicao))
+})
+
+// Achado do bot na #1036, o mesmo padrão do CST do IBS/CBS: a alíquota vazia que a conferência deriva do código que não a usa
+// (`conferirIcms`, `conferirTributosComCodigo`) é derivada. Guardada, a recusa reaberta a lê como digitada e o "Voltar" do código a deixa
+// vazia com o código de volta ao da regra (ICMS 00: "Informe a alíquota do ICMS").
+const ICMS_00: TributacaoNota = { ...PADRAO, cstIcms: '00', aliquotaIcms: '12.00' }
+const CODIGO_QUE_TIRA_A_ALIQUOTA: [string, TributacaoNota, Record<string, string>][] = [
+  ['ICMS 00 para 40', ICMS_00, { cstIcms: '40' }],
+  ['PIS 01 para 07', PADRAO, { cstPis: '07' }],
+  ['COFINS 01 para 04', PADRAO, { cstCofins: '04' }],
+  ['IPI 99 para 53', PADRAO, { cstIpi: '53' }],
+  ['IPI 99 para sem IPI', PADRAO, { cstIpi: '' }],
+]
+
+test('edicaoParaGuardar: a alíquota vazia que o código trocado deriva não vai, e a releitura a deriva de novo (ICMS, PIS, COFINS e IPI)', () => {
+  for (const [nome, regra, pedido] of CODIGO_QUE_TIRA_A_ALIQUOTA) {
+    const padrao = padraoEditavel(regra)
+    const enviada = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
+    if (!enviada.ok) assert.fail(`${nome} devia passar no envio: ${enviada.erro}`)
+    const campoDaAliquota = Object.keys(pedido)[0].replace('cst', 'aliquota')
+    assert.equal(enviada.edicao[campoDaAliquota as keyof typeof enviada.edicao], '', `${nome}: o envio leva a alíquota vazia que a conferência põe`)
+    const guardada = edicaoParaGuardar(regra, enviada.edicao, SEM_DIFAL)
+    assert.deepEqual(guardada, pedido, `${nome}: a coluna guarda só o código`)
+    const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+    assert.ok(reaplicada.ok, nome)
+    assert.deepEqual(reaplicada.edicao, enviada.edicao, `${nome}: a releitura chega à mesma edição do envio`)
+    assert.deepEqual(aplicarEdicao(regra, reaplicada.edicao), aplicarEdicao(regra, enviada.edicao), nome)
+  }
+})
+
+test('edicaoParaGuardar: alíquota digitada, alíquota do par do código trocado e alíquota vazia que é escolha continuam guardadas', () => {
+  const semAliquota: TributacaoNota = { ...ICMS_00, cstIcms: '60', aliquotaIcms: '' }
+  const casos: [string, TributacaoNota, Record<string, string>, Record<string, string>][] = [
+    ['ICMS: código que pede, alíquota digitada', semAliquota, { cstIcms: '00', aliquotaIcms: '18' }, { cstIcms: '00', aliquotaIcms: '18' }],
+    ['ICMS: só a alíquota digitada', ICMS_00, { aliquotaIcms: '18' }, { aliquotaIcms: '18' }],
+    ['PIS 01 para 02: leva a alíquota do padrão junto', PADRAO, { cstPis: '02', aliquotaPis: '0.65' }, { cstPis: '02', aliquotaPis: '0.65' }],
+    ['PIS 02 com a alíquota digitada vazia: a nota sai e a tela avisa', PADRAO, { cstPis: '02', aliquotaPis: '' }, { cstPis: '02', aliquotaPis: '' }],
+    ['PIS 01 da regra com a alíquota esvaziada', PADRAO, { aliquotaPis: '' }, { aliquotaPis: '' }],
+    ['IPI 99 para 50 com a alíquota esvaziada pela troca', PADRAO, { cstIpi: '50', aliquotaIpi: '' }, { cstIpi: '50', aliquotaIpi: '' }],
+    ['IPI 99 para 50 digitando 0', PADRAO, { cstIpi: '50', aliquotaIpi: '0' }, { cstIpi: '50', aliquotaIpi: '0' }],
+    ['COFINS 01 para 99 (opcional) com alíquota vazia', PADRAO, { cstCofins: '99', aliquotaCofins: '' }, { cstCofins: '99', aliquotaCofins: '' }],
+  ]
+  for (const [nome, regra, pedido, esperada] of casos) {
+    const enviada = conferirEdicaoDaNota(padraoEditavel(regra), aceita(pedido), SEM_DIFAL)
+    if (!enviada.ok) assert.fail(`${nome} devia passar no envio: ${enviada.erro}`)
+    assert.deepEqual(edicaoParaGuardar(regra, enviada.edicao, SEM_DIFAL), esperada, nome)
+  }
+})
+
+test('edicaoParaGuardar: com DIFAL a alíquota vazia do ICMS não é derivada, e o código que pede alíquota digitada vazia a mantém', () => {
+  // A venda com DIFAL usa a alíquota em qualquer código: o vazio é escolha de quem apagou o campo, e a conferência o recusa.
+  assert.deepEqual(edicaoParaGuardar(ICMS_00, { cstIcms: '40', aliquotaIcms: '' }, COM_DIFAL), { cstIcms: '40', aliquotaIcms: '' })
+  assert.deepEqual(edicaoParaGuardar(ICMS_00, { cstIcms: '40', aliquotaIcms: '' }, SEM_DIFAL), { cstIcms: '40' })
+  assert.deepEqual(conferirEdicaoDaNota(padraoEditavel(ICMS_00), aceita({ cstIcms: '40', aliquotaIcms: '' }), COM_DIFAL), { ok: false, erro: FRASE_DIFAL, campo: 'aliquotaIcms' })
+  // Código que pede alíquota (ICMS 00) com a alíquota vazia: o par do código trocado leva o vazio, com ou sem DIFAL (a conferência o recusa).
+  const semAliquota: TributacaoNota = { ...ICMS_00, cstIcms: '60', aliquotaIcms: '' }
+  for (const ctx of [SEM_DIFAL, COM_DIFAL]) assert.deepEqual(edicaoParaGuardar(semAliquota, { cstIcms: '00', aliquotaIcms: '' }, ctx), { cstIcms: '00', aliquotaIcms: '' })
+})
+
+test('uma edição guardada no formato antigo, com a alíquota vazia derivada, relida pelo código novo dá a mesma nota', () => {
+  for (const [nome, regra, pedido] of CODIGO_QUE_TIRA_A_ALIQUOTA) {
+    const padrao = padraoEditavel(regra)
+    const campoDaAliquota = Object.keys(pedido)[0].replace('cst', 'aliquota')
+    const antiga = { ...pedido, [campoDaAliquota]: '' }
+    const daAntiga = conferirEdicaoDaNota(padrao, aceita(antiga), SEM_DIFAL)
+    const daNova = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
+    assert.ok(daAntiga.ok && daNova.ok, nome)
+    assert.deepEqual(daAntiga.edicao, daNova.edicao, `${nome}: a edição conferida é a mesma`)
+    assert.deepEqual(aplicarEdicao(regra, daAntiga.edicao), aplicarEdicao(regra, daNova.edicao), `${nome}: a nota sai igual`)
+  }
 })
 
 test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => {
@@ -834,10 +904,50 @@ test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => 
       const padrao = padraoEditavel(regra)
       const enviada = conferirEdicaoDaNota(padrao, aceita(entrada), SEM_DIFAL)
       if (!enviada.ok) assert.fail(`${JSON.stringify(entrada)} devia passar no envio: ${enviada.erro}`)
-      const guardada = edicaoParaGuardar(regra, enviada.edicao)
+      const guardada = edicaoParaGuardar(regra, enviada.edicao, SEM_DIFAL)
       const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
       assert.ok(reaplicada.ok, `${JSON.stringify(entrada)} guardada como ${JSON.stringify(guardada)}: ${reaplicada.ok ? '' : reaplicada.erro}`)
       assert.deepEqual(aplicarEdicao(regra, reaplicada.edicao), aplicarEdicao(regra, enviada.edicao), JSON.stringify(entrada))
     }
   }
+})
+
+test('valorParaTela dá nome ao CST de PIS, COFINS e IPI e o "Sem IPI" ao vazio; o percentual sai normalizado e o vazio é dito por extenso', () => {
+  assert.equal(valorParaTela('cstPis', '01'), '01 · Operação tributável com alíquota básica')
+  assert.equal(valorParaTela('cstCofins', '07'), '07 · Operação isenta da contribuição')
+  assert.equal(valorParaTela('cstPis', '03'), '03', 'código fora da lista aparece como veio')
+  assert.equal(valorParaTela('cstPis', ''), 'vazio')
+  assert.equal(valorParaTela('cstIpi', '50'), '50 · Saída tributada')
+  assert.equal(valorParaTela('cstIpi', ''), 'Sem IPI')
+  assert.equal(valorParaTela('cstIpi', null), 'Sem IPI')
+  assert.equal(valorParaTela('aliquotaPis', '0.6500'), '0,65%', 'o zero que sobra do banco não aparece')
+  assert.equal(valorParaTela('aliquotaIpi', '0'), '0%')
+  assert.equal(valorParaTela('aliquotaCofins', ''), 'sem alíquota')
+  assert.equal(valorParaTela('ibptFederal', '31.60'), '31,6%')
+  assert.equal(valorParaTela('ibptEstadual', ''), 'sem percentual')
+})
+
+test('percentualParaDigitar mostra o percentual do banco como se digita, com vírgula, e o vazio segue vazio', () => {
+  assert.equal(percentualParaDigitar('0.6500'), '0,65')
+  assert.equal(percentualParaDigitar('4.00'), '4')
+  assert.equal(percentualParaDigitar('12.5'), '12,5')
+  assert.equal(percentualParaDigitar('0'), '0')
+  assert.equal(percentualParaDigitar(''), '')
+  assert.deepEqual(lerPercentual(percentualParaDigitar('0.6500')), { ok: true, valor: '0.65' }, 'o que o campo mostra, relido, é o mesmo valor')
+})
+
+test('aliquotaAoTrocarCodigo: o código que cobra não herda o 0 de quem não cobrava; fora disso a alíquota fica como está', () => {
+  // IPI 99 da regra leva '0' fixo; o 50 cobra, e o 0 herdado sairia na nota sem aviso.
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', '0'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', '0.00'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '02', '0'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstCofins', '01', '0'), '')
+  // Alíquota de verdade e vazia não se mexem; o 99 e o 49 aceitam o 0.
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '02', '0.6500'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', ''), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '99', '0'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '49', '0'), undefined)
+  // O ICMS decide pela venda (DIFAL), não por esta regra, e o código que não usa alíquota esconde o campo.
+  assert.equal(aliquotaAoTrocarCodigo('cstIcms', '00', '0'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '07', '0'), undefined)
 })

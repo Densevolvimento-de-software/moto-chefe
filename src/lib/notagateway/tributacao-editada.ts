@@ -116,6 +116,7 @@ export const TRIBUTOS_COM_CODIGO = {
 export type TributoComCodigo = keyof typeof TRIBUTOS_COM_CODIGO
 type CampoDoTributoComCodigo = (typeof TRIBUTOS_COM_CODIGO)[TributoComCodigo]['cst' | 'aliquota']
 const TRIBUTOS = Object.keys(TRIBUTOS_COM_CODIGO) as TributoComCodigo[]
+const tributoDoCst = (campo: string) => TRIBUTOS.find(t => TRIBUTOS_COM_CODIGO[t].cst === campo)
 
 /** O que o código do tributo diz da alíquota. Código fora da lista (o da regra do CNPJ, quando não é um destes) a deixa livre. */
 export const usoDaAliquota = (tributo: TributoComCodigo, cst: string): UsoDaAliquota =>
@@ -131,13 +132,28 @@ type ParDeCodigo = {
 }
 
 /**
- * Os pares código e alíquota, uma entrada por campo de código. Quando o código muda, a alíquota do par vai no pedido junto, mesmo igual ao
- * padrão: a do padrão era do código antigo, e o servidor não pode confundi-la com uma escolha (a #844 recusa o código que pede alíquota
- * trocado sem ela). A tela lê daqui a lista do código e quando esconder a alíquota. Campo de código novo entra como uma entrada nova.
+ * Os pares código e alíquota, uma entrada por campo de código: ICMS, PIS, COFINS e IPI. Quando o código muda, a alíquota do par vai no pedido
+ * junto, mesmo igual ao padrão: a do padrão era do código antigo, e o servidor não pode confundi-la com uma escolha (`conferirTributosComCodigo`
+ * recusa o código que pede alíquota trocado sem ela). A tela lê daqui a lista do código e quando esconder a alíquota, e o rascunho e a coluna
+ * da NF montam a edição pela mesma regra (`edicaoParaGuardar`). Campo de código novo entra como uma entrada nova.
  */
 export const PARES_DE_CODIGO: readonly ParDeCodigo[] = [
   { cst: 'cstIcms', aliquota: 'aliquotaIcms', codigos: ordenarCodigosIcms, usa: (cst, { exigeDifal }) => icmsUsaAliquota(cst, exigeDifal) },
+  ...TRIBUTOS.map((tributo): ParDeCodigo => {
+    const { cst, aliquota, codigos } = TRIBUTOS_COM_CODIGO[tributo]
+    return { cst, aliquota, codigos: () => codigos, usa: codigo => usoDaAliquota(tributo, codigo) !== 'nao' }
+  }),
 ]
+
+/**
+ * A alíquota que a tela põe ao trocar o código de PIS, COFINS ou IPI (`atual` é a que o campo mostra); `undefined` = deixa como está. O código
+ * que cobra (PIS e COFINS 01 e 02, IPI 50) não herda o 0 de um que não cobrava, como o '0' fixo do IPI da regra (`tributacao.ts`): com ele a
+ * nota sairia com alíquota zero e sem o aviso de alíquota vazia. O ICMS decide pela venda (DIFAL) e não passa por aqui.
+ */
+export function aliquotaAoTrocarCodigo(cst: CampoEditavel, codigo: string, atual: string): string | undefined {
+  const tributo = tributoDoCst(cst)
+  return tributo && usoDaAliquota(tributo, codigo) === 'pede' && atual !== '' && Number(atual) === 0 ? '' : undefined
+}
 
 /** Origem da mercadoria (tabela da NF-e): a ficha da moto e a edição da nota usam esta lista. */
 export const ORIGENS: readonly (readonly [string, string])[] = [
@@ -154,20 +170,34 @@ export const ORIGENS: readonly (readonly [string, string])[] = [
 
 export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor === v)
 
+/** O percentual no formato de digitar, como `lerPercentual` o normaliza, com vírgula: o banco guarda "0.6500" e "4.00", e a tela diz "0,65" e "4". Vazio segue vazio. */
+export function percentualParaDigitar(valor: string): string {
+  if (!valor.trim()) return ''
+  const n = Number(valor)
+  return (Number.isFinite(n) ? String(n) : valor).replace('.', ',')
+}
+
 /**
- * O valor como a tela o mostra: a origem e o código do ICMS com o nome, a alíquota com o % e o campo vazio dito por extenso (`null`
- * também é vazio). O cartão, a recusa e o log da NF usam esta; o log chama com o nome gravado, por isso `campo` é texto.
+ * O valor como a tela o mostra: a origem e os códigos com o nome ("Sem IPI" para o IPI vazio), o percentual normalizado com o % e o campo
+ * vazio dito por extenso (`null` também é vazio). O cartão, a recusa e o log da NF usam esta; o log chama com o nome gravado, por isso
+ * `campo` é texto.
  */
 export function valorParaTela(campo: string, valor: string | null): string {
-  switch (campo) {
-    case 'origem': return ORIGENS.find(([v]) => v === valor)?.[1] ?? valor ?? 'vazio'
-    case 'cstIcms': {
-      const codigo = CODIGOS_ICMS.find(c => c.codigo === valor)
-      return codigo ? `${codigo.codigo} · ${codigo.nome}` : (valor || 'vazio')
-    }
-    case 'aliquotaIcms': return valor ? `${valor.replace('.', ',')}%` : 'sem alíquota'
-    default: return valor || 'vazio'
+  if (campo === 'origem') return ORIGENS.find(([v]) => v === valor)?.[1] ?? valor ?? 'vazio'
+  if (campo === 'cstIcms') {
+    const codigo = CODIGOS_ICMS.find(c => c.codigo === valor)
+    return codigo ? `${codigo.codigo} · ${codigo.nome}` : (valor || 'vazio')
   }
+  const tributo = tributoDoCst(campo)
+  if (tributo) {
+    const codigo = TRIBUTOS_COM_CODIGO[tributo].codigos.find(c => c.codigo === (valor ?? ''))
+    return codigo ? (codigo.codigo ? `${codigo.codigo} · ${codigo.nome}` : codigo.nome) : (valor || 'vazio')
+  }
+  if (ehPercentual(campo as CampoEditavel)) {
+    if (!valor) return campo.startsWith('ibpt') ? 'sem percentual' : 'sem alíquota'
+    return `${percentualParaDigitar(valor)}%`
+  }
+  return valor || 'vazio'
 }
 
 /** Uma linha do registro do envio: o nome do campo (a tela do log o traduz), o padrão da regra ou da ficha e o valor que a nota levou. */
@@ -310,19 +340,27 @@ export function camposMudados(
  * `edicao` é a já conferida (`conferirEdicaoDaNota`): a alíquota do par sai só dela, um valor que já passou por `lerEdicao` e volta a passar na releitura.
  * O CST do IBS/CBS segue a classificação trocada: se ela vai guardada, o CST da edição vai junto, igual ao padrão ou não, porque sem ele
  * a releitura o esvaziaria (`conferirIbsCbs`). O CST vazio não vai: a releitura o deriva, e guardado ele reabriria na recusa como digitado,
- * com um "Voltar" que não desfaz nada.
+ * com um "Voltar" que não desfaz nada. A alíquota vazia do código que não a usa também não vai, pelo mesmo motivo (`conferirIcms` e
+ * `conferirTributosComCodigo` a derivam de novo); a alíquota digitada, a do par do código trocado e a vazia digitada num código que a pede vão.
  * A entrada é ESPARSA: campo presente é o que a pessoa pediu ou a conferência pôs, ausente é "não pedido". Nunca `{ ...padrao, ...lidos }`:
  * com o padrão misturado, "não digitado" e "digitado igual ao padrão" ficam indistinguíveis e o CST da regra iria sempre explícito.
  */
-export function edicaoParaGuardar(padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao): EdicaoTributacao {
+export function edicaoParaGuardar(
+  padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao, ctx: { exigeDifal: boolean },
+): EdicaoTributacao {
   const guardada: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, edicao).map(m => [m.campo, m.para]))
   if (guardada.classTribIbsCbs !== undefined) {
     if (edicao.cstIbsCbs) guardada.cstIbsCbs = edicao.cstIbsCbs
     else delete guardada.cstIbsCbs
   }
-  for (const { cst, aliquota } of [...PARES_DE_CODIGO, ...Object.values(TRIBUTOS_COM_CODIGO)]) {
+  for (const { cst, aliquota, usa } of PARES_DE_CODIGO) {
+    if (guardada[cst] === undefined) continue
     const doPar = edicao[aliquota]
-    if (guardada[cst] !== undefined && guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar
+    // A alíquota vazia de um código que a nota não usa é derivada, como o CST vazio da classificação trocada: a releitura a põe de novo
+    // (`conferirIcms`, `conferirTributosComCodigo`), e guardada ela reabriria na recusa como digitada. Com DIFAL o ICMS usa a alíquota em
+    // qualquer código: o vazio é escolha, e a conferência o recusa. A alíquota vazia digitada num código que a pede também é escolha e fica.
+    if (doPar === '' && !usa(guardada[cst], ctx)) delete guardada[aliquota]
+    else if (guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar
   }
   return guardada
 }
