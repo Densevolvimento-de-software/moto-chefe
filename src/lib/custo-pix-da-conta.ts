@@ -4,6 +4,7 @@ import type { CustosDoPix } from './custo-pix'
 import { custoPixTaxaDoGrupo } from './custo-pix-grupo'
 import { db } from './db'
 import { openFinanceContas } from './db/schema'
+import { titularDeOutraRede } from './open-finance-respostas'
 import { grupoNoFluxoPorConta } from './open-finance-sync-por-conta'
 
 // Módulo à parte de `custo-pix-grupo.ts` de propósito: `grupoNoFluxoPorConta` chega a `custo-pix-grupo` pelas respostas do Open Finance, e juntar os dois fecharia um ciclo de import.
@@ -15,7 +16,13 @@ import { grupoNoFluxoPorConta } from './open-finance-sync-por-conta'
 export async function custosDoPixDoGrupo(grupo: GrupoComConta): Promise<CustosDoPix> {
   const [doGrupo, noFluxo] = await Promise.all([custoPixTaxaDoGrupo(grupo.id), grupoNoFluxoPorConta(grupo.id)])
   if (!noFluxo) return { doGrupo, porConta: null, comPix: [] }
-  const linhas = await db.select({ contaMcpai: openFinanceContas.contaMcpai, taxa: openFinanceContas.pixCustoTaxa, pix: openFinanceContas.pix, ausenteDesde: openFinanceContas.ausenteDesde }).from(openFinanceContas)
+  const linhas = await db.select({ contaMcpai: openFinanceContas.contaMcpai, banco: openFinanceContas.banco, final: openFinanceContas.final, titular: openFinanceContas.titularDocumento, taxa: openFinanceContas.pixCustoTaxa, pix: openFinanceContas.pix, ausenteDesde: openFinanceContas.ausenteDesde }).from(openFinanceContas)
     .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
-  return { doGrupo, porConta: new Map(linhas.map(l => [l.contaMcpai, Number(l.taxa)])), comPix: linhas.filter(l => l.pix && l.ausenteDesde === null).map(l => Number(l.taxa)) }
+  const comSim = linhas.filter(l => l.pix && l.ausenteDesde === null)
+  // Conta de titular de loja de outra Rede não recebe PIX aqui (o sync a tira): fora de `comPix`, para não virar opção nem decidir "custos diferentes". Uma consulta por titular distinto, só nas contas com "Sim".
+  const titulares = [...new Set(comSim.flatMap(l => (l.titular ? [l.titular] : [])))]
+  const deOutraRede = new Set<string>()
+  for (const t of titulares) if (await titularDeOutraRede(db, grupo.contaId, t)) deOutraRede.add(t)
+  const comPix = comSim.filter(l => !(l.titular && deOutraRede.has(l.titular))).map(l => ({ banco: l.banco, final: l.final, taxa: Number(l.taxa) }))
+  return { doGrupo, porConta: new Map(linhas.map(l => [l.contaMcpai, Number(l.taxa)])), comPix }
 }

@@ -1,7 +1,7 @@
 // Open Finance por conta (#634, ADR-0028): regras puras, sem banco, sem rede e sem data atual. A casca lê
 // open_finance_contas e passa a linha com as travas e a outra Rede já calculadas; a data entra por parâmetro.
 import type { openFinanceContas } from '@/lib/db/schema'
-import { custoPixDoCampo } from './custo-pix'
+import { custoPixDoCampo, finalDaConta } from './custo-pix'
 import { diaValido, hojeBrt } from './data-venda'
 import { desdeDoSync, HISTORICO_DESDE, MARGEM_SYNC_DIAS } from './sync-incremental'
 
@@ -240,7 +240,7 @@ const FRASE_DA_SUMIDA: Record<TelaDaLoja, string> = {
 
 // Conta sem final (nula ou vazia): o aviso sai só com o banco, sem inventar o pedaço que falta.
 function bancoDoAviso(c: ContaDoGrupo): string {
-  return c.final ? `${c.banco}, final ${c.final}` : c.banco
+  return [c.banco, finalDaConta(c)].filter(Boolean).join(', ')
 }
 
 const SEM_SITUACAO: SituacaoDaConta = { titularDeOutraRede: false, travadaPix: false, travadaDespesa: false }

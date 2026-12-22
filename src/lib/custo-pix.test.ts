@@ -1,7 +1,7 @@
 // Custo do PIX (#89): o banco credita o valor do PIX menos a porcentagem do grupo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { avisoDeCustoAlto, coberturaComEstaVenda, creditoDoPix, custoDaBuscaDePix, custoDaForcadaQueConta, custoDoPixForcado, textoDoCustoDaForcada, esperadoComTaxa, esperadosDoPix, custoDoPixRecebido, custoDoPixVinculado, custoPixDoCampo, lerCustoPixTaxa, lerValorRecebido, percentualDoBruto, percentualDoPix, taxaDoPix, type CustosDoPix } from './custo-pix'
+import { avisoDeCustoAlto, coberturaComEstaVenda, creditoDoPix, custoDaBuscaDePix, custoDaForcadaQueConta, custoDoPixForcado, textoDoCustoDaForcada, esperadoComTaxa, esperadosDoPix, custoDoPixRecebido, custoDoPixVinculado, custoPixDoCampo, lerCustoPixTaxa, lerValorRecebido, percentualDoBruto, percentualDoPix, pixDoSimulador, taxaDoPix, taxasQueValem, type ContaComPix, type CustosDoPix } from './custo-pix'
 
 test('crédito de R$ 9.980,00 com 0,20%: o PIX foi de R$ 10.000,00 e custou R$ 20,00', () => {
   assert.deepEqual(custoDoPixRecebido(9980, 0.002), { bruto: 10000, custo: 20 })
@@ -109,7 +109,8 @@ test('avisoDeCustoAlto: acima de 1% avisa com o custo e o do grupo; até 1% não
 })
 
 // #634 PR8b: no fluxo por conta o custo muda de conta para conta; o resto do grupo é o custo do grupo (Precificação).
-const comContas = (doGrupo: number, contas: Record<string, number>, comPix: number[]): CustosDoPix => ({ doGrupo, porConta: new Map(Object.entries(contas)), comPix })
+const comContas = (doGrupo: number, contas: Record<string, number>, comPix: number[]): CustosDoPix =>
+  ({ doGrupo, porConta: new Map(Object.entries(contas)), comPix: comPix.map(taxa => ({ banco: 'Banco A', final: '1234', taxa })) })
 const foraDoFluxo = (doGrupo: number): CustosDoPix => ({ doGrupo, porConta: null, comPix: [] })
 
 test('taxaDoPix: a da conta do PIX no fluxo por conta; sem linha da conta ou fora do fluxo, a do grupo', () => {
@@ -160,6 +161,46 @@ test('busca e aviso juntos: contas "Sim" iguais a 0,2% com o grupo a 0,5% avisam
     'Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.')
   assert.equal(aviso(foraDoFluxo(0.005)), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'fora do fluxo')
   assert.equal(aviso(comContas(0.005, { n: 0 }, [])), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'sem conta "Sim"')
+})
+
+// #634 PR9: o Simulador usa a mesma decisão de "custos diferentes" da busca (`taxasQueValem`) e só pergunta a conta quando os custos diferem.
+const conta = (banco: string, final: string | null, taxa: number): ContaComPix => ({ banco, final, taxa })
+const comContasDoPix = (doGrupo: number, comPix: ContaComPix[]): CustosDoPix => ({ doGrupo, porConta: new Map(comPix.map((c, i) => [`c${i}`, c.taxa])), comPix })
+
+test('taxasQueValem: as taxas das contas com "Sim" ou, sem nenhuma, a do grupo; diferentes só com mais de um valor', () => {
+  assert.deepEqual(taxasQueValem(foraDoFluxo(0.005)), { taxas: [0.005], dasContas: false, diferentes: false })
+  assert.deepEqual(taxasQueValem(comContasDoPix(0.005, [])), { taxas: [0.005], dasContas: false, diferentes: false })
+  assert.deepEqual(taxasQueValem(comContasDoPix(0.005, [conta('Banco A', '1111', 0.002), conta('Banco B', '2222', 0.002)])), { taxas: [0.002, 0.002], dasContas: true, diferentes: false })
+  assert.deepEqual(taxasQueValem(comContasDoPix(0.005, [conta('Banco A', '1111', 0.002), conta('Banco B', '2222', 0)])), { taxas: [0.002, 0], dasContas: true, diferentes: true })
+})
+
+test('pixDoSimulador: fora do fluxo ou sem conta com "Sim", o custo do grupo, sem pergunta', () => {
+  assert.deepEqual(pixDoSimulador(foraDoFluxo(0.005)), { taxa: 0.005 })
+  assert.deepEqual(pixDoSimulador(comContasDoPix(0.005, [])), { taxa: 0.005 })
+})
+
+test('pixDoSimulador: contas com o mesmo custo, mesmo diferente do grupo, valem esse custo e não perguntam nada', () => {
+  assert.deepEqual(pixDoSimulador(comContasDoPix(0.005, [conta('Banco A', '1111', 0.002)])), { taxa: 0.002 })
+  assert.deepEqual(pixDoSimulador(comContasDoPix(0.005, [conta('Banco A', '1111', 0.002), conta('Banco B', '2222', 0.002)])), { taxa: 0.002 })
+  assert.deepEqual(pixDoSimulador(comContasDoPix(0.005, [conta('Banco A', '1111', 0), conta('Banco B', '2222', 0)])), { taxa: 0 })
+})
+
+test('pixDoSimulador: custos diferentes listam as contas, com final e custo primeiro e o banco por último, pelo banco; o custo do grupo não vira opção', () => {
+  const r = pixDoSimulador(comContasDoPix(0.005, [conta('Banco B', '2222', 0), conta('Banco A', '1111', 0.002), conta('Banco A', '0999', 0.0035)]))
+  assert.deepEqual(r, { contas: [
+    { rotulo: 'final 0999 · custo 0,35% · Banco A', taxa: 0.0035 },
+    { rotulo: 'final 1111 · custo 0,20% · Banco A', taxa: 0.002 },
+    { rotulo: 'final 2222 · custo 0,00% · Banco B', taxa: 0 },
+  ] })
+})
+
+test('pixDoSimulador: duas contas de mesmo custo aparecem as duas, e a conta sem final sai só com o custo e o banco', () => {
+  const r = pixDoSimulador(comContasDoPix(0, [conta('Banco A', '1111', 0.002), conta('Banco B', null, 0.002), conta('Banco C', '3333', 0)]))
+  assert.deepEqual(r, { contas: [
+    { rotulo: 'final 1111 · custo 0,20% · Banco A', taxa: 0.002 },
+    { rotulo: 'custo 0,20% · Banco B', taxa: 0.002 },
+    { rotulo: 'final 3333 · custo 0,00% · Banco C', taxa: 0 },
+  ] })
 })
 
 test('percentualDoBruto: pt-BR, uma a duas casas (o custo do PIX costuma ficar abaixo de 0,1%)', () => {
