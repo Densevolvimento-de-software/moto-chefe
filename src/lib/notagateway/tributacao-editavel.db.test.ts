@@ -1667,6 +1667,24 @@ test('#848 chave desligada: o CNPJ sem regra segue parando quem edita, com a fra
   assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
 })
 
+test('#848 chave ligada e regra sem a classificação do IBS/CBS (#907): quem edita segue parado com a frase de hoje, que cita a classificação junto do que mais falta; sem nota e sem envio', async () => {
+  const soClassificacao = await fixture({ chave: true })
+  const comA1Ausente = await fixture({ chave: true })
+  for (const f of [soClassificacao, comA1Ausente]) await db.execute(sql`update regras_fiscais_saida set class_trib_ibscbs = null where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`delete from certificados_digitais where grupo_id = ${comA1Ausente.grupoId}`)
+  const net = network<Payload>()
+  const frases = [[soClassificacao, 'sem classificação tributária do IBS/CBS na regra fiscal'], [comA1Ausente, 'sem certificado A1 válido e sem classificação tributária do IBS/CBS na regra fiscal']] as const
+  for (const [f, faltam] of frases) {
+    user = f.user
+    const frase = await naoPronto(f, faltam)
+    assert.equal(erroDe(await transmitir(f, OK)), frase, faltam)
+    assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), frase, faltam)
+    assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, OK)), frase, faltam)
+    assert.deepEqual((await notas(f)).length, 0, faltam)
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas], [0, 0])
+})
+
 test('#848 recusada (4xx) e "Tentar de novo": a coluna guarda o que foi preenchido, a prévia o devolve e o reenvio usa o mesmo id e a mesma linha (cenário 13)', async () => {
   const f = await fixture(SEM_REGRA)
   user = f.user
