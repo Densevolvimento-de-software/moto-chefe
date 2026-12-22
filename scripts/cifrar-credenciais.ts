@@ -8,8 +8,9 @@
  *                Nada de valor, nem de nome de grupo ou loja. Não grava.
  *   --aplicar    cifra só o texto puro e apaga as colunas de apagar. Rodar de novo não faz nada. Se algum pacote existente não
  *                abre com a chave atual (chave errada ou ambiente trocado), recusa e não grava nada.
- *   --reverter   devolve o texto puro no lugar do pacote. Só para o rollback do deploy que lê o valor cifrado: rode DEPOIS de
- *                subir o código antigo. O que o --aplicar apagou NÃO volta (cada valor foi descartado).
+ *   --reverter   devolve o texto puro nas 3 colunas do Bling, só para o rollback do deploy que lê o valor cifrado: rode DEPOIS de
+ *                subir o código antigo. Não toca a senha da fábrica (o código antigo já a lê cifrada) nem o Kommo: o que o
+ *                --aplicar apagou NÃO volta (cada valor foi descartado).
  *
  * Roteiro (comece sempre por --status e leia o banco que o script imprime):
  *   1. Staging (réplica anonimizada, sem segredo; conta 0 com valor):

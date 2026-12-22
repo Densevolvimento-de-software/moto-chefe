@@ -3,15 +3,15 @@ import assert from 'node:assert/strict'
 import { cifrar, decifrar, pacoteCifrado } from '../../src/lib/cripto'
 import { cifradoPorOutraChave } from '../../src/test/cifrado-por-outra-chave'
 import {
-  COLUNAS_CREDENCIAL, contarColuna, linhasDoStatus, motivoDeRecusa, nomeDaColuna, planejarAplicar, planejarReverter, situacaoDoValor,
+  COLUNAS_CREDENCIAL, colunasParaReverter, contarColuna, linhasDoStatus, motivoDeRecusa, nomeDaColuna, planejarAplicar, planejarReverter, situacaoDoValor,
   type ColunaCredencial, type LinhaDaColuna,
 } from './cifrar-credenciais'
 
 const CHAVE = 'a'.repeat(64)
 beforeEach(() => { process.env.CERT_MASTER_KEY = CHAVE })
 
-const PARA_CIFRAR: ColunaCredencial = { tabela: 'tabela_a', coluna: 'segredo', chave: 'id', acao: 'cifrar' }
-const PARA_APAGAR: ColunaCredencial = { tabela: 'tabela_b', coluna: 'token', chave: 'id', acao: 'apagar' }
+const PARA_CIFRAR: ColunaCredencial = { tabela: 'tabela_a', coluna: 'segredo', chave: 'id', acao: 'cifrar', reverte: true }
+const PARA_APAGAR: ColunaCredencial = { tabela: 'tabela_b', coluna: 'token', chave: 'id', acao: 'apagar', reverte: false }
 const linha = (id: string, valor: string | null): LinhaDaColuna => ({ id, valor })
 
 test('a lista tem as colunas de cifrar e de apagar, sem repetir tabela.coluna', () => {
@@ -21,6 +21,13 @@ test('a lista tem as colunas de cifrar e de apagar, sem repetir tabela.coluna', 
   assert.equal(COLUNAS_CREDENCIAL.filter(c => c.acao === 'apagar').length, 3)
   assert.ok(nomes.includes('lojas.fabrica_senha'))
   assert.ok(COLUNAS_CREDENCIAL.every(c => c.chave.length > 0))
+})
+
+test('o --reverter só pega as 3 colunas do Bling: a senha da fábrica (cifrada desde antes) e o Kommo ficam de fora', () => {
+  assert.deepEqual(colunasParaReverter(COLUNAS_CREDENCIAL).map(nomeDaColuna), [
+    'grupos.bling_client_secret', 'bling_config.access_token', 'bling_config.refresh_token',
+  ])
+  assert.deepEqual(colunasParaReverter([PARA_CIFRAR, PARA_APAGAR]), [PARA_CIFRAR])
 })
 
 test('situacaoDoValor separa vazio, texto puro, cifrado que abre e cifrado que não abre', () => {
@@ -68,10 +75,6 @@ test('planejarReverter devolve o texto puro do cifrado que abre e não mexe no r
   const pacote = cifrar('segredo:com:dois-pontos')
   const passos = planejarReverter(PARA_CIFRAR, [linha('1', pacote), linha('2', 'ja-puro'), linha('3', null)])
   assert.deepEqual(passos, [{ id: '1', antigo: pacote, novo: 'segredo:com:dois-pontos' }])
-})
-
-test('planejarReverter não devolve nada para a coluna de apagar: o que foi apagado não volta', () => {
-  assert.deepEqual(planejarReverter(PARA_APAGAR, [linha('1', 'qualquer'), linha('2', null)]), [])
 })
 
 test('planejarReverter recusa o valor que, aberto, ainda parece um pacote (cifrado duas vezes)', () => {

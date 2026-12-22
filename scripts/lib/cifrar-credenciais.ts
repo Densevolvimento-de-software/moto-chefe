@@ -5,8 +5,8 @@
 import { cifrar, decifrar, exigirChaveMestra, pacoteCifrado } from '../../src/lib/cripto'
 
 export type AcaoDaColuna = 'cifrar' | 'apagar'
-/** `chave` é a coluna que identifica a linha no update. */
-export type ColunaCredencial = { tabela: string; coluna: string; chave: string; acao: AcaoDaColuna }
+/** `chave` é a coluna que identifica a linha no update; `reverte` diz se o `--reverter` mexe nela (ver a lista abaixo). */
+export type ColunaCredencial = { tabela: string; coluna: string; chave: string; acao: AcaoDaColuna; reverte: boolean }
 export type Situacao = 'vazio' | 'texto-puro' | 'cifrado-abre' | 'cifrado-nao-abre'
 export type LinhaDaColuna = { id: string; valor: string | null }
 /** `antigo` vai no where do update: linha que mudou durante o script fica como está. */
@@ -16,17 +16,22 @@ export type StatusDaColuna = { coluna: ColunaCredencial; contagem: Contagem }
 
 /**
  * A lista de colunas num lugar só. As de `cifrar` guardam segredo que o app abre com a CERT_MASTER_KEY; as de `apagar` são de
- * uma integração que não é mais usada e sai do código: o valor some em vez de ser cifrado.
+ * uma integração que não é mais usada e sai do código: o valor some em vez de ser cifrado. `reverte` marca só as colunas do Bling:
+ * o rollback do código que as passou a cifrar precisa delas em texto puro, e só delas. A senha da fábrica já era cifrada antes
+ * do script (#300) e o código antigo a lê assim; devolvê-la a texto puro rebaixaria o que já estava seguro.
  */
 export const COLUNAS_CREDENCIAL: readonly ColunaCredencial[] = [
-  { tabela: 'grupos', coluna: 'bling_client_secret', chave: 'id', acao: 'cifrar' },
-  { tabela: 'bling_config', coluna: 'access_token', chave: 'grupo_id', acao: 'cifrar' },
-  { tabela: 'bling_config', coluna: 'refresh_token', chave: 'grupo_id', acao: 'cifrar' },
-  { tabela: 'lojas', coluna: 'fabrica_senha', chave: 'id', acao: 'cifrar' },
-  { tabela: 'kommo_config', coluna: 'client_secret', chave: 'id', acao: 'apagar' },
-  { tabela: 'kommo_config', coluna: 'access_token', chave: 'id', acao: 'apagar' },
-  { tabela: 'kommo_config', coluna: 'refresh_token', chave: 'id', acao: 'apagar' },
+  { tabela: 'grupos', coluna: 'bling_client_secret', chave: 'id', acao: 'cifrar', reverte: true },
+  { tabela: 'bling_config', coluna: 'access_token', chave: 'grupo_id', acao: 'cifrar', reverte: true },
+  { tabela: 'bling_config', coluna: 'refresh_token', chave: 'grupo_id', acao: 'cifrar', reverte: true },
+  { tabela: 'lojas', coluna: 'fabrica_senha', chave: 'id', acao: 'cifrar', reverte: false },
+  { tabela: 'kommo_config', coluna: 'client_secret', chave: 'id', acao: 'apagar', reverte: false },
+  { tabela: 'kommo_config', coluna: 'access_token', chave: 'id', acao: 'apagar', reverte: false },
+  { tabela: 'kommo_config', coluna: 'refresh_token', chave: 'id', acao: 'apagar', reverte: false },
 ]
+
+/** As colunas que o `--reverter` lê, confere e grava; as outras ficam fora de tudo (nem a recusa por "não abre" olha para elas). */
+export const colunasParaReverter = (colunas: readonly ColunaCredencial[]): ColunaCredencial[] => colunas.filter(c => c.reverte)
 
 export const nomeDaColuna = (c: ColunaCredencial): string => `${c.tabela}.${c.coluna}`
 
@@ -74,9 +79,8 @@ export function planejarAplicar(coluna: ColunaCredencial, linhas: LinhaDaColuna[
   return passos
 }
 
-/** O que o `--reverter` grava: o texto puro de volta no lugar do pacote. A coluna de apagar não volta: o valor já se foi. */
+/** O que o `--reverter` grava: o texto puro de volta no lugar do pacote, só nas colunas de `colunasParaReverter`. */
 export function planejarReverter(coluna: ColunaCredencial, linhas: LinhaDaColuna[]): Passo[] {
-  if (coluna.acao === 'apagar') return []
   const passos: Passo[] = []
   for (const { id, valor } of linhas) {
     if (situacaoDoValor(valor) !== 'cifrado-abre') continue

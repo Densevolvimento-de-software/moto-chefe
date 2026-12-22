@@ -5,7 +5,7 @@
 import type postgres from 'postgres'
 import { exigirChaveMestra } from '../../src/lib/cripto'
 import {
-  COLUNAS_CREDENCIAL, contarColuna, motivoDeRecusa, planejarAplicar, planejarReverter,
+  COLUNAS_CREDENCIAL, colunasParaReverter, contarColuna, motivoDeRecusa, planejarAplicar, planejarReverter,
   type ColunaCredencial, type LinhaDaColuna, type Passo, type StatusDaColuna,
 } from './cifrar-credenciais'
 
@@ -41,15 +41,16 @@ export async function gravarPassos(sql: Banco, c: ColunaCredencial, passos: Pass
 
 /**
  * Lê tudo, confere e só então grava, numa transação: chave errada (pacote que não abre) recusa sem gravar nada, e uma falha
- * no meio desfaz as colunas já gravadas.
+ * no meio desfaz as colunas já gravadas. O `--reverter` só vê as colunas dele: o resto não é lido nem entra na recusa.
  */
 export async function converter(
   sql: postgres.Sql, modo: Modo, colunas: readonly ColunaCredencial[] = COLUNAS_CREDENCIAL,
 ): Promise<ResultadoDaColuna[]> {
   exigirChaveMestra()
+  const alvo = modo === 'reverter' ? colunasParaReverter(colunas) : colunas
   return sql.begin(async tx => {
     const lidas: { coluna: ColunaCredencial; linhas: LinhaDaColuna[] }[] = []
-    for (const coluna of colunas) lidas.push({ coluna, linhas: await lerColuna(tx, coluna) })
+    for (const coluna of alvo) lidas.push({ coluna, linhas: await lerColuna(tx, coluna) })
     const recusa = motivoDeRecusa(lidas.map(l => ({ coluna: l.coluna, contagem: contarColuna(l.linhas) })))
     if (recusa) throw new Error(recusa)
 
