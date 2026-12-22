@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { lojasLiberadasParaConcluir, vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
+import { vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -117,11 +117,8 @@ export default async function VendasPage({
   // Só quem pode desfazer vê o quadro: o Editar moto que marca a venda é só de sócio e admin (#544).
   const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsGrupo) : []
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
-  // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
-  const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
-  // Uma consulta por loja da lista, não por pedido. Só o vendedor depende da liberação.
-  const lojasLiberadasParaEfetivar = await lojasLiberadasParaConcluir(usuario, pedidos.map(p => p.lojaId))
-  const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos, lojasLiberadasParaEfetivar)
+  const vendasComNf = vendasComNfDoUsuario(usuario, vendasDoBanco)
+  const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos)
   const vendasComNfViva = await vendasComNfVivaDoUsuario(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')

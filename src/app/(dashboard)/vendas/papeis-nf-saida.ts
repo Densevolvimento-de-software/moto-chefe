@@ -27,7 +27,7 @@ export function podeEmitirNfNaVenda(papel: string, vendaId: string, vendasComNf:
 /**
  * Vendedor acompanha a NF da venda quando uma NF de produção viva a trava: o diálogo mostra o bloqueio e a consulta,
  * e a emissão nova segue recusada pelo servidor (#567). `vendasComNf` são as vendas em que o vendedor pode emitir
- * (permissão, liberação e loja), não as com NF; `vendasComNfViva` são as travadas por NF viva. Sem NF viva, quem
+ * (permissão e loja), não as com NF; `vendasComNfViva` são as travadas por NF viva. Sem NF viva, quem
  * decide é `podeEmitirNfNaVenda`.
  */
 export function podeAcompanharNfNaVenda(

@@ -11,9 +11,8 @@ import { RecusaUsuario } from '@/lib/resultado-action'
 import { faltasParaEmitir, grupoEmissorDaVenda, SEM_CLASSIFICACAO_IBSCBS, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
 import { classificacaoIbsCbsValida } from '@/lib/notagateway/ibscbs'
 import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
-import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
+import { recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
-import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
@@ -78,13 +77,12 @@ async function exigirPapelEmissao(acao = 'emitir') {
 }
 
 /** Lança a recusa do vendedor. `naoEncontrada` é a frase da venda inexistente, que também responde a outra loja. */
-async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null, naoEncontrada: string, acao: string) {
-  const recusa = await recusaDaVendaNf(usuario, venda, grupoEmissorId)
+function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }, naoEncontrada: string, acao: string) {
+  const recusa = recusaDaVendaNf(usuario, venda)
   if (recusa === null) return
   const mensagem: Record<RecusaDaVendaNf, string> = {
     fora_da_loja: naoEncontrada,
     sem_permissao: `Sem permissão para ${acao} NF de saída`,
-    liberacao_desligada: MENSAGEM_LIBERACAO_DESLIGADA,
   }
   throw new RecusaUsuario(mensagem[recusa])
 }
@@ -224,7 +222,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
 
   const emissor = await grupoEmissorDaVenda(motoId, venda.lojaId)
   if (!emissor) throw new RecusaUsuario(SEM_VENDA)
-  await exigirVendaDoVendedor(usuario, venda, emissor.grupoId, SEM_VENDA, 'emitir')
+  exigirVendaDoVendedor(usuario, venda, SEM_VENDA, 'emitir')
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
@@ -922,7 +920,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
   if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
-  await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
+  exigirVendaDoVendedor(usuario, v, 'Nota não encontrada', 'consultar')
   const cfg = await configDaNotaDoPapel(r.cnpjGrupoId, usuario.papel)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
@@ -966,7 +964,7 @@ export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; n
     const usuario = await exigirPapelEmissao('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    await exigirVendaDoVendedor(usuario, venda, await grupoEmissorIdDaVenda(venda.motoId, venda.lojaId), 'Venda não encontrada', 'consultar')
+    exigirVendaDoVendedor(usuario, venda, 'Venda não encontrada', 'consultar')
     return { ok: true, notas: await notasDaVenda(vendaId, filtroDeNfDaConta(usuario)) }
   } catch (err) {
     return { ok: false, error: fraseDeErroNf(err, papel, '[nf-notas]') }
@@ -1254,7 +1252,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     // Permissão no grupo da loja; configuração e faltas pelo CNPJ que emite (#552).
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
-    if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
+    if (recusaDaVendaNf(usuario, v)) return SEM_EMISSAO
     return await disponibilidadeDoGrupo(
       emissor, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), () => faltasParaEmitir(emissor.grupoId, emissor.cnpjGrupoId),
       podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj,

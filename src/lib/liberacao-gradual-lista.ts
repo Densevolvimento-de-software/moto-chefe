@@ -1,8 +1,6 @@
 // Uma chave com dois usos de propósito: o dossiê do aux_adm (#447) e o selo de checklist (#448) abrem juntos.
 export const CHAVE_PENDENCIAS_CHECKLIST = 'pendencias_checklist' as const
 
-// Liberação da permissão de NF de saída por vendedor (ADR-0024). A concessão por pessoa fica em usuarios.emite_nf_saida.
-export const CHAVE_NF_SAIDA_VENDEDOR = 'nf_saida_vendedor' as const
 // Painel do mecânico sem o faturamento da loja (dashboard; só o papel mecanico).
 export const CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO = 'dashboard_mecanico_sem_faturamento' as const
 
@@ -25,7 +23,6 @@ export const LIBERACOES_GRADUAIS = [
   { chave: 'bancos_conta_outro_cnpj', nome: 'Bancos: conta de outro CNPJ' },
   { chave: CHAVE_PENDENCIAS_CHECKLIST, nome: 'Pendências de checklist' },
   { chave: 'nf_ano_revisao', nome: 'NF de moto: revisão e ano na observação' },
-  { chave: CHAVE_NF_SAIDA_VENDEDOR, nome: 'NF de saída pelo vendedor' },
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
   { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
