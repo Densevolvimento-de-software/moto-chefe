@@ -7,10 +7,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
+import { colocarNoFluxo, comChaveDoOpenFinance } from '@/test/open-finance-sync-semente'
 import { semearCd, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { ENTRADA_MINIMA_PADRAO_PCT } from '@/lib/entrada-minima-reserva'
 
 const pagina = paginaPorConta('PP089')
+// Chave de teste para cifrar a URL do mcp.ai gravada no grupo (`grupoNoFluxoPorConta` só olha se ela existe).
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 let Pagina: typeof import('./page')['default']
 const contas: Base[] = []
 
@@ -227,3 +230,65 @@ test('liberação individual (módulo extra) em vez de papel extra: a mesma pág
   pagina.entrar({ id, papel: 'vendedor', lojaId: base.lojaId, gruposAcesso: [], contaId: base.contaId, grupoLiberado: null, papeisExtras: [], modulosExtras: ['precificacao'] })
   assertSoOAviso(renderToStaticMarkup(createElement('div', null, await Pagina())))
 })
+
+// ─── Custo do PIX por conta (#634, PR10a): no grupo no fluxo por conta a aba PIX só diz que o custo é por conta ──────────────
+
+const FRASE_POR_CONTA = 'O custo do PIX agora é por conta, na página do Open Finance do grupo, em Admin &gt; Grupos.'
+const comCustoNoGrupo = async (nome: string, cnpj: string, custo: string) => {
+  const base = await pagina.conta(nome, cnpj)
+  await pagina.db().execute(sql`insert into configuracao_taxas (grupo_id, custo_pix_taxa) values (${base.grupoId}, ${custo})`)
+  return base
+}
+const abrir = (base: Base, papel: 'admin_socio' | 'admin_geral', rotulo: string) => pagina.renderizarComo(comLoja(), base, papel, unico(rotulo))
+// A frase vai com `>` escapado no HTML do servidor; "Como fica um PIX" é o título do exemplo.
+const soAFrase = (html: string) => assert.ok(html.includes(FRASE_POR_CONTA) && !/id="custo-pix"/.test(html) && !html.includes('Como fica um PIX'))
+
+test('grupo no fluxo por conta: sócio e Admin Geral veem a aba PIX só com a frase, sem o campo, o exemplo nem o custo do grupo', () => comChaveDoOpenFinance(pagina.db(), async () => {
+  const a = await comCustoNoGrupo('U', '00000000008921', '0.003')
+  await colocarNoFluxo(pagina.db(), a)
+  for (const papel of ['admin_socio', 'admin_geral'] as const) {
+    const html = await abrir(a, papel, `${papel}-u`)
+    soAFrase(html)
+    assert.ok(!html.includes('0,3'), papel)
+  }
+}))
+
+test('grupo no fluxo por conta com o padrão à vista + 12x: o card recolhido não fala em custo do PIX', () => comChaveDoOpenFinance(pagina.db(), async () => {
+  const a = await comCustoNoGrupo('V', '00000000008922', '0.003')
+  await colocarNoFluxo(pagina.db(), a)
+  await pagina.db().execute(sql`insert into configuracao_taxas_loja (loja_id, padrao_simulador) values (${a.lojaId}, 'avista_12x')`)
+  const html = await abrir(a, 'admin_socio', 'socio-v')
+  assert.match(html, /Frete e imposto continuam valendo\./)
+  assert.doesNotMatch(html, /custo do PIX/i)
+}))
+
+test('fora do fluxo (chave desligada, grupo não convertido ou sem URL própria): o campo, o exemplo e o custo do grupo como sempre', async () => {
+  for (const [i, tira] of (['chave', 'conversao', 'url'] as const).entries()) {
+    await comChaveDoOpenFinance(pagina.db(), async () => {
+      const a = await comCustoNoGrupo(`W${i}`, `0000000000892${3 + i}`, '0.003')
+      await colocarNoFluxo(pagina.db(), a, tira)
+      const html = await abrir(a, 'admin_socio', `socio-w${i}`)
+      assert.ok(!html.includes(FRASE_POR_CONTA), tira)
+      assert.match(/<input[^>]*\bid="custo-pix"[^>]*>/.exec(html)?.[0] ?? '', /\bvalue="0,3"/, tira)
+      assert.ok(html.includes('Como fica um PIX'), tira)
+    })
+  }
+})
+
+test('Conta B no fluxo e Conta A fora: cada uma vê o próprio estado, e a de A não recebe nada da de B', () => comChaveDoOpenFinance(pagina.db(), async () => {
+  const a = await comCustoNoGrupo('X', '00000000008926', '0.002')
+  const b = await comCustoNoGrupo('Y', '00000000008927', '0.007')
+  await colocarNoFluxo(pagina.db(), b)
+  const daA = await abrir(a, 'admin_socio', 'socio-x')
+  assert.match(/<input[^>]*\bid="custo-pix"[^>]*>/.exec(daA)?.[0] ?? '', /\bvalue="0,2"/)
+  assert.ok(!daA.includes(FRASE_POR_CONTA) && !daA.includes('0,7'))
+  soAFrase(await abrir(b, 'admin_socio', 'socio-y'))
+}))
+
+test('grupo no fluxo por conta: aux_adm e vendedor seguem fora da Precificação', () => comChaveDoOpenFinance(pagina.db(), async () => {
+  const a = await comCustoNoGrupo('Z', '00000000008928', '0.003')
+  await colocarNoFluxo(pagina.db(), a)
+  for (const papel of ['aux_adm', 'vendedor'] as const) {
+    await assert.rejects(pagina.renderizarComo(comLoja(), a, papel, unico(`${papel}-z`)), /redirect \/dashboard/, papel)
+  }
+}))

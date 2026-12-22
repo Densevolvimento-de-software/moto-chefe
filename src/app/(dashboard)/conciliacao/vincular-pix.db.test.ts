@@ -5,11 +5,10 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cifrar } from '@/lib/cripto'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { type Base, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
-import { converterGrupoNaBase, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { colocarNoFluxo, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
+import { desligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { semearContaComAlvos, semearCustoPixDoGrupo, semearPixRecebido, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS, type AlvoConciliacao } from '@/lib/conciliacao-alvo'
@@ -363,12 +362,7 @@ test('busca de PIX para o alvo: vendedor e mecânico recebem Sem permissão', as
 // ─── Custo do PIX por conta (#634, PR8a): no grupo no fluxo por conta, o vínculo grava o custo da conta do PIX ───────
 
 const novaContaDoMcpai = () => `cx-${randomUUID()}`
-// Os três cantos do fluxo (`grupoNoFluxoPorConta`): chave ligada, conversão feita e URL própria gravada; cada um se tira para provar o "como hoje".
-async function noFluxo(g: Pick<Base, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) {
-  if (tira !== 'chave') await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'todos')
-  if (tira !== 'conversao') await converterGrupoNaBase(db, g)
-  if (tira !== 'url') await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`)} where id = ${g.grupoId}`)
-}
+const noFluxo = (g: Pick<Base, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) => colocarNoFluxo(db, g, tira)
 // Conta do grupo com PIX "Sim" e o custo dela (fração como texto: '0.002' = 0,20%).
 const contaComCusto = (g: Pick<Base, 'grupoId' | 'contaId'>, custo: string, o: SementeDaConta = {}) => {
   const contaMcpai = novaContaDoMcpai()

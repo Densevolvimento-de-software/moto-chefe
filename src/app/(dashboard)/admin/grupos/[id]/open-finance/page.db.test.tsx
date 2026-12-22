@@ -394,6 +394,22 @@ test('a página manda ao navegador só se o grupo tem IDs do PIX, nunca os IDs, 
   })
 })
 
+// #634, PR10a: o grupo convertido já não tem os IDs no Editar grupo (a tela os esconde e o servidor recusa), então a troca da URL não manda conferi-los.
+test('grupo convertido com IDs do PIX guardados: a página manda temIdsPix falso, e o grupo ainda não convertido segue com verdadeiro', async () => {
+  const convertido = await grupo('conv')
+  const antes = await grupo('antes')
+  for (const g of [convertido, antes]) {
+    await pagina.db().execute(sql`update grupos set mcpai_contas_pix_ids = ${sql.param(['id-pix-ficticio-4k8'])}::text[] where id = ${g.grupoId}`)
+  }
+  await converter(convertido)
+  entrarComo(convertido, 'admin_geral')
+
+  await comChave([convertido.grupoId, antes.grupoId], async () => {
+    assert.match(await arvore(convertido.grupoId), /"temIdsPix":false/)
+    assert.match(await arvore(antes.grupoId), /"temIdsPix":true/)
+  })
+})
+
 // Cenário 26 (dados da página): a pergunta que outro grupo já tem em "Sim" vira texto no lugar do Sim/Não, só nela. O outro grupo tem nome
 // diferente do da sua Rede para o teste provar de quem é cada nome.
 async function outroGrupoComSim(banco: string, contaMcpai: string, sim: { pix?: boolean; despesa?: boolean }) {
