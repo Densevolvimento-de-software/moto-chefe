@@ -470,7 +470,7 @@ test('a conversão só pede a tranca quando vai gravar "Sim" no PIX: sem nenhum,
 // A URL e os IDs do PIX são da página do Open Finance do grupo: o Editar grupo recusa o pedido que os traz (tela de antes da conversão, ou
 // forjado), antes de qualquer consulta de fora, e a lista de grupos diz à tela quando escondê-los. Fora disso (não convertido, ou chave desligada) segue como sempre.
 
-const FRASE_NA_PAGINA = 'A URL e os IDs deste grupo ficam na página do Open Finance.'
+const FRASE_NA_PAGINA = 'A URL e os IDs deste grupo ficam na página do Open Finance. Recarregue a página e tente de novo.'
 const urlGuardada = async (grupoId: string) => (await execRows(sql`select mcpai_endpoint_url as url from grupos where id = ${grupoId}`))[0].url as string
 /** Um grupo com URL própria e dois IDs do PIX guardados. */
 async function comUrlEIds(rotulo: string) {
