@@ -365,6 +365,48 @@ test('E10 Cartões: cartão de titular de outra Rede (conexão, conexão com 2 t
   for (const segredo of [outra.cnpj, formatarCpfCnpj(outra.cnpj), 'k-outra', 'k-mista', 'k-guardado', outra.nome]) assert.equal(visto.includes(segredo), false, segredo)
 })
 
+test('E10 Cartões: o titular de outra Rede guardado numa conta bancária da mesma conexão esconde o cartão, mesmo com a lista ao vivo sem o titular', async () => {
+  const outra = await rede('outra')
+  const g = await convertida('g')
+  const [guardada, sumida, deFora] = [novoId('b-guardada'), novoId('b-sumida'), novoId('b-fora')]
+  // O banco não manda o titular agora, mas a leitura anterior o guardou: do mesmo jeito que a conta some de Bancos, o cartão novo da conexão (sem linha própria) some de Cartões.
+  await linha(g, guardada, { titularDocumento: outra.cnpj, itemMcpai: 'i-guardada' })
+  // A conta da conexão já saiu da lista ao vivo, mas ficou guardada como sumida: a conexão segue sendo de quem era.
+  await linha(g, sumida, { titularDocumento: outra.cnpj, itemMcpai: 'i-sumida', ausenteDesde: new Date('2026-12-05T12:00:00Z') })
+  // Controle: titular guardado fora do MOVA não esconde nada.
+  await linha(g, deFora, { titularDocumento: cnpjDeTeste(), itemMcpai: 'i-fora' })
+  instalar({
+    contas: {
+      BANK: [naConexao(conta(guardada), 'i-guardada'), naConexao(conta(deFora), 'i-fora')],
+      CREDIT: [cartao('k-guardada', 'i-guardada'), cartao('k-sumida', 'i-sumida'), cartao('k-fora', 'i-fora')],
+    },
+    cartoes: FATURAS,
+  })
+
+  const r = await cartoesOk(g)
+  assert.deepEqual([idsDosCartoes(r.cartoes), idsDosCartoes(r.cartoesDeOutroTitular)], [[], ['k-fora']])
+  assert.deepEqual(faturasPedidas(), ['k-fora'])
+  assert.deepEqual(lancamentosPedidos(), ['k-fora'])
+  const visto = JSON.stringify(r)
+  for (const segredo of [outra.cnpj, formatarCpfCnpj(outra.cnpj), 'k-guardada', 'k-sumida', outra.nome]) assert.equal(visto.includes(segredo), false, segredo)
+})
+
+test('Cartões: o titular guardado numa conta da mesma conexão em outro grupo ou em outra Rede não esconde o cartão deste grupo', async () => {
+  const outra = await rede('outra')
+  const terceira = await rede('terceira')
+  const g = await convertida('g')
+  const vizinho = await outroGrupoDaRede(g, 'grupo-vizinho')
+  const outroGrupo = await convertida('b')
+  const x = novoId('x')
+  // A mesma conexão, guardada por um grupo vizinho da mesma Rede e por um grupo de outra Rede, cada um com o titular de uma Rede que não é a de G.
+  await linha(vizinho, x, { titularDocumento: outra.cnpj, itemMcpai: 'i-x' })
+  await linha(outroGrupo, x, { titularDocumento: terceira.cnpj, itemMcpai: 'i-x' })
+  instalar({ contas: { BANK: [naConexao(conta(x), 'i-x')], CREDIT: [cartao('k-x', 'i-x')] }, cartoes: FATURAS })
+
+  assert.deepEqual(idsDosCartoes((await cartoesOk(g)).cartoesDeOutroTitular), ['k-x'])
+  assert.deepEqual(faturasPedidas(), ['k-x'])
+})
+
 // ─── Fora do fluxo: como hoje ────────────────────────────────────────────────
 
 const FORA_DO_FLUXO: { rotulo: string; preparar: () => Promise<Grupo>; url: (g: Grupo) => string | null }[] = [
