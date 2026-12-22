@@ -2381,13 +2381,17 @@ test('recusa 237 com a UF trocada: o CFOP, o CST e o aviso seguem o destino do c
   const { container, click } = await abrirPainel()
   await irPara(container, 'Moto e tributação')
   assert.equal(entradaDe(container, 'cfop')?.value, '5102')
-  assert.equal(valorDa(container, 'CST do ICMS'), '102', 'sem trocar a UF, o CST é o da nota recusada')
+  await irPara(container, 'ICMS')
+  assert.equal(codigoIcms(container)?.value, '60', 'sem trocar a UF, o código do ICMS é o do padrão interno')
 
   await irPara(container, 'Comprador')
   await digitar(campo(container, 'corr-uf')!, 'SP')
   await irPara(container, 'Moto e tributação')
+  await irPara(container, 'Produto')
   assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'a UF corrigida é de outro estado: o padrão é o interestadual')
-  assert.equal(valorDa(container, 'CST do ICMS'), '00')
+  await irPara(container, 'ICMS')
+  assert.equal(codigoIcms(container)?.value, '00')
+  await irPara(container, 'Produto')
   assert.doesNotMatch(textoDa(painelDaAba(container)), AVISO_CFOP_5_FORA_DO_ESTADO)
   assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
 
@@ -2405,7 +2409,8 @@ test('recusa 237 com a UF trocada: o CFOP, o CST e o aviso seguem o destino do c
   await irPara(container, 'Moto e tributação')
   assert.doesNotMatch(textoDa(painelDaAba(container)), AVISO_CFOP_5_FORA_DO_ESTADO, 'de volta a MG, o 5102 digitado é o padrão')
   assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
-  assert.equal(valorDa(container, 'CST do ICMS'), '102')
+  await irPara(container, 'ICMS')
+  assert.equal(codigoIcms(container)?.value, '60', 'de volta a MG, o código do ICMS volta ao padrão interno')
 })
 
 test('editar o CFOP tira a marca de erro da aba (fica a de mudança) e voltar ao valor recusado a traz de volta; o RENAVE incompleto mantém a dele (cenário 15)', async () => {
@@ -2846,7 +2851,7 @@ test('a aba DIFAL diz que a alíquota interestadual é a do ICMS desta nota, e n
   assert.doesNotMatch(texto, /regra/i)
 })
 
-test('recusa depois de emitir com o ICMS editado: as duas sub-abas ficam só leitura e mostram o que vai no reenvio (cenário 27)', async () => {
+test('recusa depois de emitir com o ICMS editado: quem administra segue editando as duas sub-abas, com o que vai no reenvio (cenário 27)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
     transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: { ...recusa806Abas, id: 'nota-806-icms' } }) }
   const { container, click } = await abrirPainel()
@@ -2858,8 +2863,7 @@ test('recusa depois de emitir com o ICMS editado: as duas sub-abas ficam só lei
   assert.equal(abaAberta(container), 'Moto e tributação')
   assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS'])
   await irPara(container, 'ICMS')
-  assert.equal(valorDa(container, 'Código do ICMS'), '00 · Tributada integralmente', 'a aba mostra o código que vai, não o da regra')
-  assert.equal(valorDa(container, 'Alíquota do ICMS'), '18%')
-  assert.equal(codigoIcms(container), null, 'na recusa o ICMS não se edita')
-  assert.equal(entradaDe(container, 'aliquotaIcms'), null)
+  assert.equal(codigoIcms(container)?.value, '00', 'a aba mostra o código que vai, não o da regra')
+  assert.equal(codigoIcms(container)?.disabled, false, 'na recusa quem administra edita o ICMS (#847)')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '18')
 })

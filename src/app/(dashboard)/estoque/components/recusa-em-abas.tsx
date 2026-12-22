@@ -76,11 +76,9 @@ export function RecusaEmAbas({
   // mudar na correção), e o que a aba mostra é o que a nota leva. O servidor refaz o padrão com o comprador gravado, e os dois concordam.
   const padrao = base.tributacao.padraoPorDestino[interestadual ? 'interestadual' : 'interno']
   const leitura = lerRascunho(base.edicao.digitado, padrao, { exigeDifal })
-  // O resumo da nota é do destino da venda: trocada a UF, o CST dele não é o desta nota.
-  const destinoMudou = interestadual !== base.resumo.interestadual
   const abas: BaseDasAbas = {
     ...base,
-    resumo: { ...base.resumo, interestadual, produto: destinoMudou ? { ...base.resumo.produto, cst: padrao.cstIcms } : base.resumo.produto },
+    resumo: { ...base.resumo, interestadual },
     tributacao: { ...base.tributacao, padrao },
     edicao: { ...base.edicao, leitura },
   }
