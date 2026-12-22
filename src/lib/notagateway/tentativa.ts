@@ -46,7 +46,8 @@ export async function escolherTentativa(
  * Grava o envio: linha nova, ou a linha recusada volta a "Enviando" com o payload
  * novo. O número da nota fica; o motivo da recusa anterior está no log
  * nf_emitida daquele envio. Só reaproveita linha recusada do mesmo grupo.
- * `tributacaoEditada`: o que este envio levou diferente do padrão (#846). O reenvio sempre a regrava: ausente ou nula limpa a do envio anterior.
+ * `tributacaoEditada`: o que este envio levou diferente do padrão, com a alíquota de cada código trocado (#846). O reenvio sempre a regrava:
+ * ausente ou nula limpa a do envio anterior.
  */
 export async function gravarEnvio(
   tx: Executor,

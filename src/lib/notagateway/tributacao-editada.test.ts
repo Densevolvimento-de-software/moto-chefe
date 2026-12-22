@@ -759,7 +759,7 @@ test('edicaoParaGuardar só leva a alíquota que a edição trouxe, e só com o 
   assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '02', aliquotaPis: '0.65', aliquotaCofins: '3' }), { cstPis: '02', aliquotaPis: '0.65' })
 })
 
-test('a edição guardada passa de novo pela conferência e dá a mesma nota: o reenvio do vendedor reaplica o que a administração enviou', () => {
+test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => {
   const regras = [
     { ...PADRAO, aliquotaIcms: '4.00' },
     PADRAO,
