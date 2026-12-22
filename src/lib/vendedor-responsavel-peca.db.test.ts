@@ -1,12 +1,12 @@
 // Teste de banco (#308): o responsável pela venda de peças, pelas Server Actions de verdade, contra
-// o Postgres descartável. A lista do campo é o grupo (CNPJ) da loja da venda; quem registra sempre
-// pode deixar a venda no próprio nome; id de outro grupo, de outra Conta e inexistente recebem a
+// o Postgres descartável. A lista do campo é o grupo (CNPJ) da loja da venda, e o aux_adm fica na loja
+// dele salvo a opção do grupo (#1046); quem registra sempre pode deixar a venda no próprio nome; id de outro grupo, de outra Conta e inexistente recebem a
 // mesma frase. Só a fronteira de fora é simulada: sessão, cookie do grupo ativo e revalidatePath.
 import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -295,15 +295,40 @@ test('financiamento com responsável de outro grupo: recusa e nenhuma aprovaçã
   assert.deepEqual(await estadoDaLoja(c), SEM_MEXER(10))
 })
 
+test('vendedor de outra loja do grupo, à vista e por financiamento: o aux_adm só o usa com a opção ligada; o sócio, sempre', async () => {
+  const c = await novaConta()
+  const l2 = await semearLoja(db, c.grupoId, `RP308 L2 ${randomUUID()}`)
+  const deL2 = await semearUsuario(db, { ...c, lojaId: l2 }, { papel: 'vendedor', rotulo: 'vendedor-l2', comConta: true })
+  const vender = (pagamentos: object[]) => pecas.registrarVendaPecaAction(venda(c, { vendedorId: deL2 }, pagamentos))
+
+  entrarComo(c, 'aux_adm')
+  assert.deepEqual(await vender(DINHEIRO), { ok: false, erro: NAO_ENCONTRADO })
+  assert.deepEqual(await vender(FINANCIAMENTO), { ok: false, erro: NAO_ENCONTRADO })
+  assert.deepEqual(await estadoDaLoja(c), SEM_MEXER(10))
+
+  await db.execute(sql`update grupos set aux_adm_vendedor_de_outra_loja = true where id = ${c.grupoId}`)
+  assert.equal((await vender(DINHEIRO)).ok, true)
+  assert.equal((await vender(FINANCIAMENTO)).ok, true)
+
+  await db.execute(sql`update grupos set aux_adm_vendedor_de_outra_loja = false where id = ${c.grupoId}`)
+  entrarComo(c, 'admin_socio')
+  assert.equal((await vender(DINHEIRO)).ok, true)
+  assert.equal((await vender(FINANCIAMENTO)).ok, true)
+
+  // O sócio aprova pagamento sensível: o financiamento dele vira venda direta. Só o do aux_adm fica em aprovação.
+  assert.deepEqual((await vendasDaLoja(c)).map(v => v.vendedor_id), [deL2, deL2, deL2])
+  assert.deepEqual((await aprovacaoDaLoja(c)).map(a => a.vendedor_id), [deL2])
+})
+
 test('as opções do campo Responsável são exatamente quem o servidor aceita, e nada da outra Conta aparece', async () => {
   const a = await novaConta()
   const b = await novaConta()
-  const { listarUsuariosDoGrupo } = await import('@/lib/usuarios-do-grupo')
+  const { vendedoresParaLancar } = await import('@/lib/vendedor-do-lancamento')
   const { opcoesDeResponsavel } = await import('@/lib/vendedor-escolhido')
   const { PAPEIS_VENDA_PECA } = await import('@/app/(dashboard)/pecas/papeis')
-  // Reproduz a montagem do campo em pecas/page.tsx: a lista do grupo da loja, pela mesma função do servidor, e as opções da tela.
+  // Reproduz a montagem do campo em pecas/page.tsx: quem o aux_adm pode escolher, pela mesma função do servidor, e as opções da tela.
   const lojasDoGrupo = await execRows(sql`select id, nome from lojas where grupo_id = ${a.grupoId}`) as { id: string; nome: string }[]
-  const doGrupo = await listarUsuariosDoGrupo(a.grupoId, { papeis: PAPEIS_VENDA_PECA })
+  const doGrupo = await vendedoresParaLancar({ id: a.auxId, papel: 'aux_adm', lojaId: a.lojaId }, a.grupoId, PAPEIS_VENDA_PECA)
   const opcoes = opcoesDeResponsavel(doGrupo, lojasDoGrupo, { id: a.auxId, nome: 'aux', lojaId: a.lojaId }).map(o => o.id)
   const deA = [a.auxId, a.socioId, a.vendedorId, a.colegaId, a.mecanicoId, a.deOutroGrupoId]
   const deB = [b.auxId, b.socioId, b.vendedorId, b.colegaId, b.mecanicoId, b.deOutroGrupoId]

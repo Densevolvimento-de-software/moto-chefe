@@ -13,6 +13,9 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasAtivasDaConta } from '@/lib/conta'
 import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { vendedoresParaLancar } from '@/lib/vendedor-do-lancamento'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { PrintButton } from '../relatorio-fabrica/print-button'
@@ -53,7 +56,7 @@ export default async function EstoquePage({
   const { lojaId: lojaValues, ord, dir } = filtros
 
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
-  const [motosList, lojasOpts, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
+  const [motosList, lojasOpts, lojasTransferencia, modelosOpts, coresOpts, vendedoresOpts, mecanicosOpts] = await withTimeout(Promise.all([
     listarMotos(filtros),
     listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
@@ -62,7 +65,7 @@ export default async function EstoquePage({
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
-    listarUsuariosDoGrupo(grupo.id),
+    vendedoresParaLancar(usuario, grupo.id, PAPEIS_VENDE),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
   ]), 20000)
 
@@ -120,7 +123,7 @@ export default async function EstoquePage({
           isVendedor={temPapel(usuario, 'vendedor')}
           vendedorId={usuario.id}
           vendedorNome={usuario.nome}
-          usuarios={usuariosOpts}
+          usuarios={comPessoaGravada(vendedoresOpts, usuario)}
           lojas={lojasTransferencia}
           mecanicos={mecanicosOpts}
           lojaUsuarioId={usuario.lojaId ?? null}

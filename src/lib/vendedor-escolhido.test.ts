@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { opcoesDeResponsavel, podeEscolherVendedor, vendedorDaVenda } from './vendedor-escolhido'
+import { opcoesDeResponsavel, podeEscolherVendedor, vendedorDaVenda, vendedoresQuePodeEscolher } from './vendedor-escolhido'
 
 const LOGADO = { id: 'logado', papel: 'aux_adm' }
 
@@ -52,4 +52,32 @@ test('opções do responsável: loja fora das lojas do grupo vira sem loja', () 
 test('opções do responsável: quem registra e já está na lista não repete', () => {
   const doGrupo = [{ id: 'a', nome: 'Ágata', lojaId: 'l1' }]
   assert.equal(opcoesDeResponsavel(doGrupo, lojas, { id: 'a', nome: 'Ágata', lojaId: 'l1' }).length, 1)
+})
+
+const vendemNoGrupo = [
+  { id: 'da-l1', lojaId: 'l1' },
+  { id: 'da-l2', lojaId: 'l2' },
+  { id: 'sem-loja', lojaId: null },
+]
+const ids = (pessoas: { id: string }[]) => pessoas.map(p => p.id)
+
+test('aux_adm com a opção desligada: só quem é da loja dele; quem não tem loja fica fora', () => {
+  assert.deepEqual(ids(vendedoresQuePodeEscolher({ papel: 'aux_adm', lojaId: 'l1' }, vendemNoGrupo, false)), ['da-l1'])
+})
+
+test('aux_adm com a opção ligada: todos os que vendem no grupo', () => {
+  assert.deepEqual(ids(vendedoresQuePodeEscolher({ papel: 'aux_adm', lojaId: 'l1' }, vendemNoGrupo, true)), ['da-l1', 'da-l2', 'sem-loja'])
+})
+
+test('sócio e admin_geral escolhem no grupo todo, com a opção ligada ou desligada', () => {
+  for (const papel of ['admin_socio', 'admin_geral']) {
+    for (const opcao of [false, true]) {
+      assert.deepEqual(ids(vendedoresQuePodeEscolher({ papel, lojaId: null }, vendemNoGrupo, opcao)), ['da-l1', 'da-l2', 'sem-loja'], `${papel} ${opcao}`)
+    }
+  }
+})
+
+test('quem não escolhe vendedor não recebe ninguém; aux_adm sem loja, com a opção desligada, também não', () => {
+  assert.deepEqual(vendedoresQuePodeEscolher({ papel: 'vendedor', lojaId: 'l1' }, vendemNoGrupo, true), [])
+  assert.deepEqual(vendedoresQuePodeEscolher({ papel: 'aux_adm', lojaId: null }, vendemNoGrupo, false), [])
 })

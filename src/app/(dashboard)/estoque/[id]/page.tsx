@@ -14,6 +14,9 @@ import { taxasDaLoja, taxasDeVenda } from '@/lib/taxas-da-loja'
 import { eq, and } from 'drizzle-orm'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { vendedoresParaLancar } from '@/lib/vendedor-do-lancamento'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { Badge } from '@/components/ui/badge'
 import { MotoStatusIcon } from '@/components/moto-status-icon'
 import { statusDaLista } from '@/lib/status-moto'
@@ -58,13 +61,13 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
   const isAdmin = ['admin_geral', 'admin_socio'].includes(usuario.papel)
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
 
-  const [mecanicos, lojasOpts, lojasTransferencia, usuariosOpts, modelosOpts, precRow, taxasRow] = await Promise.all([
+  const [mecanicos, lojasOpts, lojasTransferencia, vendedoresOpts, modelosOpts, precRow, taxasRow] = await Promise.all([
     listarUsuariosDoGrupo(grupoIdDaMoto, { papeis: ['mecanico'] }),
     listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     // Igual a /transferencias e /estoque: destino do botão "Transferir" inclui todos
     // os grupos só pra quem tem a exceção; lojasOpts (filtro/editar) segue por grupo.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario, { comCd: true }),
-    listarUsuariosDoGrupo(grupoIdDaMoto),
+    vendedoresParaLancar(usuario, grupoIdDaMoto, PAPEIS_VENDE),
     // O modelo atual da moto fica na lista mesmo se a marca estiver escondida para a Conta.
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)).then(lista =>
       lista.some(m => m.id === moto.modeloId) || !moto.modeloId ? lista : [...lista, { id: moto.modeloId, modelo: moto.modelo }]),
@@ -169,7 +172,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
         isVendedor={temPapel(usuario, 'vendedor')}
         vendedorId={usuario.id}
         vendedorNome={usuario.nome}
-        usuarios={usuariosOpts}
+        usuarios={comPessoaGravada(vendedoresOpts, usuario)}
         mecanicos={mecanicos}
         lojas={lojasTransferencia}
         lojaUsuarioId={usuario.lojaId ?? null}

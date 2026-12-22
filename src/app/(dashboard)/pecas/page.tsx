@@ -9,6 +9,7 @@ import { contaDoGrupoAtivo, getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaId
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { hojeBrt, primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { opcoesDeResponsavel, podeEscolherVendedor } from '@/lib/vendedor-escolhido'
+import { vendedoresParaLancar } from '@/lib/vendedor-do-lancamento'
 import { calcStatusMultiPagamento } from '@/lib/conciliacao-status'
 import { listarVendasPecasAction } from './actions'
 import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca } from './papeis'
@@ -81,6 +82,11 @@ export default async function PecasPage({
     ? await listarUsuariosDoGrupo(grupo.id, { papeis: PAPEIS_VENDA_PECA })
     : []
 
+  // O campo Responsável não é o filtro: o filtro mostra quem vende no grupo; o campo, quem esta pessoa pode pôr na venda.
+  const escolhaDoResponsavel = podeVender && podeEscolherVendedor(usuario.papel)
+    ? { opcoes: opcoesDeResponsavel(await vendedoresParaLancar(usuario, grupo.id, PAPEIS_VENDA_PECA), lojasOpts, usuario), usuarioId: usuario.id }
+    : undefined
+
   // Cards do recorte. Bonificada é a venda que fechou em R$ 0,00 — conta como
   // atendimento e saída de estoque, mas não entra no ticket médio, senão puxaria
   // a média para baixo sem que nenhum desconto real tenha acontecido.
@@ -143,9 +149,7 @@ export default async function PecasPage({
                 isAdmin={isAdmin}
                 lojaDaLista={lojaEstoqueId}
                 podeDefinirPreco={isGestor}
-                escolhaDoResponsavel={podeEscolherVendedor(usuario.papel)
-                  ? { opcoes: opcoesDeResponsavel(vendedoresOpts, lojasOpts, usuario), usuarioId: usuario.id }
-                  : undefined}
+                escolhaDoResponsavel={escolhaDoResponsavel}
               />
               </div>
             </div>

@@ -192,8 +192,8 @@ test('E8 Bancos: corrente de titular fora do MOVA, sem titular e de CPF aparecem
   const r = await bancosOk(g)
   assert.deepEqual(ids(r.contas), [propria])
   const porId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)
-  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj })).sort(porId),
-    [{ id: cpf, cnpj: cpfDoSocio }, { id: fora, cnpj: cnpjFora }, { id: semTitular, cnpj: null }].sort(porId))
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, titularDocumento: c.titularDocumento })).sort(porId),
+    [{ id: cpf, titularDocumento: cpfDoSocio }, { id: fora, titularDocumento: cnpjFora }, { id: semTitular, titularDocumento: null }].sort(porId))
   assert.deepEqual(saldosPedidos(), [propria, fora, semTitular, cpf].sort())
   // R2: a URL global (definida no teste) nunca é aberta; só a própria do grupo.
   assert.deepEqual(urlsAbertas(), [g.url])
@@ -229,7 +229,7 @@ test('conta de outro grupo da mesma Rede aparece à parte, sem dizer o grupo', a
   instalar({ contas: { BANK: [conta(x, { titular: h.cnpj })] }, saldos: [saldo(x)] })
 
   const r = await bancosOk(g)
-  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj })), [{ id: x, cnpj: h.cnpj }])
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, titularDocumento: c.titularDocumento })), [{ id: x, titularDocumento: h.cnpj }])
   assert.deepEqual(r.contas, [])
   assert.equal(JSON.stringify(r).includes(h.nome), false, 'o nome do outro grupo não sai')
 })
@@ -321,8 +321,8 @@ test('E9 Cartões: cartão de conexão de titular fora do MOVA e de conexão sem
 
   const r = await cartoesOk(g)
   assert.deepEqual(idsDosCartoes(r.cartoes), ['k-g'])
-  assert.deepEqual(r.cartoesDeOutroTitular.map(c => ({ id: c.accountId, cnpj: c.cnpj })).sort((a, b) => a.id.localeCompare(b.id)),
-    [{ id: 'k-fora', cnpj: cnpjFora }, { id: 'k-sem', cnpj: null }])
+  assert.deepEqual(r.cartoesDeOutroTitular.map(c => ({ id: c.accountId, titularDocumento: c.titularDocumento })).sort((a, b) => a.id.localeCompare(b.id)),
+    [{ id: 'k-fora', titularDocumento: cnpjFora }, { id: 'k-sem', titularDocumento: null }])
   for (const c of [...r.cartoes, ...r.cartoesDeOutroTitular]) assert.equal(c.faturas.length > 0, true, `faturas de ${c.accountId}`)
   assert.deepEqual(faturasPedidas(), ['k-fora', 'k-g', 'k-sem'])
   assert.deepEqual(urlsAbertas(), [g.url])
@@ -555,15 +555,18 @@ const TITULO_CONTAS = 'Contas de outro CNPJ (fora do total)'
 const TITULO_CARTOES = 'Cartões de outro CNPJ'
 const CPF_DO_SOCIO = '52998224725'
 
-/** O texto que a pessoa lê na página, com os blocos já carregados (a página espera o mcp.ai dentro do Suspense). */
-async function textoDaPagina(g: Grupo, pagina: () => Promise<ReactElement>) {
+/** O HTML da página, com os blocos já carregados (a página espera o mcp.ai dentro do Suspense). */
+async function htmlDaPagina(g: Grupo, pagina: () => Promise<ReactElement>) {
   cookieGrupo = g.grupoId
   usuarioDaPagina = { ...g.sessao, papeisExtras: [] }
   const { prelude } = await prerender(await pagina())
-  return textoVisivel(await new Response(prelude).text())
+  return new Response(prelude).text()
 }
+/** O texto que a pessoa lê na página: o HTML sem as tags e sem os atributos. */
+const textoDaPagina = async (g: Grupo, pagina: () => Promise<ReactElement>) => textoVisivel(await htmlDaPagina(g, pagina))
 const bancosNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaBancos())
-const cartoesNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaCartoes({ searchParams: Promise.resolve({}) }))
+const paginaDeCartoes = () => PaginaCartoes({ searchParams: Promise.resolve({}) })
+const cartoesNaTela = (g: Grupo) => textoDaPagina(g, paginaDeCartoes)
 
 test('página de Bancos, grupo no fluxo novo: o bloco à parte se chama "de outro CNPJ", mesmo com o card de um CPF', async () => {
   const g = await convertida('g')
@@ -596,6 +599,8 @@ test('página de Cartões: no fluxo novo o bloco à parte se chama "Cartões de 
   const telaDentro = await cartoesNaTela(dentro)
   assert.equal(telaDentro.includes(TITULO_CARTOES), true)
   assert.equal(/outro titular/i.test(telaDentro), false)
+  // O cartão de outro titular também vai para o grupo "Outro CNPJ" do seletor; só o HTML cru traz o atributo.
+  assert.equal((await htmlDaPagina(dentro, paginaDeCartoes)).includes('<optgroup label="Outro CNPJ">'), true)
   falso?.restaurar()
 
   const fora = await rede('g')

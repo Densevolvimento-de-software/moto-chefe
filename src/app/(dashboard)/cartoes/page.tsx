@@ -41,7 +41,7 @@ function ResumoCartao({ c, ativo }: { c: CartaoDoGrupo | CartaoDeOutroTitular; a
       <CardHeader className="pb-2">
         <CardTitle className="text-base">{c.banco}</CardTitle>
         <p className="text-xs text-muted-foreground">{c.nome ? `${c.nome} · final ${c.final}` : `Cartão final ${c.final}`}</p>
-        {'cnpj' in c && <p className="text-xs text-muted-foreground">{titularParaTela(c.cnpj)}</p>}
+        {'titularDocumento' in c && <p className="text-xs text-muted-foreground">{titularParaTela(c.titularDocumento)}</p>}
       </CardHeader>
       <CardContent className="space-y-1">
         <p className="text-xl font-bold">{c.usado != null ? fmt(c.usado) : '—'}</p>
@@ -154,7 +154,7 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
       )}
 
       <CartoesFiltros
-        contas={todos.map(c => ({ accountId: c.accountId, rotulo: `${c.banco} · final ${c.final}`, outroTitular: 'cnpj' in c }))}
+        contas={todos.map(c => ({ accountId: c.accountId, rotulo: `${c.banco} · final ${c.final}`, outroTitular: 'titularDocumento' in c }))}
         faturas={conta.faturas.map(f => ({ ref: f.ref, rotulo: rotuloFatura(f) }))}
         contaAtual={conta.accountId}
         faturaAtual={fatura?.ref ?? ''}
