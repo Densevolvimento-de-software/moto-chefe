@@ -5,8 +5,10 @@
  * Nota Gateway vem como "Código: GW7324\r\nDescrição: ...", às vezes várias.
  */
 import { codigoRecusa, ehDenegada, ehDuplicidade } from './status'
+import type { CampoEditavel } from './tributacao-editada'
 
-export type GrupoCorrecao = 'comprador' | 'moto' | 'veiculo' | 'empresa'
+/** `tributacao` só aparece com a edição da tributação ligada (#847): o CFOP e o imposto se corrigem na própria nota. */
+export type GrupoCorrecao = 'comprador' | 'moto' | 'tributacao' | 'veiculo' | 'empresa'
 
 const GRUPOS: Record<string, GrupoCorrecao[]> = {}
 function mapear(grupos: GrupoCorrecao[], codigos: string) {
@@ -20,8 +22,19 @@ mapear(['comprador', 'empresa'], '523 732 733')
 // Tipo/espécie do veículo (veicProd, tpVeic e espVeic): tabelas da NT 2021.004. Ver docs/fiscal/ng-veiculo-transporte.md.
 mapear(['veiculo'], '841 842 843')
 
+/**
+ * As recusas de CFOP e de código de imposto: as que têm frase de CFOP, ICMS, PIS ou COFINS acima, mais o CFOP x estado do cliente.
+ * Com a tributação editável, a parte `empresa` delas vira `tributacao`; IE e regime da empresa seguem na configuração.
+ */
+const DA_TRIBUTACAO = new Set('678 518 GW7324 CFOP001 GW3331 GW0901 GW3332 GW3333 523 732 733'.split(' '))
+
+const gruposDoCodigo = (codigo: string, tributacaoEditavel: boolean): GrupoCorrecao[] => {
+  const grupos = GRUPOS[codigo] ?? []
+  return tributacaoEditavel && DA_TRIBUTACAO.has(codigo) ? grupos.map(g => (g === 'empresa' ? 'tributacao' : g)) : grupos
+}
+
 const EDITAVEIS: GrupoCorrecao[] = ['comprador', 'moto']
-const ORDEM: GrupoCorrecao[] = ['comprador', 'moto', 'veiculo', 'empresa']
+const ORDEM: GrupoCorrecao[] = ['comprador', 'moto', 'tributacao', 'veiculo', 'empresa']
 
 export function codigosDaRecusa(motivo: string | null): string[] {
   if (!motivo) return []
@@ -35,10 +48,25 @@ export function codigosDaRecusa(motivo: string | null): string[] {
  * Sem código conhecido, abre tudo o que dá para editar. O veículo só conta quando a moto
  * leva RENAVE: sem ele não há o que corrigir ali, e o 841 cai nos grupos editáveis.
  */
-export function gruposDaRecusa(motivo: string | null, exigeRenave = false): GrupoCorrecao[] {
-  const grupos = new Set(codigosDaRecusa(motivo).flatMap(c => GRUPOS[c] ?? []))
+export function gruposDaRecusa(motivo: string | null, exigeRenave = false, tributacaoEditavel = false): GrupoCorrecao[] {
+  const grupos = new Set(codigosDaRecusa(motivo).flatMap(c => gruposDoCodigo(c, tributacaoEditavel)))
   const aplicaveis = ORDEM.filter(g => grupos.has(g) && (g !== 'veiculo' || exigeRenave))
   return aplicaveis.length ? aplicaveis : EDITAVEIS
+}
+
+/** O campo da tributação que a recusa aponta, para a tela levar o foco até ele (#847). Código sem campo (ou que não é de tributação): nulo. */
+const CAMPO_DA_RECUSA = new Map<string, CampoEditavel>(([
+  ['cest', '806 446 CEST001'],
+  ['ncm', '471 777 778 NCM001 E008 GW99223'],
+  ['cfop', '678 518 GW7324 CFOP001 523 732 733'],
+] as const).flatMap(([campo, codigos]) => codigos.split(' ').map(c => [c, campo] as const)))
+
+export function campoDaRecusa(motivo: string | null): CampoEditavel | null {
+  for (const c of codigosDaRecusa(motivo)) {
+    const campo = CAMPO_DA_RECUSA.get(c)
+    if (campo) return campo
+  }
+  return null
 }
 
 /** A SEFAZ apontou a Inscrição Estadual do cliente: a tela marca o campo da IE, e não só o grupo do comprador (#842). */
@@ -118,9 +146,10 @@ export type TelaRecusa =
 
 /**
  * Qual tela a recusa abre: denegada pelo cliente corrige só a IE dele; pela
- * empresa, ou recusa só da configuração fiscal, não tem campos aqui.
+ * empresa, ou recusa só da configuração fiscal, não tem campos aqui. Com a tributação
+ * editável (#847), a recusa de CFOP e de imposto abre a Tributação da nota.
  */
-export function telaDaRecusa(nota: { status: string; motivoStatus: string | null }, exigeRenave = false): TelaRecusa {
+export function telaDaRecusa(nota: { status: string; motivoStatus: string | null }, exigeRenave = false, tributacaoEditavel = false): TelaRecusa {
   if (ehDenegada(nota)) {
     const codigo = codigoRecusa(nota.motivoStatus)
     if (codigo === 301) return { tipo: 'denegada_empresa' }
@@ -128,7 +157,7 @@ export function telaDaRecusa(nota: { status: string; motivoStatus: string | null
     return codigo === 302 || codigo === 303 ? { tipo: 'denegada_cliente' } : { tipo: 'denegada' }
   }
   if (ehDuplicidade(nota)) return { tipo: 'duplicidade' }
-  const grupos = gruposDaRecusa(nota.motivoStatus, exigeRenave)
+  const grupos = gruposDaRecusa(nota.motivoStatus, exigeRenave, tributacaoEditavel)
   const abertos = grupos.filter(g => g !== 'empresa')
   if (!abertos.length) return { tipo: 'empresa' }
   return { tipo: 'corrigir', abertos, empresa: grupos.includes('empresa') }
