@@ -107,8 +107,8 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
   const [candidatos, setCandidatos]     = useState<Candidato[]>([])
   const [candidatosPix, setCandidatosPix] = useState<PixLivre[]>([])
   const [buscaLoading, setBuscaLoading] = useState(false)
-  // Só para PIX: o valor esperado no banco (sem o custo do PIX do grupo) e se o alvo é do grupo ativo.
-  const [contextoPix, setContextoPix] = useState<{ esperado: number | null; taxa: number; noGrupoAtivo: boolean } | null>(null)
+  // Só para PIX: o valor esperado no banco (sem o custo do PIX; sem ele se as contas têm custos diferentes, #634) e se o alvo é do grupo ativo.
+  const [contextoPix, setContextoPix] = useState<{ esperado: number | null; taxa: number; custosDiferentes: boolean; noGrupoAtivo: boolean } | null>(null)
   const [vinculando, setVinculando]     = useState(false)
 
   const [buscaLivre, setBuscaLivre]         = useState('')
@@ -157,11 +157,11 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
       if (ehPix) {
         // PIX entra pela maquininha Mercado Pago (#51) ou pelo banco (#90): procura nas duas. Fora do grupo ativo
         // nenhuma lista: o servidor não vincula o alvo de outro grupo.
-        const [maquininha, { esperado, taxa, noGrupoAtivo, pix }] = await Promise.all([
+        const [maquininha, { esperado, taxa, custosDiferentes, noGrupoAtivo, pix }] = await Promise.all([
           buscarConciliacoesPorValor(valor, 'pix', alvo),
           buscarPixParaOAlvo(alvo, valor),
         ])
-        setContextoPix({ esperado, taxa, noGrupoAtivo })
+        setContextoPix({ esperado, taxa, custosDiferentes, noGrupoAtivo })
         setCandidatos(noGrupoAtivo ? maquininha : [])
         setCandidatosPix(pix)
       } else {
@@ -235,7 +235,8 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
     setMotivo('')
     if (!PAGAMENTO_PIX.has(p.tipo)) return
     const base = baseDaForcada(p.valor, coberto)
-    setRecebido(formatarNumeroBR(esperadoComTaxa(base, contextoPix?.taxa ?? 0) ?? base))
+    // Com custos diferentes entre as contas não há esperado único: o campo vem com o valor cheio e quem forçou digita o que entrou.
+    setRecebido(formatarNumeroBR(contextoPix?.custosDiferentes ? base : esperadoComTaxa(base, contextoPix?.taxa ?? 0) ?? base))
   }
 
   // `baseVista`: a base que o formulário mostrou; o servidor recusa se os lançamentos mudaram desde então.
@@ -440,7 +441,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
                 <div className="space-y-3 border-t border-border p-3">
                   {forcandoIdx === i ? (
                     <FormularioDoForcado
-                      p={p} i={i} coberto={coberto} taxaDoGrupo={contextoPix?.taxa ?? 0} custoQueConta={custo => (dados.cobertura?.pixDoPedido ?? 0) > 0 ? textoDoCusto(custo) : null} motivo={motivo} onMotivo={setMotivo} recebido={recebido} onRecebido={setRecebido}
+                      p={p} i={i} coberto={coberto} taxaDoGrupo={contextoPix?.taxa ?? 0} custosDiferentes={contextoPix?.custosDiferentes ?? false} custoQueConta={custo => (dados.cobertura?.pixDoPedido ?? 0) > 0 ? textoDoCusto(custo) : null} motivo={motivo} onMotivo={setMotivo} recebido={recebido} onRecebido={setRecebido}
                       salvando={salvando} onCancelar={() => setForcandoIdx(null)} onConfirmar={forcar}
                     />
                   ) : (
@@ -529,8 +530,10 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
 }
 
 // O formulário do Forçar: motivo para todos; para PIX, também o valor que entrou e a conta do custo (#92).
-function FormularioDoForcado({ p, i, coberto, taxaDoGrupo, custoQueConta, motivo, onMotivo, recebido, onRecebido, salvando, onCancelar, onConfirmar }: {
-  p: PgtoOS; i: number; coberto: number; taxaDoGrupo: number
+function FormularioDoForcado({ p, i, coberto, taxaDoGrupo, custosDiferentes, custoQueConta, motivo, onMotivo, recebido, onRecebido, salvando, onCancelar, onConfirmar }: {
+  p: PgtoOS; i: number; coberto: number
+  /** O custo do PIX do grupo; com `custosDiferentes`, o maior custo das contas. */
+  taxaDoGrupo: number; custosDiferentes: boolean
   /** Com PIX com custo no pedido: quanto do custo desta forçada conta no líquido (decisão 11 do Luis, #93). */
   custoQueConta: (custoPix: number) => string | null
   motivo: string; onMotivo: (v: string) => void
@@ -540,7 +543,7 @@ function FormularioDoForcado({ p, i, coberto, taxaDoGrupo, custoQueConta, motivo
   const ehPix = PAGAMENTO_PIX.has(p.tipo)
   const pixForcado = ehPix ? pixDaForcada(p.valor, { valorRecebido: parseNumeroBR(recebido), coberto }) : null
   const podeConfirmar = motivo.trim().length >= 3 && typeof pixForcado !== 'string'
-  const avisoCusto = pixForcado && typeof pixForcado !== 'string' ? avisoDeCustoAlto(pixForcado, taxaDoGrupo) : null
+  const avisoCusto = pixForcado && typeof pixForcado !== 'string' ? avisoDeCustoAlto(pixForcado, taxaDoGrupo, custosDiferentes) : null
   const textoCusto = pixForcado && typeof pixForcado !== 'string' ? custoQueConta(pixForcado.custoPix) : null
   const confirmar = () => onConfirmar(pixForcado && typeof pixForcado !== 'string' ? pixForcado.valorBruto : undefined)
   return (
