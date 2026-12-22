@@ -1401,6 +1401,30 @@ for (const [pedido, guardadaEsperada, nota] of [
   })
 }
 
+// #844: a alíquota vazia que o código trocado deriva (ICMS, PIS, COFINS, IPI) não vai para a coluna: a releitura a deriva de novo, e guardada ela
+// reabriria na recusa como digitada. O vendedor reenvia sem mandar a edição, e a nota sai sem alíquota, como no 1º envio.
+for (const [nome, edicao, naNota, esperado] of [
+  ['ICMS 40', { cstIcms: '40' }, (p: Payload) => icmsDaNota(p), { situacaoTributaria: '40', origem: 0 }],
+  ['PIS 07 e COFINS 09', { cstPis: '07', cstCofins: '09' }, (p: Payload) => [tributosDaNota(p).pis, tributosDaNota(p).cofins], [{ situacaoTributaria: '07' }, { situacaoTributaria: '09' }]],
+  ['IPI 53', { cstIpi: '53' }, (p: Payload) => tributosDaNota(p).ipi, { situacaoTributaria: '53' }],
+] as const) {
+  test(`#844: ${nome} sem alíquota: a coluna guarda só o código, e o vendedor reenvia a recusa com a nota sem alíquota`, async () => {
+    const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, edicao)).ok, false)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+    assert.deepEqual((await previaOk(f)).tributacaoAnterior, edicao)
+    user = await entrar(f, 'vendedor')
+    aceitarNaNg(net)
+    const r = await transmitir(f)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(naNota(net.payloads[0]), esperado)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+  })
+}
+
 test('#846: o vendedor com a recusa editada: a forjada e o "igual ao padrão" num campo editado recusam; o igual à guardada passa (cenário 7)', async () => {
   const f = await fixture({ chave: true })
   user = f.user
