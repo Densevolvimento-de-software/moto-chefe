@@ -420,7 +420,8 @@ test('o banco reemite a saída com id novo: a linha antiga assume o id e a categ
   const x = novoId('x')
   await linha(g, x, sim())
   const antiga = ids(x, 'antiga')[0]
-  const quando = haDias(2)
+  // Meio-dia em Brasília: com a hora de agora, das 23h50 às 23h59 a reemissão (+10 min) caía no dia seguinte e o teste falhava.
+  const quando = new Date(dataVenda.inicioDoDiaBrt(dia(haDias(2))).getTime() + 12 * 3_600_000)
   await db.insert(schema.despesasOpenFinance).values({
     grupoId: g.grupoId, contaId: x, banco: 'Banco A', transacaoId: antiga, data: quando, valor: '-10.00', descricao: 'PIX fornecedor', categoria: 'Combustível', lancadoEm: quando,
   })
