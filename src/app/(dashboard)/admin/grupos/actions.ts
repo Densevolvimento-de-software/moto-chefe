@@ -48,9 +48,17 @@ async function assertAdmin() {
  */
 export async function listarGruposAction() {
   await assertAdmin()
-  // Da credencial do Mercado Pago, só a conta e o documento do titular, para o resumo; o token nunca entra no select.
   const linhas = await db.select({
-    g: grupos, contaNome: contas.nome, mpUserId: mercadopagoConfig.userId, mpTitular: mercadopagoConfig.titularDocumento,
+    // Lista explícita do que a tela usa (#1035): com a linha inteira, toda coluna do grupo, credencial de integração incluída, iria ao navegador, e
+    // coluna nova também. A URL do mcp.ai e o Client Secret do Bling não saem: só o resumo da primeira e se existe o segundo.
+    g: {
+      id: grupos.id, nome: grupos.nome, ativo: grupos.ativo, contaId: grupos.contaId, sigla: grupos.sigla,
+      blingClientId: grupos.blingClientId, mcpaiEndpointUrl: grupos.mcpaiEndpointUrl, mcpaiContasPixIds: grupos.mcpaiContasPixIds,
+    },
+    // O Secret só entra para virar este fato, com a mesma regra de `contaDoGrupoUsaBling`: vazio não conta.
+    blingSecretConfigurado: sql<boolean>`coalesce(${grupos.blingClientSecret}, '') <> ''`,
+    // Da credencial do Mercado Pago, só a conta e o documento do titular, para o resumo; o token nunca entra no select.
+    contaNome: contas.nome, mpUserId: mercadopagoConfig.userId, mpTitular: mercadopagoConfig.titularDocumento,
     // A chave do marcador é o grupo (primária): a junção não multiplica linha. É o mesmo fato de `grupoConvertido`, em lote.
     convertido: sql<boolean>`${openFinanceConversoes.grupoId} is not null`,
   }).from(grupos)
@@ -78,8 +86,9 @@ export async function listarGruposAction() {
     lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g)),
     lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, g)),
   ])
-  return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular, convertido }) => ({
+  return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, blingSecretConfigurado, contaNome, mpUserId, mpTitular, convertido }) => ({
     ...g,
+    blingSecretConfigurado,
     contaNome,
     mcpaiConfigurado: !!mcpaiEndpointUrl,
     mcpaiResumo: mcpaiEndpointUrl ? resumoDaChave(mcpaiEndpointUrl) : null,
@@ -107,7 +116,13 @@ type GrupoInput = {
   cnpj: string
   ativo: boolean
   blingClientId?: string
+  /**
+   * Client Secret do Bling. Vazio NÃO apaga o que está salvo: o valor nunca volta para a tela (só se existe), então campo em branco é "não mexi".
+   * Para trocar, cola-se o novo; para apagar, existe `blingRemover` (só no Editar).
+   */
   blingClientSecret?: string
+  /** Só no Editar: apaga o Client ID e o Secret juntos (sem o par o Bling não funciona). Vence um Secret novo no mesmo pedido. */
+  blingRemover?: boolean
   /**
    * URL do endpoint do mcp.ai desta empresa. Vazio NÃO apaga a chave que já
    * está salva: como o valor nunca volta para a tela (é credencial), um campo
@@ -145,9 +160,21 @@ function exigirSigla(dados: Pick<GrupoInput, 'sigla'>) {
   if ((normalizarSigla(dados.sigla)?.length ?? 0) > LIMITE_SIGLA) throw new RecusaUsuario(`A sigla tem no máximo ${LIMITE_SIGLA} caracteres.`)
 }
 
+/**
+ * A credencial do Bling do pedido de Editar. `secret`: `undefined` = não mexer na coluna; `null` = apagar; texto = novo valor. O Remover apaga o ID junto
+ * (`id: null`) e só vale com `true` (outro valor não apaga nada). Um Secret que não é texto (pedido forjado) recusa o pedido inteiro: nunca vira texto
+ * nem apaga o salvo.
+ */
+function lerCredencialBling(dados: Pick<GrupoInput, 'blingClientId' | 'blingClientSecret' | 'blingRemover'>) {
+  const bruto: unknown = dados.blingClientSecret
+  if (bruto !== undefined && typeof bruto !== 'string') throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
+  if (dados.blingRemover === true) return { id: null, secret: null }
+  return { id: dados.blingClientId?.trim() || null, secret: bruto?.trim() || undefined }
+}
+
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51). Todo grupo nasce com um CNPJ e a 1ª loja (#632):
 // os dados do CNPJ são os de `GrupoInput` mais o e-mail do contador, e a loja leva os mesmos 4 campos do Nova Loja.
-type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & {
+type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover' | 'blingRemover'> & {
   contaId?: string | null
   emailContador?: string
   loja: { nome: string; cidade: string; endereco: string; cep?: string }
@@ -262,6 +289,7 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
   const usuario = await assertAdmin()
   exigirNome(dados)
   exigirSigla(dados)
+  const bling = lerCredencialBling(dados)
   const cnpjsEditados = lerCnpjsEditados(dados.cnpjs)
   const cnpjNovo = lerCnpjNovo(dados.cnpjNovo)
   const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, contaId: grupos.contaId, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
@@ -306,8 +334,9 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
       // credencial já cadastrada.
       ...(chaveMcp !== undefined ? { mcpaiEndpointUrl: chaveMcp } : {}),
       ...(idsPix.ids !== undefined ? { mcpaiContasPixIds: idsPix.ids } : {}),
-      blingClientId: dados.blingClientId?.trim() || null,
-      blingClientSecret: dados.blingClientSecret?.trim() || null,
+      blingClientId: bling.id,
+      // Como a chave do mcp.ai: sem Secret novo e sem Remover, a coluna nem entra no UPDATE.
+      ...(bling.secret !== undefined ? { blingClientSecret: bling.secret } : {}),
       sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
     // O grupo que volta de inativo para ativo reativa todos os CNPJs dele: nenhuma tela desativa um CNPJ sozinho, e o 1º que ficou inativo junto com

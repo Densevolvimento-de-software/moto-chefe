@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { criarGrupoAction, editarGrupoAction, rotulosDosIdsAction } from '../actions'
 import { AVISO_OUTRO_CNPJ, ehRecusaDoMp } from '@/lib/mercadopago/frases'
 import { ehRecusaDoCnpj } from '@/lib/grupo-cnpj'
+import { emLista } from '@/lib/texto'
 import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
 import { CamposDoCnpj, CNPJ_EM_BRANCO, type CnpjNovo } from '../../components/campos-do-cnpj'
@@ -22,7 +23,8 @@ type Grupo = {
   nome: string
   ativo: boolean
   blingClientId: string | null
-  blingClientSecret: string | null
+  // O Client Secret do Bling não vem para cá — só se existe (#1035). O valor não trafega para o navegador.
+  blingSecretConfigurado: boolean
   // A chave do mcp.ai não vem para cá — só se ela existe e um resumo dela
   // (host + últimos caracteres). É credencial de acesso a dado bancário; o
   // valor não trafega para o navegador.
@@ -68,7 +70,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const urlNaPagina = modo === 'editar' && !!inicial?.openFinanceNaPagina
 
   // O que o grupo tem salvo (vazio no Novo Grupo). O Editar volta a isto ao fechar sem salvar, e depois do Salvar acompanha a lista recarregada.
-  const salvosDoGrupo = { nome: inicial?.nome ?? '', sigla: inicial?.sigla ?? '', ativo: inicial?.ativo ?? true, blingClientId: inicial?.blingClientId ?? '', blingClientSecret: inicial?.blingClientSecret ?? '' }
+  const salvosDoGrupo = { nome: inicial?.nome ?? '', sigla: inicial?.sigla ?? '', ativo: inicial?.ativo ?? true, blingClientId: inicial?.blingClientId ?? '' }
   const [nome, setNome] = useState(salvosDoGrupo.nome)
   // Vazio = Conta nova com o nome do grupo (padrão).
   const [contaId, setContaId] = useState('')
@@ -79,8 +81,10 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const [loja, setLoja] = useState(LOJA_EM_BRANCO)
   const [ativo, setAtivo] = useState(salvosDoGrupo.ativo)
   const [blingClientId, setBlingClientId] = useState(salvosDoGrupo.blingClientId)
-  const [blingClientSecret, setBlingClientSecret] = useState(salvosDoGrupo.blingClientSecret)
-  const reporDoGrupo = () => { setNome(salvosDoGrupo.nome); setSigla(salvosDoGrupo.sigla); setAtivo(salvosDoGrupo.ativo); setBlingClientId(salvosDoGrupo.blingClientId); setBlingClientSecret(salvosDoGrupo.blingClientSecret) }
+  // O Secret salvo não volta para a tela: o campo começa sempre vazio (vazio mantém o atual) e "Remover" apaga o ID e o Secret ao salvar, como no mcp.ai e no Mercado Pago.
+  const [blingClientSecret, setBlingClientSecret] = useState('')
+  const [blingRemover, setBlingRemover] = useState(false)
+  const reporDoGrupo = () => { setNome(salvosDoGrupo.nome); setSigla(salvosDoGrupo.sigla); setAtivo(salvosDoGrupo.ativo); setBlingClientId(salvosDoGrupo.blingClientId); setBlingClientSecret(''); setBlingRemover(false) }
   // Começa sempre vazio, mesmo na edição: o valor salvo não chega aqui. Vazio
   // significa "mantém o que está lá".
   const [mcpaiEndpointUrl, setMcpaiEndpointUrl] = useState('')
@@ -141,7 +145,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Recusa do servidor: fica à vista no rodapé e o diálogo não fecha.
   const [erro, setErro] = useState<string | null>(null)
   // Abre sozinha quando já há integração: o "Configurada" e o "Remover chave" ficam à vista.
-  const integracaoConfigurada = !!(inicial?.blingClientId || (inicial?.mcpaiConfigurado && !urlNaPagina) || inicial?.mpConectado)
+  const integracaoConfigurada = !!(inicial?.blingClientId || inicial?.blingSecretConfigurado || (inicial?.mcpaiConfigurado && !urlNaPagina) || inicial?.mpConectado)
   const [integracoesAbertas, setIntegracoesAbertas] = useState(integracaoConfigurada)
 
   // O diálogo de editar é o mesmo componente entre aberturas: ao fechar, o que era desta abertura (credencial
@@ -156,6 +160,9 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
     }
     onOpenChange?.(aberto)
   }
+
+  // As remoções marcadas, para o título das integrações; a ordem é a de antes (Open Finance e Mercado Pago), com o Bling por último.
+  const remocoesPendentes = [mcpaiRemover && 'chave do Open Finance', mpRemover && 'credencial do Mercado Pago', blingRemover && 'credencial do Bling'].filter((r): r is string => !!r)
 
   // Recusa do Mercado Pago fica embaixo do campo dele (protótipo V1); as outras, no rodapé.
   const erroDoMp = erro !== null && ehRecusaDoMp(erro)
@@ -186,7 +193,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
       const r = criando
         ? await criarGrupoAction({ ...dados, ...doMcpai, ...cnpjNovo, loja, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, ...doMcpaiNoEditar, mpToken, mpRemover, cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
+        : await editarGrupoAction(inicial!.id, { ...dados, ...doMcpaiNoEditar, blingRemover, mpToken, mpRemover, cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
       if (!r.ok) {
         setErro(r.erro)
         return
@@ -271,27 +278,50 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
             {/* Com remoção pendente, abre e o título avisa: recolhida, a remoção não passa calada. */}
             <details
               className="rounded-lg border px-3 py-2 sm:col-span-2"
-              open={integracoesAbertas || mcpaiRemover || mpRemover || erroDoMp}
+              open={integracoesAbertas || blingRemover || mcpaiRemover || mpRemover || erroDoMp}
               onToggle={e => setIntegracoesAbertas(e.currentTarget.open)}
             >
               <summary className="cursor-pointer text-sm font-medium">
                 Integrações (opcional){' '}
-                {mcpaiRemover || mpRemover
+                {remocoesPendentes.length > 0
                   ? <span className="ml-1 text-xs font-normal text-destructive">
-                      {mcpaiRemover && mpRemover
-                        ? 'chave do Open Finance e credencial do Mercado Pago serão removidas'
-                        : `${mcpaiRemover ? 'chave do Open Finance' : 'credencial do Mercado Pago'} será removida`}
+                      {emLista(remocoesPendentes)} {remocoesPendentes.length > 1 ? 'serão removidas' : 'será removida'}
                     </span>
                   : <span className="ml-1 text-xs font-normal text-muted-foreground">{integracaoConfigurada ? 'configurada' : modo === 'editar' ? (urlNaPagina ? 'Bling, Mercado Pago' : 'Bling, Open Finance, Mercado Pago') : 'Bling, Open Finance'}</span>}
               </summary>
               <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Bling: Client ID</Label>
-                  <Input value={blingClientId} onChange={e => setBlingClientId(e.target.value)} className="h-9 text-sm" />
+                  <Input value={blingClientId} onChange={e => setBlingClientId(e.target.value)} className="h-9 text-sm" disabled={blingRemover} />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Bling: Client Secret</Label>
-                  <Input type="password" value={blingClientSecret} onChange={e => setBlingClientSecret(e.target.value)} className="h-9 text-sm" />
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={blingClientSecret}
+                    onChange={e => { setBlingClientSecret(e.target.value); setBlingRemover(false) }}
+                    placeholder={inicial?.blingSecretConfigurado ? 'Deixe em branco para manter o atual' : undefined}
+                    className="h-9 text-sm"
+                    disabled={blingRemover}
+                  />
+                  {modo === 'editar' && inicial?.blingSecretConfigurado && (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-primary-text">Configurado</p>
+                        <button
+                          type="button"
+                          onClick={() => { setBlingRemover(v => !v); setBlingClientSecret('') }}
+                          className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-destructive"
+                        >
+                          {blingRemover ? 'Cancelar remoção' : 'Remover'}
+                        </button>
+                      </div>
+                      {blingRemover
+                        ? <p className="text-[11px] text-destructive">O Client ID e o Client Secret serão apagados ao salvar. O Bling deixa de funcionar neste grupo.</p>
+                        : <p className="text-[11px] text-muted-foreground">Trocou o app do Bling? Cole o Secret novo também.</p>}
+                    </>
+                  )}
                 </div>
                 {urlNaPagina ? (
                   <p className="text-xs text-muted-foreground sm:col-span-2">

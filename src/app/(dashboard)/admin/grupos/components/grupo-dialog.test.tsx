@@ -50,7 +50,7 @@ const EMPRESA_A = {
 }
 const EMPRESA_B = { id: 'c-b', cnpj: '44555666000199', razaoSocial: 'Horizonte Peças Ltda.', enderecoSede: null, cidadeSede: null, comarcaForo: null, emailContador: null, lojas: ['Loja Peças'] }
 const GRUPO = {
-  id: 'g-1', nome: 'Grupo Exemplo', ativo: true, blingClientId: null, blingClientSecret: null,
+  id: 'g-1', nome: 'Grupo Exemplo', ativo: true, blingClientId: null, blingSecretConfigurado: false,
   mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], openFinanceNaPagina: false, sigla: null,
   mpConectado: true, mpFinal: '482', mpOutroCnpj: false,
   cnpjs: [EMPRESA_A], variosCnpjs: false,
@@ -878,9 +878,11 @@ test('Desistir depois de uma recusa sobre o número tira a frase e o vermelho', 
 })
 
 // D2: Cancelar descarta tudo. Nome, sigla, "Grupo ativo" e Bling também: o diálogo segue montado entre aberturas, e quem desmarcou
-// "Grupo ativo", cancelou e reabriu para corrigir uma razão social desativava o grupo no Salvar.
-const GRUPO_COM_BLING = { ...GRUPO, sigla: 'GEX', blingClientId: 'bling-id', blingClientSecret: 'bling-segredo' }
-const SALVO_DO_GRUPO = { nome: 'Grupo Exemplo', sigla: 'GEX', ativo: true, blingClientId: 'bling-id', blingClientSecret: 'bling-segredo' }
+// "Grupo ativo", cancelou e reabriu para corrigir uma razão social desativava o grupo no Salvar. O Client Secret do Bling não volta para a tela (#1035):
+// a tela só sabe que há um salvo, o campo abre vazio, e vazio no Salvar manda "manter".
+const GRUPO_COM_BLING = { ...GRUPO, sigla: 'GEX', blingClientId: 'bling-id', blingSecretConfigurado: true }
+const SALVO_NA_TELA = { nome: 'Grupo Exemplo', sigla: 'GEX', ativo: true, blingClientId: 'bling-id', blingClientSecret: '' }
+const SALVO_DO_GRUPO = { ...SALVO_NA_TELA, blingRemover: false }
 const doGrupoNaTela = () => ({
   nome: (document.getElementById('grupo-nome') as HTMLInputElement).value,
   sigla: (document.getElementById('grupo-sigla') as HTMLInputElement).value,
@@ -889,8 +891,8 @@ const doGrupoNaTela = () => ({
   blingClientSecret: blingDe('Bling: Client Secret').value,
 })
 const doGrupoEnviado = () => {
-  const { nome, sigla, ativo, blingClientId, blingClientSecret } = api.editar.mock.calls.at(-1)!.arguments[1]
-  return { nome, sigla, ativo, blingClientId, blingClientSecret }
+  const { nome, sigla, ativo, blingClientId, blingClientSecret, blingRemover } = api.editar.mock.calls.at(-1)!.arguments[1]
+  return { nome, sigla, ativo, blingClientId, blingClientSecret, blingRemover }
 }
 async function digitarNoGrupo(t: Tela, v: { nome: string; sigla: string; blingClientId: string; blingClientSecret: string }) {
   await t.preencher('grupo-nome', v.nome)
@@ -900,7 +902,7 @@ async function digitarNoGrupo(t: Tela, v: { nome: string; sigla: string; blingCl
   await t.act(async () => { clicar(document.getElementById('ativo')) })
 }
 
-test('Cancelar e Esc descartam o nome, a sigla, "Grupo ativo" e o Bling digitados no Editar; reabrir mostra o que está salvo, e o Salvar manda o salvo', async () => {
+test('Cancelar e Esc descartam o nome, a sigla, "Grupo ativo" e o Bling digitados no Editar; reabrir mostra o que está salvo (o Secret, vazio), e o Salvar manda o salvo', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
   for (const sair of [() => t.clique('Cancelar'), () => t.act(async () => { apertarEscape() })]) {
     await digitarNoGrupo(t, { nome: 'Abandonado', sigla: 'ZZ', blingClientId: 'id-abandonado', blingClientSecret: 'segredo-abandonado' })
@@ -908,7 +910,7 @@ test('Cancelar e Esc descartam o nome, a sigla, "Grupo ativo" e o Bling digitado
     await sair()
     await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: false, onOpenChange: t.onOpenChange })
     await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: true, onOpenChange: t.onOpenChange })
-    assert.deepEqual(doGrupoNaTela(), SALVO_DO_GRUPO)
+    assert.deepEqual(doGrupoNaTela(), SALVO_NA_TELA)
     api.editar.mock.resetCalls()
     await t.clique('Salvar')
     assert.deepEqual(doGrupoEnviado(), SALVO_DO_GRUPO)
@@ -916,19 +918,95 @@ test('Cancelar e Esc descartam o nome, a sigla, "Grupo ativo" e o Bling digitado
 })
 
 // O diálogo segue montado até a lista recarregar: sem acompanhar o que ficou salvo, reabrir mostraria o antigo (ou o digitado, que o
-// servidor ajusta: nome e Bling aparados, sigla em maiúsculas).
-test('depois de salvar, quando a lista chega com o que o servidor gravou, reabrir mostra o gravado e o Salvar manda isso', async () => {
+// servidor ajusta: nome e Bling aparados, sigla em maiúsculas). O Secret gravado nunca volta: reabrir mostra o campo vazio.
+test('depois de salvar, quando a lista chega com o que o servidor gravou, reabrir mostra o gravado (o Secret, vazio) e o Salvar manda isso', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
   await digitarNoGrupo(t, { nome: '  Grupo Renomeado ', sigla: 'vm', blingClientId: ' novo-id ', blingClientSecret: ' novo-segredo ' })
   await t.clique('Salvar')
-  const gravado = { nome: 'Grupo Renomeado', sigla: 'VM', ativo: false, blingClientId: 'novo-id', blingClientSecret: 'novo-segredo' }
+  assert.equal(api.editar.mock.calls[0].arguments[1].blingClientSecret, ' novo-segredo ', 'o digitado vai ao servidor, que apara')
+  const gravado = { nome: 'Grupo Renomeado', sigla: 'VM', ativo: false, blingClientId: 'novo-id' }
   const recarregada = { ...GRUPO_COM_BLING, ...gravado }
   await t.redesenhar({ modo: 'editar', inicial: recarregada, open: false, onOpenChange: t.onOpenChange })
   await t.redesenhar({ modo: 'editar', inicial: recarregada, open: true, onOpenChange: t.onOpenChange })
-  assert.deepEqual(doGrupoNaTela(), gravado)
+  assert.deepEqual(doGrupoNaTela(), { ...gravado, blingClientSecret: '' })
   api.editar.mock.resetCalls()
   await t.clique('Salvar')
-  assert.deepEqual(doGrupoEnviado(), gravado)
+  assert.deepEqual(doGrupoEnviado(), { ...gravado, blingClientSecret: '', blingRemover: false })
+})
+
+// #1035: o Client Secret do Bling é tratado como a chave do mcp.ai e o token do Mercado Pago: a tela só sabe que há um salvo.
+const blingSecret = () => blingDe('Bling: Client Secret')
+/** O que fica junto do campo do Secret: a linha "Configurado", o Remover e as dicas. */
+const ladoDoSecret = () => blingSecret().parentElement!
+
+test('Bling com Secret salvo: o campo abre vazio com a dica de manter, a tela diz "Configurado" e oferece "Remover"; o Salvar sem mexer manda vazio e sem remoção', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  assert.equal(blingSecret().value, '')
+  assert.equal(blingSecret().placeholder, 'Deixe em branco para manter o atual')
+  assert.match(ladoDoSecret().textContent ?? '', /Configurado/)
+  assert.ok(botao('Remover'))
+  assert.equal(blingDe('Bling: Client ID').value, 'bling-id', 'o Client ID não é segredo e segue visível')
+  await t.clique('Salvar')
+  const { blingClientId, blingClientSecret, blingRemover } = api.editar.mock.calls[0].arguments[1]
+  assert.deepEqual([blingClientId, blingClientSecret, blingRemover], ['bling-id', '', false])
+})
+
+test('Bling sem Secret salvo, e o Novo Grupo: sem "Configurado" nem "Remover", e o campo sem a dica de manter', async () => {
+  const casos: Omit<Props, 'open' | 'onOpenChange'>[] = [{ modo: 'editar', inicial: GRUPO }, { modo: 'criar', contas: [] }]
+  for (const props of casos) {
+    const t = await montar(props)
+    assert.doesNotMatch(ladoDoSecret().textContent ?? '', /Configurado/)
+    assert.equal(botao('Remover'), undefined)
+    assert.equal(blingSecret().placeholder, '')
+    await t.desmontar()
+  }
+})
+
+test('Bling: o Secret digitado vai no Salvar, sem pedir remoção', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  await digitar(blingSecret(), 'segredo-novo')
+  await t.clique('Salvar')
+  const { blingClientSecret, blingRemover } = api.editar.mock.calls[0].arguments[1]
+  assert.deepEqual([blingClientSecret, blingRemover], ['segredo-novo', false])
+})
+
+test('Remover o Bling: o título avisa, o Client ID e o Secret travam, o que estava digitado some e o Salvar manda a remoção; "Cancelar remoção" desfaz', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  await digitar(blingSecret(), 'segredo-que-sera-descartado')
+  await t.clique('Remover')
+  assert.match(resumoDasIntegracoes() ?? '', /credencial do Bling será removida/)
+  assert.match(textoDaTela(), /O Client ID e o Client Secret serão apagados ao salvar/)
+  assert.deepEqual([blingSecret().value, blingSecret().disabled, blingDe('Bling: Client ID').disabled], ['', true, true])
+
+  await t.clique('Cancelar remoção')
+  assert.doesNotMatch(resumoDasIntegracoes() ?? '', /será removida/)
+  assert.doesNotMatch(textoDaTela(), /serão apagados ao salvar/)
+  assert.deepEqual([blingSecret().disabled, blingDe('Bling: Client ID').disabled], [false, false])
+
+  await t.clique('Remover')
+  await t.clique('Salvar')
+  const { blingClientId, blingClientSecret, blingRemover } = api.editar.mock.calls[0].arguments[1]
+  assert.deepEqual([blingClientId, blingClientSecret, blingRemover], ['bling-id', '', true])
+})
+
+test('Remover o Bling e o Mercado Pago juntos: o título diz as duas remoções', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  await t.clique('Remover')
+  await t.clique('Remover credencial')
+  assert.match(resumoDasIntegracoes() ?? '', /credencial do Mercado Pago e credencial do Bling serão removidas/)
+})
+
+test('Remover o Bling e Cancelar: reabrir mostra o Bling como antes, sem remoção pendente, e o Salvar não a manda', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  await t.clique('Remover')
+  await t.clique('Cancelar')
+  await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: false, onOpenChange: t.onOpenChange })
+  await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: true, onOpenChange: t.onOpenChange })
+  assert.doesNotMatch(resumoDasIntegracoes() ?? '', /será removida/)
+  assert.ok(botao('Remover'))
+  assert.equal(blingSecret().disabled, false)
+  await t.clique('Salvar')
+  assert.equal(api.editar.mock.calls[0].arguments[1].blingRemover, false)
 })
 
 // Guarda (decisão do Maestro no PR5a): só o Editar descarta; o Novo Grupo mantém o digitado depois de Cancelar.
