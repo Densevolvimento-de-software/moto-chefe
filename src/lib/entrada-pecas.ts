@@ -130,7 +130,8 @@ async function gravarLinhas(
     const remessa = comFiscal && ehCfopDeRemessa(linha.cfop ?? '')
     const campos = {
       ...(linha.custoUnitario !== null && !remessa ? { custo: String(linha.custoUnitario) } : {}),
-      ...('valor' in linha && linha.valor !== undefined ? { valor: String(linha.valor) } : {}),
+      // Só a peça existente muda de preço aqui: `valor` solto numa linha `nova` não passa pela conferência e não pode trocar o `nova.valor`.
+      ...('pecaId' in linha && linha.valor !== undefined ? { valor: String(linha.valor) } : {}),
       ...fiscal,
     }
     if (Object.keys(campos).length) {

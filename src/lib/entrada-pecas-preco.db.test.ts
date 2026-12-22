@@ -122,6 +122,24 @@ test('pedido forjado com preço zero, negativo, não numérico ou infinito: recu
   })
 })
 
+test('pedido forjado: `valor` solto numa linha de peça nova não troca o preço dela, que fica o de `nova.valor`', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    for (const [i, valor] of [-5, 0, 70, 'abc'].entries()) {
+      const nome = `Peça nova forjada ${i}`
+      const forjada = {
+        codigo: `NF-${i}`, nomeXml: `ITEM NOVO FORJADO ${i}`, quantidade: 2, custoUnitario: 10, cfop: '6102',
+        nova: { nome, valor: 50 }, valor,
+      } as unknown as ReturnType<typeof linhasDoXml>[number]
+      await entrar(tx, a, [forjada])
+
+      const [nova] = await linhas(tx, sql`select id, valor, custo from pecas_catalogo where conta_id = ${a.contaId} and nome = ${nome}`)
+      assert.deepEqual([Number(nova.valor), Number(nova.custo)], [50, 10], `valor ${String(valor)}`)
+      assert.equal(await saldos.saldoNaLoja(tx, nova.id, a.lojaId), 2, `saldo, valor ${String(valor)}`)
+    }
+  })
+})
+
 test('remessa (bonificação 6910 e garantia 6949): o saldo sobe, o custo da peça fica e o fiscal da nota é gravado', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
