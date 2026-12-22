@@ -2628,7 +2628,8 @@ test('venda com DIFAL: a alíquota aparece em qualquer código, e apagá-la trav
 })
 
 test('interestadual sem DIFAL e sem edição: o CST 60 segue levando a alíquota da regra, sem campo para ela, e a sub-aba mostra a alíquota e a base (cenário 26)', async () => {
-  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }) }
+  const interestadual = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { resumo: { ...previaSemRenave.resumo!, interestadual: true } })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => interestadual }
   const { container } = await abrirPainel()
   await irParaIcms(container)
   assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o 60 não pede alíquota e a venda não leva DIFAL')
