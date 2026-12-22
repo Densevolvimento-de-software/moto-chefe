@@ -1394,6 +1394,71 @@ test('quem não administra, com a aba DIFAL na nota: a marca vai para a aba DIFA
   assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
 })
 
+// Achado do bot na #1036, o mesmo padrão do CST do IBS/CBS: a alíquota vazia que o código trocado deriva é derivada, e a edição guardada com ela
+// reabre a recusa com a alíquota como "digitada", embora ninguém a tenha digitado vazia.
+const REGRA_COM_ICMS_00 = { ...PADRAO_DO_GRUPO, cstIcms: '00', aliquotaIcms: '12.00' }
+// A recusa lê o padrão de `padraoPorDestino`, não de `padrao`: a regra com alíquota vale nos dois destinos, e a venda é interestadual como `comIcms` pede.
+const recusaComIcms00 = (tributacaoAnterior: ReturnType<typeof guardadaPeloServidor>) => recusaEmAbas(recusa478, {
+  tributacao: { ...tributacaoDoGrupo(), padrao: REGRA_COM_ICMS_00, padraoPorDestino: { interno: REGRA_COM_ICMS_00, interestadual: REGRA_COM_ICMS_00 } },
+  resumo: { ...previaSemRenave.resumo!, interestadual: true }, tributacaoAnterior,
+})
+
+test('recusa reaberta com o PIS trocado para um código sem alíquota: escolher outro código que a cobra leva a alíquota da regra, não uma vazia', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '07' }) }) }
+  const { container, click } = await abrirPainel()
+  assert.match(textoDa(cartaoDaRecusa(container)), /Alíquota do PIS:\s*0,65%\s*→\s*mudou para\s*sem alíquota/, 'a nota sai sem a alíquota')
+  await irParaSub(container, 'PIS/COFINS')
+  assert.equal(codigoDe(container, 'cstPis')?.value, '07')
+  await escolher(codigoDe(container, 'cstPis')!, '02')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'a alíquota é a da regra: o vazio guardado era derivado, não digitado')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { cstPis: '02', aliquotaPis: '0.6500' })
+})
+
+test('recusa reaberta com o PIS trocado para um código sem alíquota: o "Voltar" do código volta à regra com a alíquota dela, e o cartão sai', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '07' }) }) }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  await clicar(botao(container, /^Voltar CST do PIS$/))
+  assert.equal(codigoDe(container, 'cstPis')?.value, '01')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
+  assert.equal(cartaoDaRecusa(container), null, 'sem mudança nenhuma, o cartão da recusa sai')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0][7], undefined, 'o reenvio não leva tributação: a nota sai como a regra manda')
+})
+
+test('recusa reaberta com o ICMS trocado para um código sem alíquota: o "Voltar" do código volta ao da regra com a alíquota dela, sem erro', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComIcms00(guardadaPeloServidor({ cstIcms: '40' }, REGRA_COM_ICMS_00)) }
+  const { container, click } = await abrirPainel()
+  assert.match(textoDa(cartaoDaRecusa(container)), /Alíquota do ICMS:\s*12%\s*→\s*mudou para\s*sem alíquota/, 'a nota sai sem a alíquota')
+  await irParaIcms(container)
+  assert.equal(codigoIcms(container)?.value, '40')
+  assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o 40 não usa alíquota: o campo some')
+  await click(/^Voltar Código do ICMS$/)
+  assert.equal(codigoIcms(container)?.value, '00')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '12', 'a alíquota é a da regra, não uma vazia que ficou digitada')
+  assert.ok(!entradaDe(container, 'aliquotaIcms')?.getAttribute('aria-invalid'))
+  assert.doesNotMatch(textoDaTela(container), /Informe a alíquota do ICMS/)
+  assert.equal(cartaoDaRecusa(container), null, 'sem mudança nenhuma, o cartão da recusa sai')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0][7], undefined, 'o reenvio não leva tributação: a nota sai como a regra manda')
+})
+
+test('recusa reaberta com a alíquota do par guardada: PIS 01 com 0,65 trocado para 02 segue com a alíquota da regra, e a do IPI 50 digitada vazia segue vazia', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstPis: '02', aliquotaPis: '0,65', cstIpi: '50', aliquotaIpi: '' }) }) }
+  const { container } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  assert.equal(codigoDe(container, 'cstPis')?.value, '02')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.65', 'a alíquota que o código trocado levou, como foi guardada')
+  await irPara(container, 'Outros')
+  assert.equal(codigoDe(container, 'cstIpi')?.value, '50')
+  assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '', 'o IPI 50 sem alíquota foi escolha: fica vazio e a tela avisa')
+  assert.match(textoDa(painelDaAba(container)), ALIQUOTA_VAZIA_DO_IPI)
+})
+
 // ─── #842, PR3b: quem administra edita os 5 campos da tributação na aba Moto e tributação ───────────────────────────────
 // O rascunho mora no painel: trocar de aba não o perde, e só o que difere do padrão entra no cartão e no envio.
 const entradaDe = (container: Element, campo: string) => container.querySelector<HTMLInputElement>(`input#tributacao-${campo}`)
@@ -3184,12 +3249,12 @@ test('recusa reaberta com a classificação trocada, quem administra: o campo do
 // Achado do bot na #1036: a recusa reabre com o que a NF guardou, e toda chave guardada vira "digitada" na tela. O CST que a troca da
 // classificação esvazia é derivado (`conferirIbsCbs`): guardado, ganharia um "Voltar" que só some e não muda campo, cartão nem reenvio.
 // A edição guardada sai das funções do servidor (envio conferido e `edicaoParaGuardar`), não de um literal à mão.
-const guardadaPeloServidor = (pedido: Record<string, string>) => {
+const guardadaPeloServidor = (pedido: Record<string, string>, padrao: typeof PADRAO_DO_GRUPO = PADRAO_DO_GRUPO) => {
   const lida = lerEdicao(pedido)
   if (!lida.ok) assert.fail(lida.erro)
-  const conferida = conferirEdicaoDaNota(PADRAO_DO_GRUPO, lida.edicao, { exigeDifal: false })
+  const conferida = conferirEdicaoDaNota(padrao, lida.edicao, { exigeDifal: false })
   if (!conferida.ok) assert.fail(conferida.erro)
-  return edicaoParaGuardar(PADRAO_DO_GRUPO, conferida.edicao)
+  return edicaoParaGuardar(padrao, conferida.edicao)
 }
 
 test('recusa reaberta com a classificação trocada guardada pelo servidor: o CST que ela esvazia não ganha um "Voltar" que não desfaz nada', async () => {

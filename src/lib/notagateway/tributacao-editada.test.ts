@@ -816,6 +816,66 @@ test('edicaoParaGuardar: o CST vazio é escolha quando a classificação não tr
   assert.deepEqual(aplicarEdicao(semCst, reaplicadaSemCst.edicao), aplicarEdicao(semCst, enviada.edicao))
 })
 
+// Achado do bot na #1036, o mesmo padrão do CST do IBS/CBS: a alíquota vazia que a conferência deriva do código que não a usa
+// (`conferirIcms`, `conferirTributosComCodigo`) é derivada. Guardada, a recusa reaberta a lê como digitada e o "Voltar" do código a deixa
+// vazia com o código de volta ao da regra (ICMS 00: "Informe a alíquota do ICMS").
+const ICMS_00: TributacaoNota = { ...PADRAO, cstIcms: '00', aliquotaIcms: '12.00' }
+const CODIGO_QUE_TIRA_A_ALIQUOTA: [string, TributacaoNota, Record<string, string>][] = [
+  ['ICMS 00 para 40', ICMS_00, { cstIcms: '40' }],
+  ['PIS 01 para 07', PADRAO, { cstPis: '07' }],
+  ['COFINS 01 para 04', PADRAO, { cstCofins: '04' }],
+  ['IPI 99 para 53', PADRAO, { cstIpi: '53' }],
+  ['IPI 99 para sem IPI', PADRAO, { cstIpi: '' }],
+]
+
+test('edicaoParaGuardar: a alíquota vazia que o código trocado deriva não vai, e a releitura a deriva de novo (ICMS, PIS, COFINS e IPI)', () => {
+  for (const [nome, regra, pedido] of CODIGO_QUE_TIRA_A_ALIQUOTA) {
+    const padrao = padraoEditavel(regra)
+    const enviada = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
+    if (!enviada.ok) assert.fail(`${nome} devia passar no envio: ${enviada.erro}`)
+    const campoDaAliquota = Object.keys(pedido)[0].replace('cst', 'aliquota')
+    assert.equal(enviada.edicao[campoDaAliquota as keyof typeof enviada.edicao], '', `${nome}: o envio leva a alíquota vazia que a conferência põe`)
+    const guardada = edicaoParaGuardar(regra, enviada.edicao)
+    assert.deepEqual(guardada, pedido, `${nome}: a coluna guarda só o código`)
+    const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+    assert.ok(reaplicada.ok, nome)
+    assert.deepEqual(reaplicada.edicao, enviada.edicao, `${nome}: a releitura chega à mesma edição do envio`)
+    assert.deepEqual(aplicarEdicao(regra, reaplicada.edicao), aplicarEdicao(regra, enviada.edicao), nome)
+  }
+})
+
+test('edicaoParaGuardar: alíquota digitada, alíquota do par do código trocado e alíquota vazia que é escolha continuam guardadas', () => {
+  const semAliquota: TributacaoNota = { ...ICMS_00, cstIcms: '60', aliquotaIcms: '' }
+  const casos: [string, TributacaoNota, Record<string, string>, Record<string, string>][] = [
+    ['ICMS: código que pede, alíquota digitada', semAliquota, { cstIcms: '00', aliquotaIcms: '18' }, { cstIcms: '00', aliquotaIcms: '18' }],
+    ['ICMS: só a alíquota digitada', ICMS_00, { aliquotaIcms: '18' }, { aliquotaIcms: '18' }],
+    ['PIS 01 para 02: leva a alíquota do padrão junto', PADRAO, { cstPis: '02', aliquotaPis: '0.65' }, { cstPis: '02', aliquotaPis: '0.65' }],
+    ['PIS 02 com a alíquota digitada vazia: a nota sai e a tela avisa', PADRAO, { cstPis: '02', aliquotaPis: '' }, { cstPis: '02', aliquotaPis: '' }],
+    ['PIS 01 da regra com a alíquota esvaziada', PADRAO, { aliquotaPis: '' }, { aliquotaPis: '' }],
+    ['IPI 99 para 50 com a alíquota esvaziada pela troca', PADRAO, { cstIpi: '50', aliquotaIpi: '' }, { cstIpi: '50', aliquotaIpi: '' }],
+    ['IPI 99 para 50 digitando 0', PADRAO, { cstIpi: '50', aliquotaIpi: '0' }, { cstIpi: '50', aliquotaIpi: '0' }],
+    ['COFINS 01 para 99 (opcional) com alíquota vazia', PADRAO, { cstCofins: '99', aliquotaCofins: '' }, { cstCofins: '99', aliquotaCofins: '' }],
+  ]
+  for (const [nome, regra, pedido, esperada] of casos) {
+    const enviada = conferirEdicaoDaNota(padraoEditavel(regra), aceita(pedido), SEM_DIFAL)
+    if (!enviada.ok) assert.fail(`${nome} devia passar no envio: ${enviada.erro}`)
+    assert.deepEqual(edicaoParaGuardar(regra, enviada.edicao), esperada, nome)
+  }
+})
+
+test('uma edição guardada no formato antigo, com a alíquota vazia derivada, relida pelo código novo dá a mesma nota', () => {
+  for (const [nome, regra, pedido] of CODIGO_QUE_TIRA_A_ALIQUOTA) {
+    const padrao = padraoEditavel(regra)
+    const campoDaAliquota = Object.keys(pedido)[0].replace('cst', 'aliquota')
+    const antiga = { ...pedido, [campoDaAliquota]: '' }
+    const daAntiga = conferirEdicaoDaNota(padrao, aceita(antiga), SEM_DIFAL)
+    const daNova = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
+    assert.ok(daAntiga.ok && daNova.ok, nome)
+    assert.deepEqual(daAntiga.edicao, daNova.edicao, `${nome}: a edição conferida é a mesma`)
+    assert.deepEqual(aplicarEdicao(regra, daAntiga.edicao), aplicarEdicao(regra, daNova.edicao), `${nome}: a nota sai igual`)
+  }
+})
+
 test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => {
   const regras = [
     { ...PADRAO, aliquotaIcms: '4.00' },
