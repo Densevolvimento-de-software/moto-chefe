@@ -682,7 +682,10 @@ export async function corrigirEReenviarNfAction(
       if (recusa) return { ok: false, error: recusa }
     }
     // Com a edição por nota, NCM e CEST mudam só na nota (#847): a ficha vale para todas as notas da moto, e a tela os manda pela edição.
-    if (correcao.moto && e.tributacaoEditavel) return { ok: false, error: 'Com a tributação editável, NCM e CEST mudam só nesta nota: corrija na Tributação.' }
+    // O vendedor só vê a Tributação: a frase que o manda "corrigir" lá não serve a ele, a de `edicaoDoPedido` sim.
+    if (correcao.moto && e.tributacaoEditavel) {
+      return { ok: false, error: podeOperarNfSaida(usuario.papel) ? 'Com a tributação editável, NCM e CEST mudam só nesta nota: corrija na Tributação.' : MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO }
+    }
     // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
     // transação, com o cadastro já corrigido, para que a correção que resolve a pendência passe.
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
