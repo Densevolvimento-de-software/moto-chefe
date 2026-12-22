@@ -57,6 +57,15 @@ export function custoDoPixVinculado(tipoOperacao: string | null, credito: number
   return { valorBruto: bruto, custoPix: custo, custoPixTaxa: taxa }
 }
 
+/**
+ * Os custos do PIX de um grupo (#634): o do grupo e, no fluxo por conta, o de cada conta do mcp.ai. `porConta` é null fora do fluxo,
+ * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda.
+ */
+export type CustosDoPix = { porConta: ReadonlyMap<string, number> | null; doGrupo: number }
+
+/** O custo de um PIX da conta `contaMcpai`: o da linha dela no fluxo por conta; sem linha (ou fora do fluxo), o do grupo. */
+export const taxaDoPix = (custos: CustosDoPix, contaMcpai: string): number => custos.porConta?.get(contaMcpai) ?? custos.doGrupo
+
 /** Quanto um PIX de `valor` deve creditar no banco com o custo `taxa` do grupo; null se o grupo não tem custo. */
 export function esperadoComTaxa(valor: number, taxa: number): number | null {
   return taxa > 0 ? creditoDoPix(valor, taxa).entra : null

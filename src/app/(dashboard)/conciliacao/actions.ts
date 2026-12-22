@@ -645,7 +645,7 @@ async function vincularPixAlvo(pixId: string, alvo: AlvoConciliacao) {
   const vinculo = alvo.tipo === 'peca' ? { tipo: 'peca' as const, pecaVendaId: alvo.id }
     : alvo.tipo === 'os'               ? { tipo: 'os' as const, osId: alvo.id }
     :                                    { tipo: 'venda' as const, vendaId: alvo.id }
-  await vincularPix(pixId, grupo.id, vinculo, usuario.id)
+  await vincularPix(pixId, grupo, vinculo, usuario.id)
 
   revalidarTelasDaConciliacao(alvo)
 }
