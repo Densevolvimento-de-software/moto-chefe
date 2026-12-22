@@ -110,7 +110,13 @@ function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number): stri
   return `Conferi ${itens.join(', ')} e o que mudou nesta nota (${campos(mudancas)}).`
 }
 
-type Mudanca = { chave: string; rotulo: string; de: string; para: string; desfazer: () => void; aviso?: string }
+type Mudanca = {
+  chave: string; rotulo: string; de: string; para: string; aviso?: string
+  /** Falta na linha que a pessoa não digitou (a alíquota que a troca do código tira): quem a desfaz é o "Desfazer" da linha de `junto`. */
+  desfazer?: () => void
+  /** A chave da linha que leva esta junto quando é desfeita. */
+  junto?: string
+}
 
 /** Os avisos de cada campo, para a nota que vai (o padrão com o digitado por cima): a aba os mostra junto do campo, e o cartão, junto do "de → para". */
 function avisosDaNota(p: Pick<Props, 'tributacao' | 'edicao' | 'resumo'>): ReturnType<typeof avisosDaTributacao> {
@@ -268,11 +274,15 @@ export function ConferenciaEmAbas(p: Props) {
   const { mudados } = p.edicao.leitura
   const avisos = avisosDaNota(p)
   const mudancas: Mudanca[] = [
-    ...mudados.map(m => ({
-      chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, desfazer: () => p.edicao.onVoltar(m.campo),
-      // O aviso do campo também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
-      aviso: avisos[m.campo]?.join(' '),
-    })),
+    ...mudados.map(m => {
+      // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar): o "Desfazer" do código o leva junto.
+      const junto = p.edicao.digitado[m.campo] === undefined ? PARES_DE_CODIGO.find(par => par.aliquota === m.campo)?.cst : undefined
+      return {
+        chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, junto, desfazer: junto ? undefined : () => p.edicao.onVoltar(m.campo),
+        // O aviso do campo também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
+        aviso: avisos[m.campo]?.join(' '),
+      }
+    }),
     ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
   ]
 
@@ -281,6 +291,15 @@ export function ConferenciaEmAbas(p: Props) {
   const cartao = useRef<HTMLDivElement>(null)
   const conferi = useRef<HTMLInputElement>(null)
   const focoDoDesfazer = useRef<{ indice: number; restantes: number } | null>(null)
+  // Só as linhas com botão contam para o lugar do foco, e as que saem junto com esta (a alíquota do código) não ficam.
+  const desfazerLinha = (i: number) => {
+    const m = mudancas[i]
+    focoDoDesfazer.current = {
+      indice: mudancas.slice(0, i).filter(x => x.desfazer).length,
+      restantes: mudancas.filter(x => x.chave !== m.chave && x.junto !== m.chave).length,
+    }
+    m.desfazer?.()
+  }
   useEffect(() => {
     const alvo = focoDoDesfazer.current
     focoDoDesfazer.current = null
@@ -357,10 +376,11 @@ export function ConferenciaEmAbas(p: Props) {
                 <div key={m.chave} className="pt-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
-                    <Button
-                      type="button" variant="ghost" className="min-h-11 shrink-0"
-                      onClick={() => { focoDoDesfazer.current = { indice: i, restantes: mudancas.length - 1 }; m.desfazer() }}
-                    >Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+                    {m.desfazer && (
+                      <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
+                        Desfazer<span className="sr-only"> {m.rotulo}</span>
+                      </Button>
+                    )}
                   </div>
                   {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
                 </div>
