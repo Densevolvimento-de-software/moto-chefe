@@ -21,14 +21,14 @@ import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
-import { CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { ORIGENS, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
-import { lerRascunho, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
+import { lerRascunho, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 type Props = {
   motoId: string
@@ -190,15 +190,16 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setPrevia(p => p && { ...p, notas: p.notas.map(n => (n.id === nota.id ? nota : n)) })
   }
 
-  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null) {
+  // `edicaoDaRecusa` é a tributação que a recusa mostra: lida contra o padrão do comprador em correção, que pode ter outra UF (#847).
+  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null, edicaoDaRecusa?: EdicaoTributacao) {
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
       // O vendedor reenvia só a IE do comprador: os campos fiscais da administração nem saem da tela (#535).
       const r = !podeAdministrar
         ? await corrigirEReenviarNfAction(motoId, c)
-        : edicaoDoEnvio
-          ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota, edicaoDoEnvio)
+        : edicaoDaRecusa
+          ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota, edicaoDaRecusa)
           : await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
       if (r.nota) await mostrarNota(r.nota, r.ok ? undefined : r.error)
       else if (!r.ok) {
@@ -345,7 +346,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const observacaoLida = observacaoDaNota(observacao, padraoTela)
   const faltas: Faltas = {
     veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
-    tributacao: leitura ? CAMPOS_EDITAVEIS.filter(c => leitura.erros[c]).map(c => ROTULO_DO_CAMPO[c]) : [],
+    tributacao: leitura ? rotulosDosErros(leitura) : [],
     ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
   }
   const motivo = emAbas ? motivoDeNaoEmitir(faltas, conferido) : null
@@ -766,7 +767,7 @@ function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, tributaca
   renaveOrigem: OrigemRenave
   onRenave: (atualizar: (prev: DadosRenave) => DadosRenave) => void
   anoDaNota: AnoDaNota
-  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null) => void
+  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoTributacao) => void
   pending: boolean
   onReconsultar: (id: string) => void
   onAtualizada: (nota: NotaResumo) => void
@@ -828,7 +829,7 @@ function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, tributaca
       <RecusaEmAbas
         // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
         key={`${nota.id}-${nota.motivoStatus}`}
-        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler} tributacaoAlterada={tributacaoAlterada}
+        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
         historico={historico} onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo}
       />

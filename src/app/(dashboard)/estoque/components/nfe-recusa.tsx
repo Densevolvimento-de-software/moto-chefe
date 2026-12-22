@@ -14,11 +14,11 @@ import { camposFaltando, type DadosRenave, type OrigemRenave } from '@/lib/notag
 import { ambienteDaNg, NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { NotaResumo, PreviaNfe } from '../../vendas/nfe-propria-actions'
-import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
+import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { DifalForm } from './difal-form'
 import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
-import { DePara } from './conferencia-em-abas'
+import { DePara, SeloCorrigirAqui } from './conferencia-em-abas'
 import type { MudancaDeCampo } from './rascunho-tributacao'
 
 export type Previa = Extract<PreviaNfe, { ok: true }>
@@ -26,7 +26,10 @@ export type Previa = Extract<PreviaNfe, { ok: true }>
 export type Comprador = NonNullable<CorrecaoNf['comprador']>
 export type IeEmCorrecao = { indicador: string; numero: string }
 
-/** Os campos que a recusa corrige, como o cadastro os tem: o comprador, a ficha da moto e a IE da denegada pelo cliente. */
+/**
+ * Os campos que a recusa corrige, como o cadastro os tem: o comprador, a ficha da moto e a IE da denegada pelo cliente.
+ * Com a tributação editável (`previa.tributacao`), a ficha não se corrige aqui: NCM e CEST mudam só na nota, pela Tributação (#847).
+ */
 export function useCorrecaoDaRecusa(previa: Previa) {
   const [comprador, setComprador] = useState<Comprador>(() => ({ ...previa.correcao.comprador }))
   const [moto, setMoto] = useState(previa.correcao.moto)
@@ -37,7 +40,7 @@ export function useCorrecaoDaRecusa(previa: Previa) {
   // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
   const correcao = (): CorrecaoNf => ({
     comprador,
-    ...(previa.ficha ? { moto } : {}),
+    ...(previa.ficha && !previa.tributacao ? { moto } : {}),
   })
   const correcaoIe = (): CorrecaoNf => ({
     ieComprador: { clienteIndicadorIe: ie.indicador || null, clienteInscricaoEstadual: ie.indicador === 'contribuinte' ? ie.numero : null },
@@ -58,12 +61,14 @@ export function regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, r
   renave: DadosRenave | null
   difal: EntradaDifal
 }) {
-  const tela = telaDaRecusa(nota, previa.exigeRenave)
+  // `previa.tributacao` é a chave `nf_tributacao_editavel` no grupo que emite: a recusa de CFOP, imposto, NCM e CEST abre a Tributação da nota.
+  const comTributacaoEditavel = !!previa.tributacao
+  const tela = telaDaRecusa(nota, previa.exigeRenave, comTributacaoEditavel)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
   const porque = tela.tipo === 'duplicidade' && n
     ? `O número ${n} já foi usado em outra nota da empresa (em geral, uma nota emitida fora do MOVA, como no Bling).`
-    : fraseDaRecusa(nota.motivoStatus) ?? nota.motivoStatus ?? 'A SEFAZ não informou o motivo.'
+    : fraseDaRecusa(nota.motivoStatus, comTributacaoEditavel) ?? nota.motivoStatus ?? 'A SEFAZ não informou o motivo.'
   const faltamRenave = renave ? camposFaltando(renave).length : 0
   // A correção pode trocar a UF ou o indicador do comprador, e o DIFAL depende dos dois: recalcula com o que está na tela.
   const corrigido = compradorParaDifal({
@@ -73,6 +78,10 @@ export function regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, r
   const exigeDifal = previa.ufEmitente
     ? vendaExigeDifal({ ufEmitente: previa.ufEmitente, cliente: { indicadorIe: corrigido.indicadorIe, endereco: { uf: corrigido.uf } } })
     : previa.exigeDifal
+  // O destino da nota com o comprador como está na tela: o padrão de CFOP e de ICMS da Tributação depende dele (#847).
+  const interestadual = previa.ufEmitente
+    ? ehInterestadual({ ufEmitente: previa.ufEmitente, cliente: { endereco: { uf: corrigido.uf } } })
+    : previa.resumo?.interestadual ?? false
   // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
   const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
@@ -83,13 +92,13 @@ export function regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, r
   const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const corrigidos = emLista([
     `a venda nº ${previa.vendaNumero}`,
-    ...(previa.ficha && podeAdministrar ? ['a ficha fiscal da moto'] : []),
+    ...(previa.ficha && podeAdministrar && !comTributacaoEditavel ? ['a ficha fiscal da moto'] : []),
     ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
     ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),
   ])
   const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
   return {
-    tela, bloqueada, n, porque, faltamRenave, exigeDifal, pedeDifal, faltaDifal,
+    tela, bloqueada, n, porque, faltamRenave, exigeDifal, interestadual, pedeDifal, faltaDifal,
     vendedorSemCampos, semQuemPreenche, reenviaSemCorrecao, corrigidos, apontados,
   }
 }
@@ -367,7 +376,7 @@ export function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
         <>
           <p className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold">
             {titulo}
-            {apontado && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary-text">Corrigir aqui</span>}
+            {apontado && <SeloCorrigirAqui />}
           </p>
           <div className="grid grid-cols-2 gap-2.5 px-3 pb-3">{children}</div>
         </>

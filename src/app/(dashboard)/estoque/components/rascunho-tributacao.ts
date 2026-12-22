@@ -39,3 +39,7 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: Record<Campo
   const edicao = mudados.length ? Object.fromEntries(mudados.map(m => [m.campo, lidos[m.campo]])) : undefined
   return { mudados, erros, edicao }
 }
+
+/** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */
+export const rotulosDosErros = (leitura: LeituraDoRascunho): string[] =>
+  CAMPOS_EDITAVEIS.filter(campo => leitura.erros[campo]).map(campo => ROTULO_DO_CAMPO[campo])
