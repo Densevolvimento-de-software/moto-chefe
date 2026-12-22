@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
-  alinharAliquotasAoCodigo, aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS,
-  conferirIcms, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota,
+  aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
+  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota,
 } from './tributacao-editada'
 
 // Dados fictícios.
@@ -464,45 +464,99 @@ test('camposMudados: percentual de PIS, COFINS, IPI e IBPT compara pelo número,
 })
 
 // P3: a regra cruzada, na edição, para o cartão, a recusa do vendedor e o log a verem sem regra própria.
-test('alinharAliquotasAoCodigo zera a alíquota do tributo cujo código não a usa, só se a edição tocou o tributo', () => {
+/** A edição que a conferência devolve, para os testes que só olham o que ela leva. */
+function conferida(padrao: Parameters<typeof conferirTributosComCodigo>[0], edicao: Parameters<typeof conferirTributosComCodigo>[1]) {
+  const r = conferirTributosComCodigo(padrao, edicao)
+  if (!r.ok) assert.fail(`devia aceitar, mas recusou: ${r.erro}`)
+  return r.edicao
+}
+
+test('conferirTributosComCodigo zera a alíquota do tributo cujo código não a usa, só se a edição tocou o tributo', () => {
   const padrao = padraoEditavel(PADRAO)
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstPis: '07' }), { cstPis: '07', aliquotaPis: '' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstPis: '07', aliquotaPis: '5' }), { cstPis: '07', aliquotaPis: '' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstCofins: '09' }), { cstCofins: '09', aliquotaCofins: '' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstIpi: '53', aliquotaIpi: '5' }), { cstIpi: '53', aliquotaIpi: '' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstIpi: '' }), { cstIpi: '', aliquotaIpi: '' })
+  assert.deepEqual(conferida(padrao, { cstPis: '07' }), { cstPis: '07', aliquotaPis: '' })
+  assert.deepEqual(conferida(padrao, { cstPis: '07', aliquotaPis: '5' }), { cstPis: '07', aliquotaPis: '' })
+  assert.deepEqual(conferida(padrao, { cstCofins: '09' }), { cstCofins: '09', aliquotaCofins: '' })
+  assert.deepEqual(conferida(padrao, { cstIpi: '53', aliquotaIpi: '5' }), { cstIpi: '53', aliquotaIpi: '' })
+  assert.deepEqual(conferida(padrao, { cstIpi: '' }), { cstIpi: '', aliquotaIpi: '' })
   // A alíquota sozinha, com o código da regra que não a usa: a alíquota sai.
   const regra07 = padraoEditavel({ ...PADRAO, cstPis: '07', aliquotaPis: null })
-  assert.deepEqual(alinharAliquotasAoCodigo(regra07, { aliquotaPis: '5' }), { aliquotaPis: '' })
+  assert.deepEqual(conferida(regra07, { aliquotaPis: '5' }), { aliquotaPis: '' })
 })
 
-test('alinharAliquotasAoCodigo deixa a alíquota quando o código a pede ou a aceita, e não toca o que a edição não pediu', () => {
+test('conferirTributosComCodigo deixa a alíquota quando o código a pede ou a aceita, e não toca o que a edição não pediu', () => {
   const padrao = padraoEditavel(PADRAO)
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstCofins: '49', aliquotaCofins: '3' }), { cstCofins: '49', aliquotaCofins: '3' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstPis: '02', aliquotaPis: '' }), { cstPis: '02', aliquotaPis: '' })
-  assert.deepEqual(alinharAliquotasAoCodigo(padrao, { cstIpi: '50', aliquotaIpi: '5' }), { cstIpi: '50', aliquotaIpi: '5' })
+  assert.deepEqual(conferida(padrao, { cstCofins: '49', aliquotaCofins: '3' }), { cstCofins: '49', aliquotaCofins: '3' })
+  assert.deepEqual(conferida(padrao, { cstPis: '02', aliquotaPis: '' }), { cstPis: '02', aliquotaPis: '' }, 'vazio digitado é escolha: só avisa na tela')
+  assert.deepEqual(conferida(padrao, { cstIpi: '50', aliquotaIpi: '5' }), { cstIpi: '50', aliquotaIpi: '5' })
+  assert.deepEqual(conferida(padrao, { cstIpi: '50', aliquotaIpi: '0' }), { cstIpi: '50', aliquotaIpi: '0' }, '0 digitado é uma alíquota')
+  assert.deepEqual(conferida(padrao, { aliquotaPis: '1.65' }), { aliquotaPis: '1.65' }, 'o código da regra segue, só a alíquota mudou')
   // Código da regra fora da lista, sem editar o código: a alíquota editada vai como digitada.
-  assert.deepEqual(alinharAliquotasAoCodigo(padraoEditavel({ ...PADRAO, cstPis: '03' }), { aliquotaPis: '2' }), { aliquotaPis: '2' })
+  assert.deepEqual(conferida(padraoEditavel({ ...PADRAO, cstPis: '03' }), { aliquotaPis: '2' }), { aliquotaPis: '2' })
   // Sem edição, ou só do ICMS e do produto: a edição volta igual (inclusive regra com IPI 53 e alíquota 0 de hoje).
   const regra53 = padraoEditavel({ ...PADRAO, cstIpi: '53' })
-  assert.deepEqual(alinharAliquotasAoCodigo(regra53, {}), {})
-  assert.deepEqual(alinharAliquotasAoCodigo(regra53, { cfop: '6102', cstIcms: '40' }), { cfop: '6102', cstIcms: '40' })
+  assert.deepEqual(conferida(regra53, {}), {})
+  assert.deepEqual(conferida(regra53, { cfop: '6102', cstIcms: '40' }), { cfop: '6102', cstIcms: '40' })
   const recebida = { cstPis: '07' }
-  alinharAliquotasAoCodigo(padrao, recebida)
+  conferirTributosComCodigo(padrao, recebida)
   assert.deepEqual(recebida, { cstPis: '07' })
 })
 
-test('camposMudados lê a edição alinhada: "Sem IPI" com regra sem IPI não conta, e o código sem alíquota mostra a alíquota que sai', () => {
-  const semIpi = padraoEditavel({ ...PADRAO, cstIpi: null, aliquotaIpi: '' })
-  assert.deepEqual(camposMudados(semIpi, alinharAliquotasAoCodigo(semIpi, { cstIpi: '' })), [])
+// A alíquota que sobra do código antigo não vale para o novo: o IPI da regra leva '0' fixo (`tributacao.ts`), e o PIS e a COFINS levam a do código que tinham.
+test('conferirTributosComCodigo recusa, com a frase e o campo, o código que pede alíquota trocado sem a alíquota no pedido', () => {
   const padrao = padraoEditavel(PADRAO)
-  assert.deepEqual(camposMudados(padrao, alinharAliquotasAoCodigo(padrao, { cstIpi: '53', aliquotaIpi: '5' })), [
+  const casos: { edicao: Record<string, string>; campo: string; erro: string }[] = [
+    { edicao: { cstIpi: '50' }, campo: 'aliquotaIpi', erro: 'Informe a alíquota do IPI: o CST 50 pede.' },
+    { edicao: { cstPis: '02' }, campo: 'aliquotaPis', erro: 'Informe a alíquota do PIS: o CST 02 pede.' },
+    { edicao: { cstCofins: '02' }, campo: 'aliquotaCofins', erro: 'Informe a alíquota da COFINS: o CST 02 pede.' },
+  ]
+  for (const { edicao, campo, erro } of casos) assert.deepEqual(conferirTributosComCodigo(padrao, edicao), { ok: false, erro, campo }, JSON.stringify(edicao))
+  // Regra com PIS 49 e alíquota: trocar para o 01 sem dizer a alíquota também recusa, a que sobra era do 49.
+  const regra49 = padraoEditavel({ ...PADRAO, cstPis: '49', aliquotaPis: '0.6500' })
+  assert.deepEqual(conferirTributosComCodigo(regra49, { cstPis: '01' }), { ok: false, erro: 'Informe a alíquota do PIS: o CST 01 pede.', campo: 'aliquotaPis' })
+})
+
+test('conferirTributosComCodigo não recusa o código que pede alíquota quando o código é o da regra, ou o pedido traz a alíquota', () => {
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(conferirTributosComCodigo(padrao, { cstPis: '01' }), { ok: true, edicao: { cstPis: '01' } }, 'o mesmo código da regra não é troca')
+  assert.deepEqual(conferirTributosComCodigo(padrao, { cstPis: '02', aliquotaPis: '1.65' }), { ok: true, edicao: { cstPis: '02', aliquotaPis: '1.65' } })
+  assert.deepEqual(conferirTributosComCodigo(padrao, { cstIpi: '99' }), { ok: true, edicao: { cstIpi: '99' } })
+})
+
+test('conferirEdicaoDaNota devolve uma edição só: o ICMS conferido e a alíquota zerada dos códigos que não a usam', () => {
+  const padrao = padraoEditavel(PADRAO)
+  const interna = { exigeDifal: false }
+  assert.deepEqual(
+    conferirEdicaoDaNota(padrao, { cstIcms: '40', cstPis: '07', cstIpi: '53', aliquotaIpi: '5' }, interna),
+    { ok: true, edicao: { cstIcms: '40', aliquotaIcms: '', cstPis: '07', aliquotaPis: '', cstIpi: '53', aliquotaIpi: '' } },
+  )
+  // A edição que chegou não muda, e sem edição nada muda.
+  const recebida = { cstPis: '07' }
+  conferirEdicaoDaNota(padrao, recebida, interna)
+  assert.deepEqual(recebida, { cstPis: '07' })
+  assert.deepEqual(conferirEdicaoDaNota(padrao, {}, interna), { ok: true, edicao: {} })
+})
+
+test('conferirEdicaoDaNota recusa pelo ICMS primeiro e depois pelo código que pede alíquota', () => {
+  const padrao = padraoEditavel(PADRAO)
+  const interna = { exigeDifal: false }
+  const doIpi = { ok: false, erro: 'Informe a alíquota do IPI: o CST 50 pede.', campo: 'aliquotaIpi' }
+  assert.deepEqual(conferirEdicaoDaNota(padrao, { cstIpi: '50' }, interna), doIpi)
+  assert.deepEqual(conferirEdicaoDaNota(padrao, { cstIcms: '00', aliquotaIcms: '', cstIpi: '50' }, interna), {
+    ok: false, erro: 'Informe a alíquota do ICMS: o CST 00 pede.', campo: 'aliquotaIcms',
+  })
+})
+
+test('camposMudados lê a edição conferida: "Sem IPI" com regra sem IPI não conta, e o código sem alíquota mostra a alíquota que sai', () => {
+  const semIpi = padraoEditavel({ ...PADRAO, cstIpi: null, aliquotaIpi: '' })
+  assert.deepEqual(camposMudados(semIpi, conferida(semIpi, { cstIpi: '' })), [])
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(camposMudados(padrao, conferida(padrao, { cstIpi: '53', aliquotaIpi: '5' })), [
     { campo: 'cstIpi', de: '99', para: '53' },
     { campo: 'aliquotaIpi', de: '0', para: '' },
   ])
   // PIS 07 com a regra já sem alíquota: só o código mudou.
   const regraSemAliquota = padraoEditavel({ ...PADRAO, aliquotaPis: null })
-  assert.deepEqual(camposMudados(regraSemAliquota, alinharAliquotasAoCodigo(regraSemAliquota, { cstPis: '07' })), [{ campo: 'cstPis', de: '01', para: '07' }])
+  assert.deepEqual(camposMudados(regraSemAliquota, conferida(regraSemAliquota, { cstPis: '07' })), [{ campo: 'cstPis', de: '01', para: '07' }])
 })
 
 // P5: código que pede alíquota com a alíquota vazia na nota final só avisa; a nota sai.

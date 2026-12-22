@@ -636,6 +636,34 @@ test('chave ligada: IPI 53 com alíquota forjada sai sem alíquota, e IPI 50 com
   assert.deepEqual(payloads[1].itens[0].impostos.ipi, { situacaoTributaria: '50' })
 })
 
+test('chave ligada: código que pede alíquota trocado sem a alíquota no pedido é recusado, não herda a da regra; com a alíquota a nota sai (cenário 10b)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor', regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const net = network<Payload>()
+  // Só o código, como um cliente do servidor que não é a tela: o '0' fixo do IPI e a alíquota do PIS 01 eram do código antigo.
+  const trocas: [object, string][] = [
+    [{ cstIpi: '50' }, 'Informe a alíquota do IPI: o CST 50 pede.'],
+    [{ cstPis: '02' }, 'Informe a alíquota do PIS: o CST 02 pede.'],
+    [{ cstCofins: '02' }, 'Informe a alíquota da COFINS: o CST 02 pede.'],
+  ]
+  for (const [edicao, frase] of trocas) {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
+    assert.equal(erroDe(r), frase, JSON.stringify(edicao))
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+  // O mesmo código, repetido da regra, não é troca; com a alíquota dita, a nota sai com ela.
+  const g = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = g.user
+  assert.equal((await transmitir(g, { cstPis: '01', cstIpi: '50', aliquotaIpi: '5', cstCofins: '02', aliquotaCofins: '7,6' })).ok, true)
+  const { pis, cofins, ipi } = tributosDaNota(net.payloads[0])
+  assert.deepEqual([pis, cofins, ipi], [
+    { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } },
+    { situacaoTributaria: '02', porAliquota: { aliquota: 7.6 } },
+    { situacaoTributaria: '50', porAliquota: { aliquota: 5 } },
+  ])
+})
+
 test('chave ligada: o servidor recusa IPI, IBPT, PIS e COFINS inválidos antes de gravar o RENAVE, a nota ou chamar a NG (cenários 11 e P8)', async () => {
   const f = await fixture({ chave: true, categoria: 'ciclomotor', regra: REGRA_COM_TRIBUTOS })
   user = f.user
