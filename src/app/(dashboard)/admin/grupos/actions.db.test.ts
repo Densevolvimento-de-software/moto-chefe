@@ -1573,3 +1573,33 @@ test('Bling: o Novo Grupo grava o Client ID e o Secret digitados, aparados; em b
   const [vazio] = await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where nome = ${semBling.nome}`)
   assert.deepEqual(vazio, { id: null, segredo: null })
 })
+
+// Achado U2 do Unblocked (#1045): o Client ID e o Secret que chegam e não são texto não podem estourar com erro cru, nem no Editar nem no Novo Grupo.
+const NAO_TEXTO = [123, true, null, {}, ['cliente-bling']]
+
+test('Bling: Client ID forjado que não é texto volta como recusa no Editar, sem erro cru, e nada grava (nem o resto do pedido)', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  const antes = await fotoDoGrupo(a.grupoId)
+  for (const forjado of NAO_TEXTO) {
+    for (const extra of [{}, { blingRemover: true }, { blingClientSecret: 'segredo-novo' }]) {
+      const r = await valor(editar(a.grupoId, { nome: 'Nome que não grava', blingClientId: forjado, ...extra }))
+      assert.deepEqual(r, recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify([forjado, extra]))
+    }
+  }
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
+})
+
+test('Bling: Client ID e Secret forjados no Novo Grupo voltam como recusa, sem erro cru, e nenhum grupo, conta, CNPJ ou loja nasce', async () => {
+  comoAdmin(await conta('A'))
+  for (const forjado of NAO_TEXTO) {
+    for (const campo of [{ blingClientId: forjado }, { blingClientSecret: forjado }, { blingClientId: forjado, blingClientSecret: forjado }]) {
+      const dados = novoGrupo(campo as Partial<NovoGrupo>)
+      const r = await valor(acoes.criarGrupoAction(dados))
+      assert.deepEqual(r, recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(campo))
+      assert.deepEqual(await doPedido(dados.nome), NADA, JSON.stringify(campo))
+    }
+  }
+})

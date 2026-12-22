@@ -161,15 +161,26 @@ function exigirSigla(dados: Pick<GrupoInput, 'sigla'>) {
 }
 
 /**
+ * O Client ID e o Secret do Bling do pedido, aparados; em branco (ou ausente) vira `null`. Um valor que não é texto (pedido forjado) recusa o pedido
+ * inteiro: nunca vira texto, nem estoura, nem apaga o salvo. Serve ao Editar e ao Novo Grupo; cada um decide o que o `null` significa na sua gravação.
+ */
+function lerTextosDoBling(dados: Pick<GrupoInput, 'blingClientId' | 'blingClientSecret'>) {
+  const texto = (bruto: unknown) => {
+    if (bruto === undefined) return null
+    if (typeof bruto !== 'string') throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
+    return bruto.trim() || null
+  }
+  return { id: texto(dados.blingClientId), secret: texto(dados.blingClientSecret) }
+}
+
+/**
  * A credencial do Bling do pedido de Editar. `secret`: `undefined` = não mexer na coluna; `null` = apagar; texto = novo valor. O Remover apaga o ID junto
- * (`id: null`) e só vale com `true` (outro valor não apaga nada). Um Secret que não é texto (pedido forjado) recusa o pedido inteiro: nunca vira texto
- * nem apaga o salvo.
+ * (`id: null`) e só vale com `true` (outro valor não apaga nada).
  */
 function lerCredencialBling(dados: Pick<GrupoInput, 'blingClientId' | 'blingClientSecret' | 'blingRemover'>) {
-  const bruto: unknown = dados.blingClientSecret
-  if (bruto !== undefined && typeof bruto !== 'string') throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
+  const { id, secret } = lerTextosDoBling(dados)
   if (dados.blingRemover === true) return { id: null, secret: null }
-  return { id: dados.blingClientId?.trim() || null, secret: bruto?.trim() || undefined }
+  return { id, secret: secret ?? undefined }
 }
 
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51). Todo grupo nasce com um CNPJ e a 1ª loja (#632):
@@ -190,7 +201,7 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
   exigirSigla(dados)
   const loja = { nome: dados.loja.nome.trim(), cidade: dados.loja.cidade.trim(), endereco: dados.loja.endereco.trim() }
   if (!loja.nome || !loja.cidade || !loja.endereco) throw new RecusaUsuario(FRASE_LOJA_INCOMPLETA)
-  // Nome, sigla, loja, CNPJ (14 números e dígito) e chave do mcp.ai são conferidos antes da rede: pedido com erro desses não consulta o CEP.
+  // Nome, sigla, loja, CNPJ (14 números e dígito), credencial do Bling e chave do mcp.ai são conferidos antes da rede: pedido com erro desses não consulta o CEP.
   const cnpj = {
     cnpj: exigirCnpjValido(dados.cnpj),
     razaoSocial: dados.razaoSocial?.trim() || null,
@@ -199,6 +210,7 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
     comarcaForo: dados.comarcaForo?.trim() || null,
     emailContador: dados.emailContador?.trim() || null,
   }
+  const bling = lerTextosDoBling(dados)
   const mcpaiEndpointUrl = cifrarChaveMcp(dados) ?? null
   // A rede (CEP) fica fora da transação, como em criarLoja.
   const { geo, geocodificado } = await geocodificarSeInformado(dados.loja.cep ?? null)
@@ -210,8 +222,8 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
       nome: dados.nome.trim(),
       cnpj: null,
       ativo: dados.ativo,
-      blingClientId: dados.blingClientId?.trim() || null,
-      blingClientSecret: dados.blingClientSecret?.trim() || null,
+      blingClientId: bling.id,
+      blingClientSecret: bling.secret,
       mcpaiEndpointUrl,
       sigla: normalizarSigla(dados.sigla),
     }, dados.contaId || null)
