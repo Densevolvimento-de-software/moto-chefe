@@ -287,19 +287,23 @@ const SEM_AVISO = {
 }
 const CONTEXTO = { interestadual: false, regime: null, icmsEditado: false } as const
 
+/** Os avisos de todos os campos, na ordem da lista de campos: o que a nota inteira avisa. */
+const todosOsAvisos = (t: Parameters<typeof avisosDaTributacao>[0], ctx: Parameters<typeof avisosDaTributacao>[1]) =>
+  CAMPOS_EDITAVEIS.flatMap(campo => avisosDaTributacao(t, ctx)[campo] ?? [])
+
 test('avisosDaTributacao avisa CFOP 5 com comprador de outro estado e CFOP 6 com comprador do mesmo estado', () => {
-  assert.equal(avisosDaTributacao({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: true }).length, 1)
-  assert.equal(avisosDaTributacao({ ...SEM_AVISO, cfop: '6102' }, { ...CONTEXTO, interestadual: false }).length, 1)
+  assert.equal(todosOsAvisos({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: true }).length, 1)
+  assert.equal(todosOsAvisos({ ...SEM_AVISO, cfop: '6102' }, { ...CONTEXTO, interestadual: false }).length, 1)
 })
 
 test('avisosDaTributacao não avisa quando o CFOP combina com o destino', () => {
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: false }), [])
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cfop: '6102', aliquotaIcms: '4' }, { ...CONTEXTO, interestadual: true }), [])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: false }), [])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cfop: '6102', aliquotaIcms: '4' }, { ...CONTEXTO, interestadual: true }), [])
 })
 
 test('avisosDaTributacao avisa o código do ICMS de outro regime e só quando o regime é conhecido', () => {
   const nota = (cstIcms: string) => ({ ...SEM_AVISO, cstIcms })
-  const avisa = (cstIcms: string, regime: 'simples' | 'normal' | null) => avisosDaTributacao(nota(cstIcms), { ...CONTEXTO, regime })
+  const avisa = (cstIcms: string, regime: 'simples' | 'normal' | null) => todosOsAvisos(nota(cstIcms), { ...CONTEXTO, regime })
   assert.match(avisa('00', 'simples').join(), /Simples Nacional.*CST/)
   assert.match(avisa('102', 'normal').join(), /não é do Simples Nacional.*CSOSN/)
   assert.equal(avisa('00', 'simples').length, 1)
@@ -317,30 +321,41 @@ test('avisosDaTributacao avisa alíquota acima de 4% na interestadual com origem
   const nota = (origem: string, aliquotaIcms: string, cstIcms = '00') => ({ ...SEM_AVISO, cfop: '6102', cstIcms, aliquotaIcms, origem })
   const interestadual = { ...CONTEXTO, interestadual: true }
   for (const origem of ['1', '2', '3', '8']) {
-    const avisos = avisosDaTributacao(nota(origem, '12'), interestadual)
+    const avisos = todosOsAvisos(nota(origem, '12'), interestadual)
     assert.equal(avisos.length, 1, `origem ${origem}`)
     assert.match(avisos[0], /4%/)
   }
   // Até 4% (inclusive, com o texto da regra "4.00"), outras origens, venda dentro do estado e código sem ICMS destacado não avisam.
-  assert.deepEqual(avisosDaTributacao(nota('2', '4'), interestadual), [])
-  assert.deepEqual(avisosDaTributacao(nota('2', '4.00'), interestadual), [])
-  assert.deepEqual(avisosDaTributacao(nota('0', '12'), interestadual), [])
-  assert.deepEqual(avisosDaTributacao(nota('5', '12'), interestadual), [])
-  assert.deepEqual(avisosDaTributacao({ ...nota('2', '12'), cfop: '5102' }, { ...CONTEXTO, interestadual: false }), [])
-  assert.deepEqual(avisosDaTributacao(nota('2', '12', '102'), interestadual), [])
-  assert.deepEqual(avisosDaTributacao(nota('2', '12', '60'), interestadual), [])
+  assert.deepEqual(todosOsAvisos(nota('2', '4'), interestadual), [])
+  assert.deepEqual(todosOsAvisos(nota('2', '4.00'), interestadual), [])
+  assert.deepEqual(todosOsAvisos(nota('0', '12'), interestadual), [])
+  assert.deepEqual(todosOsAvisos(nota('5', '12'), interestadual), [])
+  assert.deepEqual(todosOsAvisos({ ...nota('2', '12'), cfop: '5102' }, { ...CONTEXTO, interestadual: false }), [])
+  assert.deepEqual(todosOsAvisos(nota('2', '12', '102'), interestadual), [])
+  assert.deepEqual(todosOsAvisos(nota('2', '12', '60'), interestadual), [])
 })
 
 test('avisosDaTributacao avisa CST 00 sem alíquota só quando o ICMS não foi editado ("sai como hoje")', () => {
   const nota = (aliquotaIcms: string | null, cstIcms = '00') => ({ ...SEM_AVISO, cstIcms, aliquotaIcms })
   for (const sem of [null, '']) {
-    const avisos = avisosDaTributacao(nota(sem), CONTEXTO)
+    const avisos = todosOsAvisos(nota(sem), CONTEXTO)
     assert.equal(avisos.length, 1, `alíquota ${JSON.stringify(sem)}`)
     assert.match(avisos[0], /sem ICMS destacado/)
-    assert.deepEqual(avisosDaTributacao(nota(sem), { ...CONTEXTO, icmsEditado: true }), [])
+    assert.deepEqual(todosOsAvisos(nota(sem), { ...CONTEXTO, icmsEditado: true }), [])
   }
-  assert.deepEqual(avisosDaTributacao(nota('0'), CONTEXTO), [], 'alíquota 0 é uma alíquota')
-  assert.deepEqual(avisosDaTributacao(nota(null, '60'), CONTEXTO), [], 'outro código não pede alíquota')
+  assert.deepEqual(todosOsAvisos(nota('0'), CONTEXTO), [], 'alíquota 0 é uma alíquota')
+  assert.deepEqual(todosOsAvisos(nota(null, '60'), CONTEXTO), [], 'outro código não pede alíquota')
+})
+
+test('avisosDaTributacao põe cada aviso no campo que o gerou: CFOP no CFOP, regime no código, 4% e CST 00 sem alíquota na alíquota', () => {
+  const interestadual = { ...CONTEXTO, interestadual: true, regime: 'simples' } as const
+  const t = { ...SEM_AVISO, cfop: '5102', cstIcms: '00', aliquotaIcms: '12', origem: '2' }
+  const avisos = avisosDaTributacao(t, interestadual)
+  assert.match((avisos.cfop ?? []).join(), /CFOP 5/)
+  assert.match((avisos.cstIcms ?? []).join(), /Simples Nacional.*CST/)
+  assert.match((avisos.aliquotaIcms ?? []).join(), /4%/)
+  assert.equal(avisos.ncm, undefined, 'campo sem aviso não aparece')
+  assert.match((avisosDaTributacao({ ...SEM_AVISO, cstIcms: '00', aliquotaIcms: null }, CONTEXTO).aliquotaIcms ?? []).join(), /sem ICMS destacado/)
 })
 
 // Cenário 8 da Fase 0: os 9 códigos do ICMS e a ordem por regime.
