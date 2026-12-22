@@ -1,7 +1,7 @@
 'use server'
 import { contasParaNovoGrupo, criarGrupo } from '@/lib/grupo-novo'
 import { db } from '@/lib/db'
-import { cnpjsGrupo, contas, grupos, lojas, mercadopagoConfig } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, lojas, mercadopagoConfig, openFinanceConversoes } from '@/lib/db/schema'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { moverGrupo, previaMoverGrupo } from '@/lib/mover-grupo'
 import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
@@ -21,8 +21,8 @@ import { cnpjsDoGrupo } from '@/lib/grupo'
 import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirCnpjValido, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
 import { CHAVE_GRUPO_VARIOS_CNPJS, CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
-import { FRASE_PEDIDO_INCOMPLETO, fraseDaTrava } from '@/lib/open-finance-por-conta'
-import { grupoComSimNosIds } from '@/lib/open-finance-respostas'
+import { FRASE_PEDIDO_INCOMPLETO, FRASE_URL_E_IDS_NA_PAGINA, fraseDaTrava } from '@/lib/open-finance-por-conta'
+import { grupoComSimNosIds, grupoConvertido } from '@/lib/open-finance-respostas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { prepararLojaNova } from '@/lib/loja-nova'
 import { geocodificarSeInformado } from '@/lib/frete'
@@ -51,9 +51,12 @@ export async function listarGruposAction() {
   // Da credencial do Mercado Pago, só a conta e o documento do titular, para o resumo; o token nunca entra no select.
   const linhas = await db.select({
     g: grupos, contaNome: contas.nome, mpUserId: mercadopagoConfig.userId, mpTitular: mercadopagoConfig.titularDocumento,
+    // A chave do marcador é o grupo (primária): a junção não multiplica linha. É o mesmo fato de `grupoConvertido`, em lote.
+    convertido: sql<boolean>`${openFinanceConversoes.grupoId} is not null`,
   }).from(grupos)
     .innerJoin(contas, eq(contas.id, grupos.contaId))
     .leftJoin(mercadopagoConfig, eq(mercadopagoConfig.grupoId, grupos.id))
+    .leftJoin(openFinanceConversoes, eq(openFinanceConversoes.grupoId, grupos.id))
     .orderBy(grupos.nome)
   // Os CNPJs de todos os grupos numa consulta só, ativos ou não (#633), com os nomes das lojas que usam cada um (as inativas também): o aviso do
   // Mercado Pago compara com cada um, e o Editar Grupo (#632) mostra um cartão por CNPJ.
@@ -75,7 +78,7 @@ export async function listarGruposAction() {
     lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g)),
     lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, g)),
   ])
-  return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular }) => ({
+  return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular, convertido }) => ({
     ...g,
     contaNome,
     mcpaiConfigurado: !!mcpaiEndpointUrl,
@@ -83,6 +86,8 @@ export async function listarGruposAction() {
     cnpjs: cnpjsPorGrupo.get(g.id) ?? [],
     variosCnpjs: valem.has(g.id),
     openFinanceLiberado: valemOpenFinance.has(g.id),
+    // A URL e os IDs do PIX saem do Editar grupo (#634, PR10a): chave ligada e conversão feita, sem olhar a URL. `editarGrupo` decide pelos mesmos dois fatos.
+    openFinanceNaPagina: valemOpenFinance.has(g.id) && convertido,
     ...credencialMpParaTela(mpUserId, mpTitular, (cnpjsPorGrupo.get(g.id) ?? []).map(c => c.cnpj)),
   }))
 }
@@ -220,6 +225,10 @@ function lerDadosDaEmpresa(c: Record<string, unknown>): DadosDaEmpresa {
   return dados as DadosDaEmpresa
 }
 
+/** O pedido traz URL (não em branco), remoção da chave ou a lista de IDs do PIX, mesmo vazia (que apagaria os IDs)? O campo vem do navegador: só `undefined` é "não mexi". */
+const pedeMexerNaUrlOuNosIds = (d: Pick<GrupoInput, 'mcpaiEndpointUrl' | 'mcpaiRemover' | 'mcpaiContasPix'>) =>
+  !!d.mcpaiRemover || String(d.mcpaiEndpointUrl ?? '').trim() !== '' || d.mcpaiContasPix !== undefined
+
 function lerCnpjsEditados(brutos: unknown): { id: string; dados: DadosDaEmpresa }[] {
   if (!Array.isArray(brutos)) throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
   return brutos.map((c: Record<string, unknown> | null) => {
@@ -252,6 +261,9 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
   const cnpjNovo = lerCnpjNovo(dados.cnpjNovo)
   const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, contaId: grupos.contaId, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
   if (!existe) throw new RecusaUsuario('Grupo não encontrado')
+  // Grupo que lê o Open Finance por conta: a URL e os IDs do PIX são da página dele, e a tela nem os manda. Pedido que os traz (tela de antes da conversão, ou
+  // forjado) é recusado inteiro, antes de qualquer consulta de fora (Mercado Pago). Ler a chave e o marcador só se o pedido mexe neles.
+  if (pedeMexerNaUrlOuNosIds(dados) && await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, id) && await grupoConvertido(db, id)) throw new RecusaUsuario(FRASE_URL_E_IDS_NA_PAGINA)
   // CNPJ novo só com a chave de vários CNPJs ligada para este grupo. Lida antes da transação, como em criarLoja; esconder o botão não protege nada (#891).
   if (cnpjNovo && !(await liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, id))) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
 

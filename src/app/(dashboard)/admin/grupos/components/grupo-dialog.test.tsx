@@ -51,7 +51,7 @@ const EMPRESA_A = {
 const EMPRESA_B = { id: 'c-b', cnpj: '44555666000199', razaoSocial: 'Horizonte Peças Ltda.', enderecoSede: null, cidadeSede: null, comarcaForo: null, emailContador: null, lojas: ['Loja Peças'] }
 const GRUPO = {
   id: 'g-1', nome: 'Grupo Exemplo', ativo: true, blingClientId: null, blingClientSecret: null,
-  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], sigla: null,
+  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], openFinanceNaPagina: false, sigla: null,
   mpConectado: true, mpFinal: '482', mpOutroCnpj: false,
   cnpjs: [EMPRESA_A], variosCnpjs: false,
 }
@@ -273,6 +273,68 @@ test('Novo Grupo não tem os campos nem manda os ids', async () => {
   await preencherNovoGrupo(t)
   await t.clique('Criar grupo')
   assert.equal('mcpaiContasPix' in api.criar.mock.calls[0].arguments[0], false)
+})
+
+// Grupo na página do Open Finance (#634, PR10a): chave ligada e conversão feita. A URL e os IDs do PIX saem do diálogo e o Salvar não os manda.
+const NA_PAGINA = { ...COM_CHAVE, openFinanceNaPagina: true }
+const LINHA_DA_PAGINA = /Open Finance: a URL e as contas ficam na página Open Finance do grupo\./
+const resumoDasIntegracoes = () => document.querySelector('details > summary')?.textContent?.replace(/\s+/g, ' ').trim()
+
+test('grupo na página do Open Finance: sem o campo da URL, "Remover chave", os IDs nem a nota da URL; no lugar, a linha que diz onde ficam', async () => {
+  await montar({ modo: 'editar', inicial: NA_PAGINA })
+  // Compara texto, nunca o nó: o assert tenta imprimir o nó do JSDOM e trava o arquivo em vez de falhar.
+  assert.equal(document.getElementById('grupo-mcpai')?.outerHTML ?? null, null)
+  assert.equal(camposPix().length, 0)
+  for (const some of ['Remover chave', 'IDs de outras contas do Open Finance', 'Adicionar conta ou credencial', 'Configurada: api.mcp.ai', 'A URL do mcp.ai é gravada cifrada']) {
+    assert.ok(!textoDaTela().includes(some), some)
+  }
+  assert.match(textoDaTela(), LINHA_DA_PAGINA)
+  assert.match(textoDaTela(), /Bling é a emissão de NF-e\./)
+  assert.equal(api.rotulos.mock.callCount(), 0, 'sem a chave própria à mostra, a tela não consulta o mcp.ai')
+})
+
+test('grupo na página do Open Finance sem URL própria: o mesmo diálogo, sem o aviso de "conta global" que só serve a quem cola a URL aqui', async () => {
+  await montar({ modo: 'editar', inicial: { ...NA_PAGINA, mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] } })
+  assert.equal(document.getElementById('grupo-mcpai')?.outerHTML ?? null, null)
+  assert.doesNotMatch(textoDaTela(), /Sem chave própria/)
+  assert.match(textoDaTela(), LINHA_DA_PAGINA)
+})
+
+test('grupo na página do Open Finance: o resumo das integrações não fala em Open Finance, e só Bling ou Mercado Pago o marcam como configurada', async () => {
+  const semOutras: NonNullable<Props['inicial']> = { ...NA_PAGINA, mpConectado: false, mpFinal: null }
+  const resumoDe = async (inicial: NonNullable<Props['inicial']>) => {
+    const t = await montar({ modo: 'editar', inicial })
+    const resumo = resumoDasIntegracoes()
+    await t.desmontar()
+    return resumo
+  }
+  assert.match(await resumoDe(semOutras) ?? '', /Bling, Mercado Pago$/)
+  assert.match(await resumoDe({ ...semOutras, blingClientId: 'cliente-1' }) ?? '', /configurada$/)
+  assert.match(await resumoDe({ ...semOutras, openFinanceNaPagina: false }) ?? '', /configurada$/, 'fora da página a chave do mcp.ai marca a integração, como sempre')
+})
+
+test('grupo na página do Open Finance: o Salvar não manda a URL, a remoção nem os IDs (hoje o vazio apagaria os IDs); o resto vai', async () => {
+  const t = await montar({ modo: 'editar', inicial: NA_PAGINA })
+  await t.preencher('grupo-nome', 'Nome novo')
+  await t.clique('Salvar')
+  assert.equal(api.editar.mock.callCount(), 1)
+  const [id, dados] = api.editar.mock.calls[0].arguments
+  assert.equal(id, 'g-1')
+  assert.deepEqual(['mcpaiEndpointUrl', 'mcpaiRemover', 'mcpaiContasPix'].filter(campo => campo in dados), [])
+  assert.deepEqual([dados.nome, dados.ativo, dados.mpToken, dados.mpRemover], ['Nome novo', true, '', false])
+})
+
+test('grupo fora da página do Open Finance e Novo Grupo: a URL, a remoção e os IDs como sempre', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE })
+  assert.notEqual(document.getElementById('grupo-mcpai'), null)
+  assert.deepEqual(valoresPix(), ['conta-1', 'conta-2'])
+  assert.doesNotMatch(textoDaTela(), LINHA_DA_PAGINA)
+  await t.clique('Salvar')
+  const [, dados] = api.editar.mock.calls[0].arguments
+  assert.deepEqual([dados.mcpaiEndpointUrl, dados.mcpaiRemover, dados.mcpaiContasPix], ['', false, 'conta-1, conta-2'])
+  await t.desmontar()
+  await montar({ modo: 'criar', contas: [] })
+  assert.ok([...document.querySelectorAll('input#grupo-mcpai')].length > 0)
 })
 
 test('recusa do servidor sobre os ids aparece no rodapé e o diálogo continua aberto', async () => {

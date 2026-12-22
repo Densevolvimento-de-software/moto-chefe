@@ -153,6 +153,8 @@ export const FRASE_CONTA_SO_NAO = 'Esta conta não veio na última leitura. Por 
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
 // Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
 export const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
+/** O Editar grupo recusa URL, remoção ou IDs do PIX num grupo que lê o Open Finance por conta (#634, PR10a): tudo isso é da página do Open Finance do grupo. */
+export const FRASE_URL_E_IDS_NA_PAGINA = 'A URL e os IDs deste grupo ficam na página do Open Finance.'
 
 /** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
 export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string {

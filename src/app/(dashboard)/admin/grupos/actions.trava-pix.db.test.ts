@@ -39,9 +39,14 @@ let salvarResposta: typeof import('@/lib/open-finance-respostas')['salvarRespost
 let converterGrupo: typeof import('@/lib/open-finance-conversao-gravacao')['converterGrupo']
 let CHAVE_DA_TRAVA_SIM_X_IDS: typeof import('@/lib/open-finance-respostas')['CHAVE_DA_TRAVA_SIM_X_IDS']
 const fetchOriginal = globalThis.fetch
+// Desde o PR10a o Editar grupo de um grupo convertido depende da chave open_finance_por_conta, que outros arquivos do `test:db` ligam para todos: o arquivo
+// inteiro segura a trava da liberação, com a chave desligada, e só os testes que precisam dela a ligam (`comAChaveLigada`).
+let soltarTrava: () => Promise<void>
 before(async () => {
   globalThis.fetch = (async () => { throw new Error('o Editar grupo não fala com a rede neste teste') }) as typeof fetch
   ;({ db, execRows } = await import('@/lib/db'))
+  soltarTrava = await travarChaveDeTeste()
+  await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
   schema = await import('@/lib/db/schema')
   acoes = await import('./actions')
   ;({ salvarResposta, CHAVE_DA_TRAVA_SIM_X_IDS } = await import('@/lib/open-finance-respostas'))
@@ -58,6 +63,7 @@ after(async () => {
     await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
     await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
   }
+  await soltarTrava?.()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -261,15 +267,13 @@ const salvarDeG = (g: Rede, linhaId: string, pedido: unknown = PEDE_SIM_NO_PIX) 
   salvarResposta({ grupoId: g.grupoId, linhaId, pedido, usuarioId: g.adminId }).then(() => null, (e: unknown) => e)
 const pixDaLinha = async (linhaId: string) => (await execRows(sql`select pix from open_finance_contas where id = ${linhaId}`))[0].pix as boolean
 
-/** O Salvar só grava com a chave ligada para o grupo; a linha da Liberação é de todos os arquivos do `test:db`, então a trava vem junto. */
+/** O Salvar só grava com a chave ligada para o grupo; a trava da liberação é do arquivo inteiro (`before`). */
 async function comAChaveLigada(corpo: () => Promise<void>) {
-  const soltar = await travarChaveDeTeste()
   try {
     await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'todos')
     await corpo()
   } finally {
     await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
-    await soltar()
   }
 }
 
@@ -459,4 +463,111 @@ test('a conversão só pede a tranca quando vai gravar "Sim" no PIX: sem nenhum,
     falso.restaurar()
   }
   assert.equal(await pixDaConta(conv.grupoId, conta), false)
+})
+
+// ─── Grupo na página do Open Finance (#634, PR10a): chave ligada e convertido ────────────────────────────────────────────────────
+// A URL e os IDs do PIX são da página do Open Finance do grupo: o Editar grupo recusa o pedido que os traz (tela de antes da conversão, ou
+// forjado), antes de qualquer consulta de fora, e a lista de grupos diz à tela quando escondê-los. Fora disso (não convertido, ou chave desligada) segue como sempre.
+
+const FRASE_NA_PAGINA = 'A URL e os IDs deste grupo ficam na página do Open Finance.'
+const urlGuardada = async (grupoId: string) => (await execRows(sql`select mcpai_endpoint_url as url from grupos where id = ${grupoId}`))[0].url as string
+const converterNaBase = (g: { grupoId: string }) => db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+/** Um grupo com URL própria e dois IDs do PIX guardados. */
+async function comUrlEIds(rotulo: string) {
+  const h = await semearRede(rotulo)
+  await guardarIds(h.grupoId, ['conta-a', 'conta-b'])
+  return h
+}
+const PEDIDOS_DE_URL_E_IDS = [
+  { mcpaiEndpointUrl: 'https://api.mcp.ai/ficticia/outra' },
+  { mcpaiEndpointUrl: 'http://sem-https' },
+  { mcpaiRemover: true },
+  { mcpaiContasPix: 'conta-c' },
+  { mcpaiContasPix: '' },
+  { mcpaiEndpointUrl: 'https://api.mcp.ai/ficticia/outra', mcpaiRemover: true, mcpaiContasPix: '' },
+  { mcpaiRemover: false, mcpaiEndpointUrl: '', mcpaiContasPix: 'conta-a, conta-b' },
+]
+
+test('grupo convertido com a chave: pedido com URL, remoção ou IDs (até vazio) é recusado e nada grava, nem o nome; a recusa vem antes do Mercado Pago', async () => {
+  const h = await comUrlEIds('h')
+  await converterNaBase(h)
+  const urlAntes = await urlGuardada(h.grupoId)
+  comoAdmin(h)
+
+  await comAChaveLigada(async () => {
+    for (const pedido of PEDIDOS_DE_URL_E_IDS) {
+      assert.deepEqual(await editar(h.grupoId, { nome: 'Nome que não grava', ...pedido }), recusa(FRASE_NA_PAGINA), JSON.stringify(pedido))
+    }
+    // O Mercado Pago é consultado antes da transação: com a recusa primeiro, o token colado nem chega à rede (o fetch deste teste quebra).
+    assert.deepEqual(await editar(h.grupoId, { mpToken: 'APP_USR-conta-de-teste-ficticia-000000000', mcpaiContasPix: 'conta-c' }), recusa(FRASE_NA_PAGINA))
+  })
+  assert.equal(await urlGuardada(h.grupoId), urlAntes)
+  assert.deepEqual(await idsDoGrupo(h.grupoId), ['conta-a', 'conta-b'])
+  assert.equal(await nomeDoGrupo(h.grupoId), h.grupoNome)
+})
+
+test('grupo convertido com a chave: o pedido do diálogo novo (sem URL, remoção nem IDs, ou com a URL em branco) grava o resto e deixa a URL e os IDs como estavam', async () => {
+  const h = await comUrlEIds('h')
+  await converterNaBase(h)
+  const urlAntes = await urlGuardada(h.grupoId)
+  comoAdmin(h)
+
+  await comAChaveLigada(async () => {
+    assert.deepEqual(await editar(h.grupoId, { nome: 'Só o nome mudou' }), { ok: true, dados: { aviso: null } })
+    assert.deepEqual(await editar(h.grupoId, { nome: 'De novo', mcpaiEndpointUrl: '   ', mcpaiRemover: false }), { ok: true, dados: { aviso: null } })
+  })
+  assert.equal(await nomeDoGrupo(h.grupoId), 'De novo')
+  assert.equal(await urlGuardada(h.grupoId), urlAntes)
+  assert.deepEqual(await idsDoGrupo(h.grupoId), ['conta-a', 'conta-b'])
+})
+
+test('grupo convertido sem URL própria (a chave ligada): a mesma recusa, e a URL só entra pela página', async () => {
+  const h = await comUrlEIds('h')
+  await converterNaBase(h)
+  await db.execute(sql`update grupos set mcpai_endpoint_url = null where id = ${h.grupoId}`)
+  comoAdmin(h)
+
+  await comAChaveLigada(async () => {
+    assert.deepEqual(await editar(h.grupoId, { mcpaiEndpointUrl: 'https://api.mcp.ai/ficticia/nova' }), recusa(FRASE_NA_PAGINA))
+  })
+  assert.equal(await execRows(sql`select mcpai_endpoint_url as url from grupos where id = ${h.grupoId}`).then(r => r[0].url), null)
+})
+
+test('fora da página do Open Finance (grupo ainda não convertido, ou chave desligada): URL, remoção e IDs gravam como sempre', async () => {
+  const antes = await comUrlEIds('antes')
+  const desligada = await comUrlEIds('desligada')
+  await converterNaBase(desligada)
+  const nova = `https://api.mcp.ai/ficticia/${randomUUID()}`
+
+  comoAdmin(antes)
+  await comAChaveLigada(async () => {
+    assert.deepEqual(await editar(antes.grupoId, { mcpaiEndpointUrl: nova, mcpaiContasPix: 'conta-z' }), { ok: true, dados: { aviso: null } })
+    assert.deepEqual(await idsDoGrupo(antes.grupoId), ['conta-z'])
+    assert.deepEqual(await editar(antes.grupoId, { mcpaiRemover: true }), { ok: true, dados: { aviso: null } })
+    assert.equal(await execRows(sql`select mcpai_endpoint_url as url from grupos where id = ${antes.grupoId}`).then(r => r[0].url), null)
+    assert.deepEqual(await idsDoGrupo(antes.grupoId), [], 'remover a chave apaga os IDs junto, como sempre')
+  })
+
+  comoAdmin(desligada)
+  assert.deepEqual(await editar(desligada.grupoId, { mcpaiEndpointUrl: nova, mcpaiContasPix: 'conta-y' }), { ok: true, dados: { aviso: null } })
+  assert.deepEqual(await idsDoGrupo(desligada.grupoId), ['conta-y'])
+})
+
+test('a lista de grupos marca "na página do Open Finance" só com a chave ligada E a conversão feita; um dos dois sozinho não basta', async () => {
+  const [convertido, naoConvertido, semChave] = [await comUrlEIds('c'), await comUrlEIds('n'), await comUrlEIds('s')]
+  await converterNaBase(convertido)
+  await converterNaBase(semChave)
+  comoAdmin(convertido)
+  const marcas = async () => {
+    const lista = await acoes.listarGruposAction()
+    return [convertido, naoConvertido, semChave].map(g => lista.find(l => l.id === g.grupoId)!.openFinanceNaPagina)
+  }
+
+  assert.deepEqual(await marcas(), [false, false, false], 'chave desligada')
+  await comAChaveLigada(async () => {
+    assert.deepEqual(await marcas(), [true, false, true])
+    // Chave "escolhidos" só para o grupo convertido: o outro convertido, sem a chave, não é marcado.
+    await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'escolhidos', [convertido.grupoId])
+    assert.deepEqual(await marcas(), [true, false, false])
+  })
 })

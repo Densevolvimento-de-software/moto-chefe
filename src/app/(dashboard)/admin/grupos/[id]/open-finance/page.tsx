@@ -17,7 +17,7 @@ async function lerGrupo(id: string) {
     id: grupos.id, nome: grupos.nome, contaId: grupos.contaId, rede: contas.nome,
     // A URL é senha: daqui só sai se existe, e nunca o valor.
     temUrl: sql<boolean>`coalesce(btrim(${grupos.mcpaiEndpointUrl}), '') <> ''`,
-    // Só o fato: os IDs ficam no Editar grupo, e a troca da URL avisa para conferi-los.
+    // Só o fato: os IDs ficam no Editar grupo, e a troca da URL avisa para conferi-los (grupo convertido não os tem mais lá: `temIdsPix` abaixo).
     temIdsPix: sql<boolean>`coalesce(cardinality(${grupos.mcpaiContasPixIds}), 0) > 0`,
     // O marcador da conversão é o mesmo fato que o Salvar confere no servidor (`grupoConvertido`, open-finance-respostas.ts): sem ele, a página mostra as
     // perguntas sem aceitar resposta e o botão Converter. A chave do grupo é a chave primária do marcador, então a junção não multiplica linha. O autor
@@ -56,7 +56,7 @@ export default async function OpenFinanceDoGrupoPage({ params }: { params: Promi
         <h1 className="text-2xl font-bold">Open Finance: {grupo.nome}</h1>
         <p className="text-muted-foreground text-sm">{grupo.rede} · uma URL para o grupo inteiro</p>
       </div>
-      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} temIdsPix={grupo.temIdsPix} convertido={grupo.convertidoEm !== null} marcaDaConversao={grupo.convertidoEm && marcaDaConversao(grupo.convertidoEm, grupo.convertidoPor)} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
+      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} temIdsPix={grupo.temIdsPix && grupo.convertidoEm === null} convertido={grupo.convertidoEm !== null} marcaDaConversao={grupo.convertidoEm && marcaDaConversao(grupo.convertidoEm, grupo.convertidoPor)} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
     </div>
   )
 }
