@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server'
 import { blingConfig, grupos } from '@/lib/db/schema'
 import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 import { capturarErros } from '@/test/capturar-erros'
+import { cifradoPorOutraChave } from '@/test/cifrado-por-outra-chave'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -91,10 +92,7 @@ test('callback sem a chave mestra: o code não é trocado e nada é gravado', as
 })
 
 test('callback com o Secret que não abre: volta para a tela do Bling sem trocar o code', async () => {
-  process.env.CERT_MASTER_KEY = 'b'.repeat(64)
-  const deOutraChave = cripto.cifrar(SECRET)
-  process.env.CERT_MASTER_KEY = CHAVE
-  const grupoId = await grupoComCredenciais(deOutraChave)
+  const grupoId = await grupoComCredenciais(cifradoPorOutraChave(SECRET))
   const chamadas = fronteiraDoBling()
   const res = await GET(pedido(grupoId))
   assert.match(res.headers.get('location') ?? '', /\/admin\/bling\?erro=sem_credenciais$/)
