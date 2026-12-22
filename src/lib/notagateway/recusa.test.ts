@@ -178,19 +178,20 @@ test('sem a tributação editável, a recusa de NCM ou CEST segue no grupo da mo
   }
 })
 
-test('o código de barras (891, 892) fica na moto com a chave ligada ou desligada: ele não é da Tributação da nota (#847)', () => {
+test('o código de barras (891, 892) só se corrige trocando o NCM ou o CEST: com a chave abre a Tributação, sem a chave a moto (#847)', () => {
   for (const motivo of ['891 - Rejeição: GTIN x NCM', '892 - Rejeição: GTIN x CEST']) {
-    for (const chave of [false, true]) {
-      assert.deepEqual(gruposDaRecusa(motivo, false, chave), ['moto'], `${motivo} chave=${chave}`)
-      assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, chave), { tipo: 'corrigir', abertos: ['moto'], empresa: false }, `${motivo} chave=${chave}`)
-    }
+    assert.deepEqual(gruposDaRecusa(motivo, false, true), ['tributacao'], motivo)
+    assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, true), { tipo: 'corrigir', abertos: ['tributacao'], empresa: false }, motivo)
+    assert.deepEqual(gruposDaRecusa(motivo), ['moto'], motivo)
+    assert.deepEqual(gruposDaRecusa(motivo, false, false), ['moto'], motivo)
+    assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, false), { tipo: 'corrigir', abertos: ['moto'], empresa: false }, motivo)
   }
 })
 
 test('o campo que a recusa aponta: CEST, NCM e CFOP; IE da empresa, código sem campo e sem código não apontam nenhum (#847)', () => {
   const campo = campoDaRecusa
-  for (const m of ['806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', 'Código: CEST001\r\nDescrição: x']) assert.equal(campo(m), 'cest', m)
-  for (const m of ['471 - Rejeição: NCM', '777 - Rejeição: NCM', '778 - Rejeição: NCM', 'Código: NCM001\r\nDescrição: x', 'Código: E008\r\nDescrição: x', 'Código: GW99223\r\nDescrição: x']) assert.equal(campo(m), 'ncm', m)
+  for (const m of ['892 - Rejeição: GTIN incompatível com CEST', '806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', 'Código: CEST001\r\nDescrição: x']) assert.equal(campo(m), 'cest', m)
+  for (const m of ['891 - Rejeição: GTIN incompatível com a NCM', '471 - Rejeição: NCM', '777 - Rejeição: NCM', '778 - Rejeição: NCM', 'Código: NCM001\r\nDescrição: x', 'Código: E008\r\nDescrição: x', 'Código: GW99223\r\nDescrição: x']) assert.equal(campo(m), 'ncm', m)
   for (const m of ['678 - Rejeição: CFOP', '518 - Rejeição: CFOP', 'Código: GW7324\r\nDescrição: x', 'Código: CFOP001\r\nDescrição: x', '523 - Rejeição', '732 - Rejeição', '733 - Rejeição']) assert.equal(campo(m), 'cfop', m)
   for (const m of ['209 - Rejeição: IE do emitente', '237 - Rejeição: CPF', '999 - Rejeição: Erro não catalogado', 'sem código', '']) assert.equal(campo(m), null, m)
   assert.equal(campo(null), null)
