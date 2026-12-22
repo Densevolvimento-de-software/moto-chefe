@@ -6,6 +6,9 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
 import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
+import { veOGrupoInteiro } from '@/lib/lojas-do-escopo'
+import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
+import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 import { SeletorDeLoja } from '@/components/seletor-de-loja'
 import { asc, eq, and, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
@@ -19,16 +22,26 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
 
   const grupo = await getGrupoAtivo(usuario)
   // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
-  const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
+  const { lojas: lojasDoSeletor, lojaId: lojaEscolhida } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
-  if (!lojaId) {
+  const loja = lojasDoSeletor.find(l => l.id === lojaEscolhida)
+  if (!loja) {
     return (
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">Precificação</h1>
-        <p className="text-sm text-muted-foreground">Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.</p>
+        <p className="text-sm text-muted-foreground">
+          {lojasDoSeletor.length === 0
+            ? 'Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.'
+            : 'Sua loja está desativada ou é um CD, que não vende. As taxas e os preços são de cada loja: peça a um administrador para trocar a sua loja no cadastro.'}
+        </p>
       </div>
     )
   }
+  const lojaId = loja.id
+  // Quem não é admin fica com a loja do cadastro (a escolha é ignorada no servidor): o seletor só confundiria.
+  const comSeletor = veOGrupoInteiro(usuario.papel) && lojasDoSeletor.length >= 2
+  // Copiar preços (#932): só com o seletor e com a chave ligada para o grupo da loja dele; a action decide de novo no servidor.
+  const copiarPara = (comSeletor && await liberadaNaSessao(usuario, CHAVE_COPIAR_PRECOS_LOJAS)) ? lojasDoSeletor.filter(l => l.id !== lojaId) : []
 
   const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
     taxasDaLoja(lojaId),
@@ -114,11 +127,11 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
           Configure as taxas de cada loja e os valores mínimos por modelo
         </p>
       </div>
-      {lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
+      {comSeletor && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
         key={lojaId}
-        lojaId={lojaId}
-        lojaNome={lojasDoSeletor.find(l => l.id === lojaId)!.nome}
+        lojaId={loja.id}
+        lojaNome={loja.nome}
         taxas={{
           taxasCartao: (taxas.taxasCartao ?? {}) as Record<string, number>,
           taxasDebito: (taxas.taxasDebito ?? {}) as Record<string, number>,
@@ -133,6 +146,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
         modelos={modelos}
         padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}
         lojasEntradaMinima={lojasEntrada}
+        copiarPara={copiarPara}
       />
     </div>
   )

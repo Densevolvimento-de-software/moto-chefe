@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blocosDoSeletor, filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo } from './blocos-seletor'
+import { blocosDoSeletor, filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo, urlAposTrocarGrupo } from './blocos-seletor'
 
 const g = (id: string, contaId: string, extra = {}) => ({ id, nome: id, cor: null, contaId, contaNome: 'Conta ' + contaId, cidade: null, sigla: null, cnpj: '00000000000191', lojas: [] as string[], ...extra })
 
@@ -75,4 +75,13 @@ test('busca acha o grupo pela sigla, sem acento nem maiúscula', () => {
   assert.deepEqual(ids('sm'), ['Sul de Minas'])
   assert.deepEqual(ids('Sm'), ['Sul de Minas'])
   assert.deepEqual(ids('loo'), ['Loop'], 'sem sigla, a busca segue pelo nome')
+})
+
+// #981: a query string guarda ids de loja e de mecânico do grupo anterior. A entrada é um URL
+// completo, com query e hash, que é o que o navegador tem na hora da troca.
+test('depois de trocar de grupo, a URL é só o caminho da tela', () => {
+  const tela = (endereco: string) => urlAposTrocarGrupo(new URL(`http://localhost${endereco}`))
+  assert.equal(tela('/ordens-servico?loja=11111111-1111-1111-1111-111111111111&mecanico=22222222-2222-2222-2222-222222222222#x'), '/ordens-servico')
+  assert.equal(tela('/dashboard'), '/dashboard')
+  assert.equal(tela('/vendas/abc?aba=nf'), '/vendas/abc', 'tela de registro mantém o caminho, como antes')
 })

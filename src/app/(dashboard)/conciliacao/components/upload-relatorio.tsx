@@ -49,6 +49,7 @@ export function UploadRelatorio({ maquininhas: doGrupo, cnpjs, podeImportar }: {
       if (result.duplicadas)  partes.push(`${result.duplicadas} duplicatas ignoradas`)
       if (result.semCodigo)   partes.push(`${result.semCodigo} ${result.semCodigo === 1 ? 'linha sem Código da venda ficou' : 'linhas sem Código da venda ficaram'} de fora`)
       if (result.incompletas) partes.push(`${result.incompletas} ${result.incompletas === 1 ? 'venda com parcela faltando no arquivo ficou' : 'vendas com parcela faltando no arquivo ficaram'} de fora`)
+      if (result.naoPagas) partes.push(`${result.naoPagas} ${result.naoPagas === 1 ? 'venda ainda não paga pela Rede ficou' : 'vendas ainda não pagas pela Rede ficaram'} de fora`)
       toast.success(partes.join(' · '))
       if (fileRef.current) fileRef.current.value = ''
     } catch (err: unknown) {

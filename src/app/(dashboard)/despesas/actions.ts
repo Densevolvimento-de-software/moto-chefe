@@ -8,6 +8,7 @@ import { conferirCategoriaDespesa } from '@/lib/categorias-do-grupo'
 import { eq, and, asc, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
+import { LIMITE_OBSERVACAO_SAIDA } from '@/lib/observacao-saida'
 
 const ADMINS = ['admin_geral', 'admin_socio'] as const
 
@@ -169,15 +170,29 @@ export async function excluirDespesaAction(id: string) {
   revalidatePath('/financeiro')
 }
 
+/**
+ * Observação do operador na saída do banco, pronta para gravar: aparada, ou null quando vazia.
+ * Recusa acima do limite, e quem chama roda isto antes de qualquer gravação (#761).
+ */
+function observacaoDaSaida(observacao: string | null | undefined): string | null {
+  const texto = observacao?.trim() || null
+  if (texto && texto.length > LIMITE_OBSERVACAO_SAIDA) {
+    throw new RecusaUsuario(`A observação passa de ${LIMITE_OBSERVACAO_SAIDA} caracteres`)
+  }
+  return texto
+}
+
 async function lancarDespesaOpenFinance(
   id: string,
   categoria: string,
   lojaId: string | null,
   beneficiario?: string | null,
+  observacao?: string | null,
 ) {
   const usuario = await getUsuarioLogado()
   assertPodeCategorizar(usuario)
   if (!categoria.trim()) throw new Error('Categoria é obrigatória')
+  const observacaoValida = observacaoDaSaida(observacao)
 
   const grupo = await getGrupoAtivo(usuario)
   const lojaIdValida = await lojaIdValidaNoGrupo(usuario, lojaId)
@@ -209,6 +224,7 @@ async function lancarDespesaOpenFinance(
       despesaId: despesaCriada.id,
       lancadoPorId: usuario.id,
       lancadoEm: new Date(),
+      observacao: observacaoValida,
     }).where(and(
       eq(despesasOpenFinance.id, id),
       eq(despesasOpenFinance.grupoId, grupo.id),
@@ -229,10 +245,12 @@ async function editarCategorizacaoOpenFinance(
   categoria: string,
   lojaId: string | null,
   beneficiario?: string | null,
+  observacao?: string | null,
 ) {
   const usuario = await getUsuarioLogado()
   assertPodeCategorizar(usuario)
   if (!categoria.trim()) throw new Error('Categoria é obrigatória')
+  const observacaoValida = observacaoDaSaida(observacao)
 
   const grupo = await getGrupoAtivo(usuario)
   const lojaIdValida = await lojaIdValidaNoGrupo(usuario, lojaId)
@@ -257,6 +275,7 @@ async function editarCategorizacaoOpenFinance(
     await tx.update(despesasOpenFinance).set({
       categoria,
       lojaId: lojaIdValida,
+      observacao: observacaoValida,
     }).where(and(eq(despesasOpenFinance.id, id), eq(despesasOpenFinance.grupoId, grupo.id)))
   })
 
@@ -264,12 +283,12 @@ async function editarCategorizacaoOpenFinance(
   revalidatePath('/financeiro')
 }
 
-export async function lancarDespesaOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null) {
-  return acao(() => lancarDespesaOpenFinance(id, categoria, lojaId, beneficiario))
+export async function lancarDespesaOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null, observacao?: string | null) {
+  return acao(() => lancarDespesaOpenFinance(id, categoria, lojaId, beneficiario, observacao))
 }
 
-export async function editarCategorizacaoOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null) {
-  return acao(() => editarCategorizacaoOpenFinance(id, categoria, lojaId, beneficiario))
+export async function editarCategorizacaoOpenFinanceAction(id: string, categoria: string, lojaId: string | null, beneficiario?: string | null, observacao?: string | null) {
+  return acao(() => editarCategorizacaoOpenFinance(id, categoria, lojaId, beneficiario, observacao))
 }
 
 export async function cancelarCategorizacaoOpenFinanceAction(id: string) {

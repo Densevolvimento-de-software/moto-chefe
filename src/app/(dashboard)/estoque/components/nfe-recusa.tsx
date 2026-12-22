@@ -22,6 +22,7 @@ import { DePara } from './conferencia-em-abas'
 import type { MudancaDeCampo } from './rascunho-tributacao'
 
 export type Previa = Extract<PreviaNfe, { ok: true }>
+
 export type Comprador = NonNullable<CorrecaoNf['comprador']>
 export type IeEmCorrecao = { indicador: string; numero: string }
 
@@ -104,6 +105,8 @@ type Props = {
   erro: string | null
   /** A tributação editada só nesta nota (#842): não se muda aqui, mas o reenvio a leva junto. */
   tributacaoAlterada: MudancaDeCampo[]
+  /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
+  cadastroSemReler: boolean
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
@@ -125,7 +128,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
   const regras = regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, renave, difal })
   const { tela, n, faltamRenave, exigeDifal, pedeDifal, faltaDifal, vendedorSemCampos, semQuemPreenche, reenviaSemCorrecao, corrigidos, apontados } = regras
@@ -201,6 +204,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, tribut
 
       {pedeDifal && <DifalForm dados={difal} onChange={onDifal} />}
 
+      {/* O aviso sai da trava na hora de mostrar: desligá-la o apaga, sem estado próprio para limpar. */}
+      {cadastroSemReler && <AvisoSemReleitura />}
       {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
       <DetalhesTecnicosDaRecusa motivo={nota.motivoStatus} />
@@ -212,13 +217,13 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, tribut
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
@@ -328,6 +333,15 @@ export function DetalhesTecnicosDaRecusa({ motivo }: { motivo: string | null }) 
       <summary className="cursor-pointer">Detalhes técnicos</summary>
       <p className="mt-1 whitespace-pre-line wrap-anywhere">{motivo ?? 'Sem motivo informado.'}</p>
     </details>
+  )
+}
+
+/** A frase da trava `cadastroSemReler` (#991): a tela de hoje e a recusa em abas mostram a mesma, derivada da prop, sem estado próprio. */
+export function AvisoSemReleitura() {
+  return (
+    <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+      A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.
+    </p>
   )
 }
 

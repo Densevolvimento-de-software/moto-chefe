@@ -39,7 +39,7 @@ async function grupoNovo() {
   const suf = randomUUID()
   const cnpj = cnpjDeTeste()
   const base = await semearContaBase(db, { prefixo: 'PX861', nome: suf, cnpj })
-  return { id: base.grupoId, cnpj }
+  return { id: base.grupoId, contaId: base.contaId }
 }
 
 const pix = (transacaoId: string, extra: Partial<Pix> = {}): Pix => ({

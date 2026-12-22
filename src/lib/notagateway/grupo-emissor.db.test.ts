@@ -231,8 +231,8 @@ test('faltas para emitir: A1 vencido, sem empresa na Nota Gateway e sem regra fi
     await linhas(tx, sql`update notagateway_config set empresa_id = 'e' where grupo_id = ${a.g1.grupoId}`)
     assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), ['sem regra fiscal'])
     await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-      values (${a.g1.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+      values (${a.g1.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
     assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), [])
     assert.deepEqual(await mod.faltasParaEmitir(a.g2.grupoId, a.g2.cnpjId, tx), tresFaltas, 'o pronto de um grupo não vale para outro')
   })
@@ -247,8 +247,8 @@ test('faltas do CNPJ emissor: a regra e a config do 1º CNPJ do grupo não valem
     await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id)
       values (${g.grupoId}, 'x', 'e', ${g.cnpj1})`)
     await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-      values (${g.grupoId}, ${g.cnpj1}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+      values (${g.grupoId}, ${g.cnpj1}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
     assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj1, tx), [])
     assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj2, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway', 'sem regra fiscal'])
   })
@@ -263,8 +263,8 @@ test('pronto para emitir: o A1 do 1º CNPJ não conta para o 2º, mesmo com conf
     await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id)
       values (${g.grupoId}, 'x', 'e', ${g.cnpj2})`)
     await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-      values (${g.grupoId}, ${g.cnpj2}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+      values (${g.grupoId}, ${g.cnpj2}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
     assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj2, tx), ['sem certificado A1 válido'])
     await linhas(tx, sql`update certificados_digitais set cnpj_grupo_id = ${g.cnpj2} where grupo_id = ${g.grupoId}`)
     assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj2, tx), [])
@@ -278,8 +278,8 @@ test('faltas para emitir: a regra fiscal de outra Conta não torna pronto o CNPJ
       values (${pronta.g1.grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
     await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${pronta.g1.grupoId}, 'x', 'e')`)
     await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-      values (${pronta.g1.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+      values (${pronta.g1.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
     const outra = await semearConta(tx, 'PB', true)
     await linhas(tx, sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
       values (${outra.g1.grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
@@ -290,8 +290,8 @@ test('faltas para emitir: a regra fiscal de outra Conta não torna pronto o CNPJ
 })
 
 const REGRA_SQL = (grupoId: string, cnpjId: string) => sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-  cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-  values (${grupoId}, ${cnpjId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`
+  cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+  values (${grupoId}, ${cnpjId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`
 
 /** A1 válido, empresa na Nota Gateway e regra fiscal: o CNPJ fica pronto para emitir. */
 async function deixarPronto(tx: Tx, grupoId: string, cnpjId: string) {
@@ -300,6 +300,33 @@ async function deixarPronto(tx: Tx, grupoId: string, cnpjId: string) {
   await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id) values (${grupoId}, 'x', 'e', ${cnpjId})`)
   await linhas(tx, REGRA_SQL(grupoId, cnpjId))
 }
+
+test('regra sem classificação do IBS/CBS válida (nula, em branco ou fora do formato): falta só a classificação; com 6 números, o CNPJ fica pronto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'CL', true)
+    await deixarPronto(tx, a.g1.grupoId, a.g1.cnpjId)
+    const SEM_CLASSIFICACAO = ['sem classificação tributária do IBS/CBS na regra fiscal']
+    const casos: [string | null, string[]][] = [[null, SEM_CLASSIFICACAO], ['', SEM_CLASSIFICACAO], ['   ', SEM_CLASSIFICACAO], ['00001', SEM_CLASSIFICACAO], ['000001', []]]
+    for (const [valor, esperado] of casos) {
+      await linhas(tx, sql`update regras_fiscais_saida set class_trib_ibscbs = ${valor} where grupo_id = ${a.g1.grupoId}`)
+      assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), esperado, JSON.stringify(valor))
+      const [estado] = await mod.estadosDosCnpjsParaEmitir([{ grupoId: a.g1.grupoId, cnpjGrupoId: a.g1.cnpjId }], tx)
+      assert.equal(mod.faltasDe(estado).length, esperado.length, `em lote: ${JSON.stringify(valor)}`)
+    }
+  })
+})
+
+test('a regra completa de outra Conta não deixa pronto o CNPJ desta, que tem a regra sem classificação', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const completa = await semearConta(tx, 'CLB', true)
+    await deixarPronto(tx, completa.g1.grupoId, completa.g1.cnpjId)
+    const incompleta = await semearConta(tx, 'CLA', true)
+    await deixarPronto(tx, incompleta.g1.grupoId, incompleta.g1.cnpjId)
+    await linhas(tx, sql`update regras_fiscais_saida set class_trib_ibscbs = null where grupo_id = ${incompleta.g1.grupoId}`)
+    assert.deepEqual(await mod.faltasParaEmitir(completa.g1.grupoId, completa.g1.cnpjId, tx), [])
+    assert.deepEqual(await mod.faltasParaEmitir(incompleta.g1.grupoId, incompleta.g1.cnpjId, tx), ['sem classificação tributária do IBS/CBS na regra fiscal'])
+  })
+})
 
 test('S13: cada CNPJ do grupo com o seu A1: o A1 vencido do 2º CNPJ deixa só ele sem emitir, e o 1º segue pronto', async () => {
   await emTransacaoDesfeita(async tx => {
@@ -327,10 +354,11 @@ test('estados em lote: um por par, na ordem dos pares, e o CNPJ sem nada também
     const pares = [{ grupoId: g.grupoId, cnpjGrupoId: g.cnpj2 }, { grupoId: g.grupoId, cnpjGrupoId: g.cnpj1 }]
     const estados = await mod.estadosDosCnpjsParaEmitir(pares, tx)
     assert.equal(estados.length, 2)
-    assert.deepEqual(estados[0], { a1: null, empresa: false, regra: false }, 'o 2º CNPJ não tem A1, empresa nem regra, e mesmo assim volta')
+    assert.deepEqual(estados[0], { a1: null, empresa: false, regra: false, classificacaoIbsCbs: false }, 'o 2º CNPJ não tem A1, empresa nem regra, e mesmo assim volta')
     assert.equal(estados[1].a1?.valido, true)
     assert.equal(estados[1].empresa, true)
     assert.equal(estados[1].regra, true)
+    assert.equal(estados[1].classificacaoIbsCbs, true)
     // O lote e a versão de um CNPJ só concordam, par a par.
     assert.deepEqual(estados, [await mod.estadoDoCnpjParaEmitir(g.grupoId, g.cnpj2, tx), await mod.estadoDoCnpjParaEmitir(g.grupoId, g.cnpj1, tx)])
     assert.deepEqual(await mod.estadosDosCnpjsParaEmitir([], tx), [])
@@ -343,7 +371,7 @@ test('estados em lote: o CNPJ de uma Conta com o grupo de outra não herda confi
     const b = await semearConta(tx, 'LB', true)
     await deixarPronto(tx, a.g1.grupoId, a.g1.cnpjId)
     await deixarPronto(tx, b.g1.grupoId, b.g1.cnpjId)
-    const vazio = { a1: null, empresa: false, regra: false }
+    const vazio = { a1: null, empresa: false, regra: false, classificacaoIbsCbs: false }
     assert.deepEqual(await mod.estadosDosCnpjsParaEmitir([
       { grupoId: a.g1.grupoId, cnpjGrupoId: b.g1.cnpjId },
       { grupoId: b.g1.grupoId, cnpjGrupoId: a.g1.cnpjId },

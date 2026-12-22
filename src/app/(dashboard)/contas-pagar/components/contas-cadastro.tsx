@@ -142,6 +142,7 @@ export function ContasCadastro({ contas, lojas, mes }: {
                     {c.categoria ? `${c.categoria} · ` : ''}{c.lojaNome ?? 'empresa'}
                     {c.ativo ? '' : ' · desativada'}
                   </p>
+                  {c.observacao && <p className="text-xs text-muted-foreground wrap-anywhere">{c.observacao}</p>}
                 </td>
                 <td className="px-4 py-2">
                   <Badge variant="outline" className={

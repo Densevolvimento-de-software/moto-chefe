@@ -5,6 +5,7 @@ import { formatarCpfCnpj } from '@/lib/documento'
 import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
+import { plural } from '@/lib/texto'
 
 export const ROTULO_TIPO: Record<string, string> = {
   login: 'Entrou', troca_grupo: 'Trocou de grupo', acesso_dia: '1º acesso do dia',
@@ -145,6 +146,27 @@ function resumoDaNumeracao(d: Record<string, unknown>): string {
   return [`Numeração da NF-e (${ambiente}) do CNPJ ${typeof d.cnpj === 'string' ? formatarCpfCnpj(d.cnpj) : '?'}: ${numeracao(d.de)} → ${numeracao(d.para)}`, resultado].filter(Boolean).join(' · ')
 }
 
+// Só as respostas (PIX e Despesas): o log não guarda banco, final nem titular, e a linha também não os mostra.
+function resumoDaRespostaOpenFinance(d: Record<string, unknown>, grupo: string): string {
+  const base = `Open Finance: conta respondida ${grupo}`
+  const { pix, despesa } = (d.para ?? {}) as Record<string, unknown>
+  if (typeof pix !== 'boolean' || typeof despesa !== 'boolean') return base
+  const simNao = (b: boolean) => (b ? 'Sim' : 'Não')
+  return `${base} · PIX ${simNao(pix)} · Despesas ${simNao(despesa)}`
+}
+
+// Só as contagens: o log da conversão não guarda conta, banco nem titular.
+function resumoDaConversaoOpenFinance(d: Record<string, unknown>, grupo: string): string {
+  const n = (campo: string) => (typeof d[campo] === 'number' ? d[campo] : '?')
+  return `Open Finance: grupo convertido ${grupo} · ${n('pix')} contas no PIX · ${n('despesa')} em Despesas`
+}
+
+// Só nomes de loja e contagens: o log da cópia de preços não guarda preço.
+function resumoDosPrecosCopiados(d: Record<string, unknown>, grupo: string): string {
+  const lojas = Array.isArray(d.lojas) ? d.lojas.map((l: Record<string, unknown>) => `${l.nome ?? '?'} (${typeof l.mudam === 'number' ? plural(l.mudam, 'preço', 'preços') : '? preços'})`) : []
+  return `Preços copiados de ${d.origem ?? '?'} para ${lojas.length ? lojas.join(', ') : '?'} ${grupo}`
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -214,6 +236,11 @@ export function resumoDoEvento(e: EventoLog): string {
         return `Simulador de ganhos ${d.para ? 'ligado' : 'desligado'} ${grupo}`
       }
       if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
+      if (d.opcao === 'open_finance_resposta') return resumoDaRespostaOpenFinance(d, grupo)
+      if (d.opcao === 'open_finance_conversao') return resumoDaConversaoOpenFinance(d, grupo)
+      if (d.opcao === 'precos_copiados') return resumoDosPrecosCopiados(d, grupo)
+      // Nunca o valor da URL: o detalhe só guarda se foi a primeira.
+      if (d.opcao === 'url_open_finance') return `URL do Open Finance ${d.primeira === true ? 'cadastrada' : 'trocada'} ${grupo}`
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
     }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`

@@ -26,13 +26,14 @@ export type SaidaSemente = {
   despesaId?: string | null
   lancadoPorId?: string | null
   descricao?: string | null
+  observacao?: string | null
   data?: string
 }
 
 export const semearSaidaDoExtrato = (tx: Executor, s: SaidaSemente) =>
-  idDoInsert(tx, sql`insert into despesas_open_finance (grupo_id, conta_id, banco, transacao_id, data, valor, descricao, categoria, loja_id, despesa_id, lancado_por_id)
+  idDoInsert(tx, sql`insert into despesas_open_finance (grupo_id, conta_id, banco, transacao_id, data, valor, descricao, observacao, categoria, loja_id, despesa_id, lancado_por_id)
     values (${s.grupoId}, 'c', 'Banco', ${randomUUID()}, ${(s.data ?? '2026-09-13') + 'T12:00:00Z'}::timestamptz, '30.00', ${s.descricao ?? null},
-      ${s.categoria ?? null}, ${s.lojaId ?? null}, ${s.despesaId ?? null}, ${s.lancadoPorId ?? null}) returning id`)
+      ${s.observacao ?? null}, ${s.categoria ?? null}, ${s.lojaId ?? null}, ${s.despesaId ?? null}, ${s.lancadoPorId ?? null}) returning id`)
 
 export type LancamentoCaixaSemente = {
   lojaId: string

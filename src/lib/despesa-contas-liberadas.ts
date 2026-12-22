@@ -5,15 +5,26 @@ export type SaidaDaConta = { banco: string; contaId: string; doCnpjDoGrupo: bool
 
 const aPartirDe = (inicioEm: Date | null, data: Date) => inicioEm === null || data.getTime() >= inicioEm.getTime()
 
+/** Desde quando a conta entra em Despesas: `entra: false` fora das linhas; `inicioEm` nulo = desde o começo. */
+export type InicioNaDespesa = { entra: false } | { entra: true; inicioEm: Date | null }
+
 /**
- * A saída entra na despesa? Pela linha da própria conta, com o início dela. Ou, só para conta do CNPJ do
- * grupo, pela linha do banco: a linha por banco nunca alcança conta de outro CNPJ, que só entra conta a conta.
+ * A conta entra em Despesas, e desde quando? Pela linha da própria conta, com o início dela. Ou, só para conta do CNPJ do
+ * grupo, pela linha do banco: a linha por banco nunca alcança conta de outro CNPJ, que só entra conta a conta. Com mais de
+ * uma linha valendo, o início é o menor, e uma linha sem início libera desde o começo.
  */
-export function saidaEntraNaDespesa(saida: SaidaDaConta, liberadas: ContaLiberadaDespesa[]): boolean {
-  const pelaConta = liberadas.some(l => l.contaId === saida.contaId && aPartirDe(l.inicioEm, saida.data))
-  const peloBanco = saida.doCnpjDoGrupo
-    && liberadas.some(l => l.contaId === null && l.banco === saida.banco && aPartirDe(l.inicioEm, saida.data))
-  return pelaConta || peloBanco
+export function inicioDaContaNaDespesa(conta: Omit<SaidaDaConta, 'data'>, liberadas: ContaLiberadaDespesa[]): InicioNaDespesa {
+  const valem = liberadas.filter(l => l.contaId === conta.contaId || (conta.doCnpjDoGrupo && l.contaId === null && l.banco === conta.banco))
+  if (valem.length === 0) return { entra: false }
+  const inicios = valem.flatMap(l => (l.inicioEm === null ? [] : [l.inicioEm]))
+  if (inicios.length < valem.length) return { entra: true, inicioEm: null }
+  return { entra: true, inicioEm: inicios.reduce((menor, i) => (i.getTime() < menor.getTime() ? i : menor)) }
+}
+
+/** A saída entra na despesa? Quando a conta dela entra e a saída é do início em diante. */
+export function saidaEntraNaDespesa({ data, ...conta }: SaidaDaConta, liberadas: ContaLiberadaDespesa[]): boolean {
+  const inicio = inicioDaContaNaDespesa(conta, liberadas)
+  return inicio.entra && aPartirDe(inicio.inicioEm, data)
 }
 
 /** Ids das contas liberadas uma a uma: o que, além das contas do CNPJ do grupo, o extrato pode ler. */

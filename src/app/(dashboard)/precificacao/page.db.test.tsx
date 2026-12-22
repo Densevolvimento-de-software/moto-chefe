@@ -3,9 +3,11 @@
 // são da loja escolhida no seletor (#882), que só aparece com 2 lojas ou mais.
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
-import { semearCd, semearLoja, type Base } from '@/test/semear-conta'
+import { semearCd, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { ENTRADA_MINIMA_PADRAO_PCT } from '@/lib/entrada-minima-reserva'
 
 const pagina = paginaPorConta('PP089')
@@ -163,4 +165,65 @@ test('os preços mostrados são os da loja escolhida; modelo e preço de outra l
   const forjada = await pagina.renderizarComo(comLoja(outra.base.lojaId), base, 'admin_socio', unico('socio-m'))
   assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA OUTRA CONTA'), false)
   assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA BASE'), true)
+})
+
+// ─── Quem não é admin e tem a loja do cadastro fora do seletor (#916) ─────────────────────────────────────────────
+
+const AVISO_SEM_LOJA = /Sua loja está desativada ou é um CD/
+const comPapelExtra = (base: Base, rotulo: string, pedida?: string) =>
+  pagina.renderizarComo(comLoja(pedida), base, 'vendedor', unico(rotulo), ['admin_socio'])
+// Nada de formulário, de padrão de taxas, de seletor nem de nome de loja no lugar do aviso.
+function assertSoOAviso(html: string, ...proibidos: string[]) {
+  assert.match(html, AVISO_SEM_LOJA)
+  assert.doesNotMatch(html, /não tem loja ativa/)
+  assert.equal(padraoMarcado(html), undefined)
+  assert.equal(/id="custo-pix"/.test(html), false)
+  assert.equal(seletor(html), undefined)
+  for (const texto of proibidos) assert.ok(!html.includes(texto), texto)
+}
+
+test('papel extra com a loja do cadastro desativada: a página abre com o aviso, sem taxas e sem nada de outra loja, com ou sem ?loja=', async () => {
+  const { base, segunda } = await grupoComDuasLojas('O', '00000000008915')
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values (${segunda}, 'PP089 PRECO SO DA SEGUNDA', 20000, true)`)
+  for (const pedida of [undefined, segunda, '']) {
+    assertSoOAviso(await comPapelExtra(base, 'vendedor-o', pedida), 'PP089 Segunda O', 'PP089 PRECO SO DA SEGUNDA')
+  }
+})
+
+test('papel extra com o CD como loja do cadastro: a mesma página com o aviso (a sessão do teste não leva o tipo da loja, que na produção já barra o CD no menu)', async () => {
+  const { base } = await grupoComDuasLojas('P', '00000000008916')
+  const cd = await semearCd(pagina.db(), base.grupoId, 'PP089 CD P')
+  assertSoOAviso(await comPapelExtra({ ...base, lojaId: cd }, 'vendedor-p'), 'PP089 CD P', 'PP089 Segunda P')
+})
+
+test('loja do cadastro desativada: nada da outra Conta chega ao HTML, nem com o ?loja= dela', async () => {
+  const { base } = await grupoComDuasLojas('Q', '00000000008917')
+  const outra = await grupoComDuasLojas('R', '00000000008918')
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values (${outra.base.lojaId}, 'PP089 PRECO DA OUTRA CONTA R', 99999, true)`)
+  for (const pedida of [outra.base.lojaId, outra.segunda]) {
+    assertSoOAviso(await comPapelExtra(base, 'vendedor-q', pedida), 'PP089 Segunda R', 'Loja PP089 R', 'PP089 PRECO DA OUTRA CONTA R', '99999')
+  }
+})
+
+test('papel extra com a loja do cadastro ativa: abre na loja dele, com as taxas e os preços dela, mesmo com o ?loja= de outra do grupo', async () => {
+  const { base, segunda } = await grupoComDuasLojas('S', '00000000008919')
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${base.lojaId}, 'PP089 PRECO DA BASE S', 10000, true), (${segunda}, 'PP089 PRECO DA SEGUNDA S', 20000, true)`)
+  for (const pedida of [undefined, base.lojaId]) {
+    const html = await comPapelExtra({ ...base, lojaId: segunda }, 'vendedor-s', pedida)
+    assert.equal(padraoMarcado(html), 'À vista + 12x fixo')
+    assert.equal(linhaDoModelo(html, 'PP089 PRECO DA SEGUNDA S'), true)
+    assert.equal(linhaDoModelo(html, 'PP089 PRECO DA BASE S'), false)
+    assert.equal(seletor(html), undefined)
+  }
+})
+
+test('liberação individual (módulo extra) em vez de papel extra: a mesma página, com o aviso se a loja está desativada', async () => {
+  const { base } = await grupoComDuasLojas('T', '00000000008920')
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
+  const id = await semearUsuario(pagina.db(), base, { papel: 'vendedor', rotulo: 'vendedor-t' })
+  pagina.entrar({ id, papel: 'vendedor', lojaId: base.lojaId, gruposAcesso: [], contaId: base.contaId, grupoLiberado: null, papeisExtras: [], modulosExtras: ['precificacao'] })
+  assertSoOAviso(renderToStaticMarkup(createElement('div', null, await Pagina())))
 })

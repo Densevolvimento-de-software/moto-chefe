@@ -292,6 +292,7 @@ export default async function DespesasPage({
               // "Automático" na tela é só sem ninguém lançado; nome que a Conta não enxerga vira o texto comum.
               lancadoPorNome: s.lancadoPorNome ?? (s.lancadoPorId ? SEM_NOME_DE_QUEM_LANCOU : null),
               lancadoEm: s.lancadoEm ? s.lancadoEm.toISOString() : null,
+              observacao: s.observacao,
             }))}
             lojas={lojasOpts}
             categorias={categoriasAtivas}

@@ -1,12 +1,11 @@
 // O card "Despesas Operacionais" do /financeiro quando há UMA loja no filtro.
 //
-// A query da página traz `loja_id = X OR loja_id IS NULL`, ou seja, a despesa da
-// loja mais o balde da estrutura da empresa (contabilidade, pró-labore, sistema —
-// R$ 264.458,57 no Sul de Minas em agosto/2026). Somar os dois faz a loja
-// filtrada carregar sozinha a estrutura do grupo inteiro: Itajubá aparecia com
-// R$ 306.041,09 no card enquanto a tabela de resultado por loja mostrava
-// R$ 102.474,92 pra mesma loja no mesmo mês. Abrindo as seis lojas uma a uma, os
-// cards somavam R$ 1,79 milhão num mês de R$ 465 mil.
+// A página lê as despesas do grupo inteiro, e o recorte `linhasDaLojaFiltrada` traz a
+// despesa da loja filtrada mais o balde da estrutura da empresa (contabilidade,
+// pró-labore, sistema). Somar os dois faz a loja filtrada carregar sozinha a
+// estrutura do grupo inteiro: o card de uma loja chegou a mostrar três vezes o que a
+// tabela de resultado por loja mostrava para ela no mesmo mês, e os cards das lojas,
+// abertos um a um, somavam quase quatro vezes a despesa do mês.
 //
 // A conta certa já existia em calcularResultadoPorLoja: despesa própria mais a
 // fatia da estrutura proporcional ao faturamento. Aqui só lemos a linha daquela
@@ -27,6 +26,14 @@ export type DespesaDaLoja = {
   rateada: number
   /** Categorias próprias + a linha do rateio, da maior pra menor. Soma `total`. */
   porCategoria: { categoria: string; total: number }[]
+}
+
+/**
+ * O recorte que a loja filtrada enxerga: as linhas dela mais as sem loja (a despesa geral). O Financeiro lê as despesas do
+ * grupo inteiro, porque o rateio é uma conta do grupo, e recorta aqui o que os cartões da loja mostram. `null` = sem filtro.
+ */
+export function linhasDaLojaFiltrada<T extends { lojaId: string | null }>(linhas: T[], lojaId: string | null): T[] {
+  return lojaId === null ? linhas : linhas.filter(l => l.lojaId === lojaId || l.lojaId === null)
 }
 
 export function despesaDaLojaFiltrada(

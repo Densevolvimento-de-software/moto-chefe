@@ -1,9 +1,13 @@
 import { db } from '@/lib/db'
 import { despesasOpenFinance, despesasOfSyncStatus, despesas, lojas } from '@/lib/db/schema'
-import { buscarSaidasOpenFinance } from '@/lib/mcpai'
+import { buscarSaidasOpenFinance, type TransacaoSaida } from '@/lib/mcpai'
+import type { GrupoComConta } from '@/lib/acesso-grupo'
+import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
 import { linhasEmVigor } from '@/lib/despesa-contas-liberadas'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { contaEntraEmDespesas, diaDaSaida, janelasDeDespesas, type ContaDeDespesas } from '@/lib/open-finance-por-conta'
+import { contasGuardadasDoSync, marcarContaLida, semDetalheDoBanco, urlDoSyncPorConta } from '@/lib/open-finance-sync-por-conta'
 import { LOJA_GALPAO_MATRIZ_ID } from '@/lib/loja-galpao'
 import { parearReemissoes } from '@/lib/reemissao-saida'
 import { eq, and, gte, lte, desc, inArray, isNull } from 'drizzle-orm'
@@ -112,6 +116,37 @@ async function absorverReemissoes(
   }
 }
 
+// Grava as saídas e devolve as que entraram agora (a que já estava gravada não volta, onConflictDoNothing).
+// Numa transação: se um lote falha, nenhum fica gravado. Sem isso o retry não devolveria as linhas
+// dos lotes que já entraram (onConflictDoNothing), e o absorverReemissoes nunca olharia para elas.
+async function gravarSaidas(grupoId: string, transacoes: TransacaoSaida[]) {
+  const linhasParaGravar = transacoes.map(tx => ({
+    grupoId,
+    contaId: tx.contaId,
+    banco: tx.banco,
+    transacaoId: tx.transacaoId,
+    data: new Date(tx.data),
+    valor: tx.valor,
+    favorecidoNome: tx.favorecidoNome,
+    descricao: tx.descricao,
+    tipoOperacao: tx.tipoOperacao,
+  }))
+  return db.transaction(async (tx) => {
+    const gravadas: (typeof despesasOpenFinance.$inferSelect)[] = []
+    for (const lote of dividirEmLotes(linhasParaGravar, LOTE_INSERT)) {
+      gravadas.push(...await tx.insert(despesasOpenFinance)
+        .values(lote)
+        .onConflictDoNothing({ target: despesasOpenFinance.transacaoId })
+        .returning())
+    }
+    return gravadas
+  })
+}
+
+const marcarGrupoSincronizado = (grupoId: string, quando: Date) => db.insert(despesasOfSyncStatus)
+  .values({ grupoId, ultimaSincronizacao: quando })
+  .onConflictDoUpdate({ target: despesasOfSyncStatus.grupoId, set: { ultimaSincronizacao: quando } })
+
 export type SaidaComDetalhes = typeof despesasOpenFinance.$inferSelect & {
   lojaNome: string | null
   lancadoPorNome: string | null
@@ -128,10 +163,11 @@ export type ResultadoSyncSaidas = { ok: true; contasPuladas: string[] } | { ok: 
 /**
  * Lê o extrato no mcp.ai e grava no banco. Não roda no render da página (chamada de minutos): quem chama é o
  * Route Handler /api/despesas/sincronizar, a partir do navegador, depois que a tela já abriu com o que está
- * salvo. Com o cache de 10 min válido (modo normal) não faz nada.
+ * salvo. Com o cache de 10 min válido (modo normal) não faz nada. Grupo convertido, com a chave ligada e URL própria, lê as respostas por conta (`sincronizarSaidasPorConta`);
+ * os demais seguem pelo CNPJ do grupo e pelas linhas por banco e por conta.
  */
 export async function sincronizarSaidas(
-  grupo: { id: string; cnpj: string },
+  grupo: { id: string; contaId: string },
   modoSync: ModoSync,
 ): Promise<ResultadoSyncSaidas> {
   // Diagnóstico de lentidão (#129): um log por etapa, assim que ela termina. Sem valores, nomes nem ids.
@@ -144,39 +180,22 @@ export async function sincronizarSaidas(
   console.log('[despesas-tempo]', `etapa=cache valido=${Boolean(cacheValido)} modo_sync=${modoSync} desde=${desde.toISOString().slice(0, 10)}`)
   if (cacheValido) return { ok: true, contasPuladas }
 
+  // Grupo convertido, com a chave ligada e a URL própria: Despesas leem as respostas por conta (#634, PR6a). Fora disso, o jeito de hoje, abaixo, sem mudar nada.
+  const urlPropria = await urlDoSyncPorConta(grupo.id)
+  if (urlPropria) return sincronizarSaidasPorConta(grupo, modoSync, urlPropria)
+
   const tBusca = performance.now()
   // Liberação gradual (ADR-0022) pelo grupo que a rota já resolveu: desligada, a linha por conta é ignorada e o sync fica como era.
   const chaveLigada = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupo.id)
   const liberadas = linhasEmVigor(await contasLiberadasDespesa(grupo.id), chaveLigada)
-  const resultado = await buscarSaidasOpenFinance(desde, new Date(), grupo, liberadas)
+  const cnpj = await cnpjUnicoAtivoDoGrupo(grupo.contaId, grupo.id)
+  const resultado = await buscarSaidasOpenFinance(desde, new Date(), { id: grupo.id, cnpj: cnpj ?? '' }, liberadas)
   medir('buscar_mcpai', tBusca)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
 
   const tGrava = performance.now()
   if (resultado.transacoes.length > 0) {
-    const linhasParaGravar = resultado.transacoes.map(tx => ({
-      grupoId: grupo.id,
-      contaId: tx.contaId,
-      banco: tx.banco,
-      transacaoId: tx.transacaoId,
-      data: new Date(tx.data),
-      valor: tx.valor,
-      favorecidoNome: tx.favorecidoNome,
-      descricao: tx.descricao,
-      tipoOperacao: tx.tipoOperacao,
-    }))
-    // Numa transação: se um lote falha, nenhum fica gravado. Sem isso o retry não devolveria as linhas
-    // dos lotes que já entraram (onConflictDoNothing), e o absorverReemissoes nunca olharia para elas.
-    const inseridas = await db.transaction(async (tx) => {
-      const gravadas: (typeof despesasOpenFinance.$inferSelect)[] = []
-      for (const lote of dividirEmLotes(linhasParaGravar, LOTE_INSERT)) {
-        gravadas.push(...await tx.insert(despesasOpenFinance)
-          .values(lote)
-          .onConflictDoNothing({ target: despesasOpenFinance.transacaoId })
-          .returning())
-      }
-      return gravadas
-    })
+    const inseridas = await gravarSaidas(grupo.id, resultado.transacoes)
     medir('inserir_saidas', tGrava)
     const tReemissoes = performance.now()
     await absorverReemissoes(grupo.id, inseridas, new Set(resultado.transacoes.map(t => t.transacaoId)), desde)
@@ -188,13 +207,57 @@ export async function sincronizarSaidas(
   // de valer e toda visita tenta de novo até a conta voltar. Dentro desses 10 min a visita comum
   // não sincroniza e, por isso, não mostra o aviso (contasPuladas só existe quando o sync roda).
   const novaData = dataAposSync(new Date(), contasPuladas)
-  if (novaData) {
-    await db.insert(despesasOfSyncStatus)
-      .values({ grupoId: grupo.id, ultimaSincronizacao: novaData })
-      .onConflictDoUpdate({ target: despesasOfSyncStatus.grupoId, set: { ultimaSincronizacao: novaData } })
-  }
+  if (novaData) await marcarGrupoSincronizado(grupo.id, novaData)
   medir('gravar_no_banco', tGrava)
   return { ok: true, contasPuladas }
+}
+
+// ─── Despesas pelas respostas por conta (#634, PR6a) ─────────────────────────
+
+const ETIQUETA_DO_LOG = '[despesas-sync]'
+
+/**
+ * Lê as saídas das contas com "Sim" em Despesas, cada uma desde a janela dela (a marca `despesa_lida_em` e o "Desde"; `completo` ignora a marca), e grava cada conta assim
+ * que ela termina: se o sync cair ou estourar o tempo na conta seguinte, o que já foi lido não se perde nem se relê. Só entra a saída de DÉBITO cujo dia (em Brasília) é o
+ * do "Desde" em diante. Não olha o CNPJ do grupo nem as linhas por banco ou por conta de hoje: a resposta da conta é a única regra.
+ */
+async function sincronizarSaidasPorConta(grupo: GrupoComConta, modoSync: ModoSync, url: string): Promise<ResultadoSyncSaidas> {
+  const medir = criarMedidor('despesas-tempo')
+  // A marca é o começo da leitura, não o fim: o que o banco postar enquanto as contas são lidas, uma a uma, entra na janela da próxima.
+  const inicio = new Date()
+  const tBusca = performance.now()
+  const lidas = new Map<string, { conta: ContaDeDespesas; desde: Date }>()
+  // O início deste pedido é só o piso: cada conta lê desde a janela dela.
+  const resultado = await buscarSaidasOpenFinance(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, [], {
+    url,
+    escolher: vivas => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao ler as contas do grupo', async () => {
+      const guardadas = await contasGuardadasDoSync(grupo, vivas, 'despesa')
+      const janelas = janelasDeDespesas(vivas, guardadas, modoSync === 'completo')
+      for (const conta of guardadas) {
+        const desde = janelas.get(conta.contaMcpai)
+        if (desde) lidas.set(conta.contaMcpai, { conta, desde })
+      }
+      return janelas
+    }),
+    aoLer: (contaMcpai, saidas) => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao gravar as saídas do grupo', async () => {
+      const { conta, desde } = lidas.get(contaMcpai)! // só chegam aqui as contas que `escolher` devolveu
+      // O extrato inteiro da conta diz o que o banco ainda traz (para a reemissão); só as saídas do "Desde" em diante entram.
+      const entram = saidas.filter(s => contaEntraEmDespesas(conta, diaDaSaida(s.data)))
+      if (entram.length > 0) {
+        const inseridas = await gravarSaidas(grupo.id, entram)
+        await absorverReemissoes(grupo.id, inseridas, new Set(saidas.map(s => s.transacaoId)), desde)
+      }
+      // Marca depois da gravação: se cair no meio, a próxima leitura repete, e o onConflictDoNothing aguenta.
+      await marcarContaLida(grupo, contaMcpai, 'despesa', inicio)
+    }),
+  })
+  medir('buscar_mcpai_por_conta', tBusca)
+  if (!resultado.ok) return { ok: false, erro: resultado.erro }
+
+  // A marca do grupo segue valendo para o cache de 10 minutos da tela e para o jeito de hoje, se a chave for desligada. Conta pulada = leitura incompleta: não avança.
+  const marcaDoGrupo = dataAposSync(inicio, resultado.contasPuladas)
+  if (marcaDoGrupo) await marcarGrupoSincronizado(grupo.id, marcaDoGrupo)
+  return { ok: true, contasPuladas: resultado.contasPuladas }
 }
 
 /**

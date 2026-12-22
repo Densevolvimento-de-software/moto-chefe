@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { montarDom } from '@/test/montar-dom'
+import { textoVisivel } from '@/test/texto-visivel'
 import type { ModeloPainel } from '@/lib/painel-fabrica'
 
 const { desmontar } = montarDom()
@@ -15,7 +16,6 @@ const modelos: ModeloPainel[] = [
   { modelo: 'JETMAX', vendidas: 2, receita: 23500.5, precoMedio: 11750.25, emEstoque: 0 },
   { modelo: 'X12', vendidas: 3, receita: 40380.3, precoMedio: 13460.1, emEstoque: 4 },
 ]
-const textoVisivel = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/ |&nbsp;/g, ' ').replace(/\s+/g, ' ')
 const html = (m: ModeloPainel[]) => renderToStaticMarkup(createElement(ModelosPainel, { modelos: m, periodo: '01/11/2026 a 24/11/2026' }))
 
 test('modelos: na tabela do computador, cada linha tem vendidas, receita, preço médio e estoque nessa ordem', () => {

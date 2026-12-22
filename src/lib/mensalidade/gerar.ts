@@ -4,7 +4,7 @@ import { mensalidades } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
 import { enviarEmail } from '@/lib/email'
 import { adesaoACobrar, basePrimeiraMensalidade, cobrancasDevidas, ehRegimeNovo, taxaDaPrimeiraMensalidade, valorBase } from './regras'
-import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
+import { lojaCobravel, versaoAssinadaDaAdesao } from './regime'
 import { emailVencimento } from './mensagens'
 import { enviarCobranca, gerarLink } from './link'
 import { recuperarAdesoes } from './adesao'
@@ -43,11 +43,11 @@ async function lojasCobraveis(): Promise<LojaCobravel[]> {
            a.valor_mensal::text as valor_mensal, a.email, a.responsavel, ${versaoAssinadaDaAdesao} as versao_assinada,
            ad.status as adesao_status, ad.pago_em::text as adesao_paga_em, a.taxa_implantacao::text as taxa_ficha
     from adesoes_mova a
-    join lojas l on l.id = a.loja_id and ${lojaQuePaga}
+    join lojas l on l.id = a.loja_id
     join grupos g on g.id = l.grupo_id
     left join mensalidade_config c on c.grupo_id = g.id
     left join mensalidades ad on ad.loja_id = l.id and ad.tipo = 'adesao'
-    where ${grupoQuePaga} and a.valor_mensal is not null
+    where ${lojaCobravel}
     order by g.nome, l.nome
   `) as Promise<LojaCobravel[]>
 }

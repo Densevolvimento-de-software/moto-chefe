@@ -105,8 +105,8 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
 }
 
 const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
@@ -931,6 +931,27 @@ test('regra fiscal de saída não cadastrada: a prévia e a transmissão recusam
   assert.equal(erro, frase)
   assert.doesNotMatch(erro, /Admin/)
   assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('regra fiscal sem a classificação do IBS/CBS: prévia e transmissão recusam com a falta e quem resolve; nada é gravado nem enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update regras_fiscais_saida set class_trib_ibscbs = null where grupo_id = ${f.grupoId}`)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comConta: true })
+  const cnpj = await cnpjDoCenario(f)
+  const frase = (complemento: string) =>
+    `A NF desta moto sai pelo CNPJ ${cnpj}, que ainda não está pronto para emitir: sem classificação tributária do IBS/CBS na regra fiscal. ${complemento}.`
+  const rede = network()
+
+  logado(f.vendedorId)
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), frase('Peça à administração'))
+  assert.equal(erroDe(await emitir(f.motoId)), frase('Peça à administração'))
+
+  logado(socioId)
+  assert.equal(erroDe(await emitir(f.motoId)), frase('Veja Admin → Notas fiscais'))
+
+  assert.equal(rede.chamadas, 0)
   assert.equal(await notasGravadas(f.saleId), 0)
 })
 
@@ -1843,8 +1864,8 @@ async function prontoOSegundoCnpj(f: Cenario) {
   await db.execute(sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${f.grupoId}, ${cnpjB}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-    values (${f.grupoId}, ${cnpjB}, 'Venda de B', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${f.grupoId}, ${cnpjB}, 'Venda de B', '5102', '00', '6102', '00', '49', '49', '000001')`)
   return { cnpjB, empresaB }
 }
 

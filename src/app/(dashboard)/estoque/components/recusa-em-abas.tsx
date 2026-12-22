@@ -14,7 +14,7 @@ import {
   ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, nomeDaAba, type AbaId, type Faltas, type PropsDaConferencia,
 } from './conferencia-em-abas'
 import {
-  Campo, CabecalhoDaRecusa, CamposComprador, CartaoDaTributacaoNoReenvio, DetalhesTecnicosDaRecusa, Grupo, IeDoCliente, OQueFazerDaRecusa,
+  AvisoSemReleitura, Campo, CabecalhoDaRecusa, CamposComprador, CartaoDaTributacaoNoReenvio, DetalhesTecnicosDaRecusa, Grupo, IeDoCliente, OQueFazerDaRecusa,
   regrasDaRecusa, useCorrecaoDaRecusa, type Previa,
 } from './nfe-recusa'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
@@ -34,6 +34,8 @@ type Props = {
   pending: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
+  /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
+  cadastroSemReler: boolean
   /** A tributação editada só nesta nota (#842): não se muda aqui, mas o reenvio a leva junto. */
   tributacaoAlterada: MudancaDeCampo[]
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
@@ -64,7 +66,7 @@ const mudouAlgum = (atual: object, original: object) => {
  * esta tela só a mostra em abas. Nada muda no servidor: a correção segue pelo mesmo `onSalvarEReenviar`.
  */
 export function RecusaEmAbas({
-  nota, previa, base, pending, erro, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, historico, onSalvarEReenviar, onEmitirDeNovo,
+  nota, previa, base, pending, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, historico, onSalvarEReenviar, onEmitirDeNovo,
 }: Props) {
   const { podeAdministrar } = base
   const { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
@@ -83,7 +85,8 @@ export function RecusaEmAbas({
   const original = previa.correcao
   const compradorMudou = mudouAlgum(comprador, original.comprador)
   const motoMudou = mudouAlgum(moto, original.moto)
-  // O RENAVE do painel sobrevive ao reenvio e a prévia não recarrega: comparar com `previa.renave` daria "mudou" numa 2ª recusa de RENAVE.
+  // O RENAVE do painel sobrevive ao reenvio: a releitura da prévia (#991) troca só a `previa`, não ele, e `previa.renave` é o que o servidor leu,
+  // não o que foi enviado. Comparar com ela não mede o que mudou desde a tentativa recusada.
   // Esta tela remonta a cada recusa nova, então o que o painel tinha ao montar é o que foi enviado na tentativa que a SEFAZ acabou de recusar.
   const [renaveEnviado] = useState(renave)
   const veiculoMudou = !!renave && !!renaveEnviado && mudouAlgum(renave, renaveEnviado)
@@ -125,6 +128,8 @@ export function RecusaEmAbas({
     ?? (tela.tipo === 'denegada_cliente' && !ie.indicador ? 'Diga se o cliente tem Inscrição Estadual.' : null)
 
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
+  // Como na tela de hoje, a trava vale só para o botão que regrava o cadastro: "Reenviar" e "Emitir a nova nota" voltam à conferência, que relê.
+  const travaOReenvio = cadastroSemReler && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const [rotulo, aoClicar] = tela.tipo === 'corrigir'
     ? [`Salvar e reenviar${n ? ` nº ${n}` : ''}`, () => reenviar(correcao())]
     : tela.tipo === 'denegada_cliente'
@@ -212,9 +217,14 @@ export function RecusaEmAbas({
         difal={exigeDifal ? { dados: difal, onChange: onDifal } : null}
         conferiComo={null} conferido onConferido={() => {}} faltas={faltas} motivo={motivo}
         historico={historico}
-        erro={erro ? <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p> : null}
+        erro={cadastroSemReler || erro ? (
+          <>
+            {cadastroSemReler && <AvisoSemReleitura />}
+            {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
+          </>
+        ) : null}
         acao={(
-          <Button onClick={aoClicar} disabled={pending || motivo != null} wrap aria-describedby={ID_DO_MOTIVO} className="min-h-12 flex-1 gap-2 text-base">
+          <Button onClick={aoClicar} disabled={pending || motivo != null || travaOReenvio} wrap aria-describedby={ID_DO_MOTIVO} className="min-h-12 flex-1 gap-2 text-base">
             <Send className="size-4" />
             {rotulo}
           </Button>

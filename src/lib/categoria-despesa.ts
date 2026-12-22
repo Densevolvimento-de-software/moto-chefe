@@ -3,7 +3,8 @@
 // "Não operacional" é saída real de dinheiro que não é custo de operar a loja —
 // compra de mercadoria (o custo já está no líquido da venda), retirada de sócio
 // (distribuição de lucro), transferência entre os CNPJs do grupo (o dinheiro não
-// saiu do grupo) e estorno ao cliente (desfaz uma receita já contada).
+// saiu do grupo), estorno ao cliente (desfaz uma receita já contada) e investimento
+// (consórcio, aplicação: o dinheiro vira patrimônio, não custo).
 //
 // O motivo não é rótulo decorativo: o card "Retiradas de Sócios" do /financeiro
 // filtra por 'retirada_socio'. Categoria fora do cálculo sem motivo cai no
@@ -20,6 +21,7 @@ export const MOTIVOS_CATEGORIA = [
   { valor: 'transferencia_interna', rotulo: 'Transferência interna (entre CNPJs ou para o caixa da loja)' },
   { valor: 'estorno_cliente',       rotulo: 'Estorno ao cliente' },
   { valor: 'ja_lancada_manual',     rotulo: 'Já lançada manualmente' },
+  { valor: 'investimento',          rotulo: 'Investimento (consórcio, aplicação)' },
 ] as const satisfies readonly { valor: MotivoForaDoCalculo; rotulo: string }[]
 
 export type MotivoCategoria = (typeof MOTIVOS_CATEGORIA)[number]['valor']
