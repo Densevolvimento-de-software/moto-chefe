@@ -13,7 +13,8 @@
  */
 import postgres from 'postgres'
 import { exigirAlvoPermitido } from './lib/alvo-banco'
-import { cifrarSenhaFabrica, lerSenhaFabrica, senhaFabricaCifrada } from '../src/lib/fabrica-senha'
+import { pacoteCifrado } from '../src/lib/cripto'
+import { cifrarSenhaFabrica, lerSenhaFabrica } from '../src/lib/fabrica-senha'
 
 const args = process.argv.slice(2)
 const temProd = args.includes('--prod')
@@ -33,7 +34,7 @@ const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, connect
 async function main() {
   const linhas = await sql<{ id: string; nome: string; senha: string }[]>`
     select id, nome, fabrica_senha as senha from lojas where fabrica_senha is not null order by nome`
-  const puras = linhas.filter(l => !senhaFabricaCifrada(l.senha))
+  const puras = linhas.filter(l => !pacoteCifrado(l.senha))
   console.log(`${linhas.length} loja(s) com senha do portal; ${puras.length} em texto puro.`)
   for (const l of puras) console.log(`  - ${l.nome}`)
   if (!aplicar || !puras.length) return

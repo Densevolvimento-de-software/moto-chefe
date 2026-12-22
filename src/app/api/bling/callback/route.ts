@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { trocarCodePorTokens, salvarTokens } from '@/lib/bling'
+import { getCredenciaisGrupo, trocarCodePorTokens, salvarTokens } from '@/lib/bling'
 import { getUsuarioLogado } from '@/lib/auth'
-import { db } from '@/lib/db'
-import { grupos } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { exigirChaveMestra } from '@/lib/cripto'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 export async function GET(req: NextRequest) {
   // 1. Verificar sessão admin antes de qualquer troca de tokens
@@ -39,16 +38,18 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [grupo] = await db
-      .select({ blingClientId: grupos.blingClientId, blingClientSecret: grupos.blingClientSecret })
-      .from(grupos)
-      .where(eq(grupos.id, grupoId))
-      .limit(1)
-    if (!grupo?.blingClientId || !grupo?.blingClientSecret) {
+    // O code é de uso único: sem a chave mestra, os tokens recebidos não poderiam ser gravados cifrados e se perderiam.
+    exigirChaveMestra()
+    // Sem Client ID/Secret, ou com o Secret gravado que não abre: volta para a tela do Bling com a frase de credenciais.
+    const credenciais = await getCredenciaisGrupo(grupoId).catch((e: unknown) => {
+      if (e instanceof RecusaUsuario) return null
+      throw e
+    })
+    if (!credenciais) {
       return limparCookies(NextResponse.redirect(new URL('/admin/bling?erro=sem_credenciais', req.url)))
     }
 
-    const tokens = await trocarCodePorTokens(grupo.blingClientId, grupo.blingClientSecret, process.env.BLING_REDIRECT_URI!, code)
+    const tokens = await trocarCodePorTokens(credenciais.clientId, credenciais.clientSecret, process.env.BLING_REDIRECT_URI!, code)
     await salvarTokens(grupoId, tokens.access_token, tokens.refresh_token, tokens.expires_in)
 
     return limparCookies(NextResponse.redirect(new URL('/admin/bling?ok=1', req.url)))
