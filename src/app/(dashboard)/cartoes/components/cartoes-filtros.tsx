@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTransition } from 'react'
 
-// `outroTitular`: o cartão é de titular que não é do grupo (fluxo por conta, #634) e fica no grupo "Outro titular" do seletor.
+// `outroTitular`: o cartão é de titular que não é do grupo (fluxo por conta, #634) e fica no grupo "Outro CNPJ" do seletor.
 export type OpcaoConta = { accountId: string; rotulo: string; outroTitular?: boolean }
 export type OpcaoFatura = { ref: string; rotulo: string }
 
@@ -36,7 +36,7 @@ export function CartoesFiltros({ contas, faturas, contaAtual, faturaAtual }: {
       {contas.length > 1 && (
         <select value={contaAtual} onChange={e => trocar('conta', e.target.value)} disabled={pendente} className={classe}>
           {contas.filter(c => !c.outroTitular).map(opcao)}
-          {deOutroTitular.length > 0 && <optgroup label="Outro titular">{deOutroTitular.map(opcao)}</optgroup>}
+          {deOutroTitular.length > 0 && <optgroup label="Outro CNPJ">{deOutroTitular.map(opcao)}</optgroup>}
         </select>
       )}
       <select value={faturaAtual} onChange={e => trocar('fatura', e.target.value)} disabled={pendente} className={classe}>
