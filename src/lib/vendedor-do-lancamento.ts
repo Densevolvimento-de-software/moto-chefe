@@ -1,6 +1,6 @@
 // Quem pode ficar como vendedor no que se lança agora (#1046). A tela monta a lista por vendedoresParaLancar e o
 // servidor confere pela mesma lista, para as duas não divergirem.
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, reservas } from '@/lib/db/schema'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -21,9 +21,10 @@ export async function vendedoresParaLancar(quemLanca: QuemLanca, grupoId: string
 }
 
 // O servidor lê a reserva: o pedido não diz que é uma. A Conta continua conferida, como na edição.
+// Há moto com mais de uma reserva ativa: vale a mais nova, a mesma que a tela traz (queries/motos).
 async function ehOVendedorDaReserva(vendedorId: string, moto: { id: string; lojaId: string }, grupoLiberado: string | null) {
   const [reserva] = await db.select({ vendedorId: reservas.vendedorId }).from(reservas)
-    .where(and(eq(reservas.motoId, moto.id), eq(reservas.status, 'ativa'))).limit(1)
+    .where(and(eq(reservas.motoId, moto.id), eq(reservas.status, 'ativa'))).orderBy(desc(reservas.criadoEm)).limit(1)
   return reserva?.vendedorId === vendedorId && vendedorDaConta(vendedorId, moto.lojaId, grupoLiberado)
 }
 

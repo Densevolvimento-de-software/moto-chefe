@@ -15,6 +15,7 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let execRows: Db['execRows']
 let vendas: typeof import('@/app/(dashboard)/vendas/actions')
+let buscarMoto: typeof import('@/lib/queries/motos')['buscarMoto']
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 let galpaoDoTeste = ''
@@ -34,6 +35,7 @@ const mocks = [
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   vendas = await import('@/app/(dashboard)/vendas/actions')
+  ;({ buscarMoto } = await import('@/lib/queries/motos'))
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -275,6 +277,31 @@ test('reserva cancelada não vale: o nome dela volta a ser recusado', async () =
   comoAux(m)
   assert.deepEqual(await vender(m, motoId, m.vendL2), RECUSA)
   assert.deepEqual(await vendasDaMoto(motoId), [])
+})
+
+/** A action não cria a segunda reserva ativa; há moto assim na base, de antes da trava. A mais antiga fica gravada primeiro. */
+async function motoComDuasReservas(m: Mundo, daMaisAntiga: string, daMaisNova: string) {
+  const motoId = await motoReservadaPara(m, daMaisAntiga)
+  await db.execute(sql`insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao, criado_em)
+    select moto_id, loja_id, ${daMaisNova}, valor_reserva, meio_pagamento, data_prevista_finalizacao, criado_em + interval '1 minute'
+    from reservas where moto_id = ${motoId}`)
+  return motoId
+}
+
+test('moto com duas reservas ativas: vale o vendedor da mais nova, o mesmo que a tela traz', async () => {
+  const m = await novoMundo()
+  const motoId = await motoComDuasReservas(m, m.outroVendL2, m.vendL2)
+  comoAux(m)
+  const naTela = await buscarMoto(usuario as Parameters<typeof buscarMoto>[0], motoId)
+  assert.equal(naTela?.reservaVendedorId, m.vendL2)
+  const r = await vender(m, motoId, m.vendL2)
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  assert.deepEqual(await vendasDaMoto(motoId), [m.vendL2])
+
+  const outra = await motoComDuasReservas(m, m.outroVendL2, m.vendL2)
+  comoAux(m)
+  assert.deepEqual(await vender(m, outra, m.outroVendL2), RECUSA, 'o da mais antiga')
+  assert.deepEqual(await vendasDaMoto(outra), [])
 })
 
 test('editar venda de vendedor de outra loja sem trocá-lo segue funcionando para o aux_adm', async () => {
