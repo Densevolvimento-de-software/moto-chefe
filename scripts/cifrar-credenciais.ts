@@ -10,7 +10,7 @@
  *                abre com a chave atual (chave errada ou ambiente trocado), recusa e não grava nada.
  *   --reverter   devolve o texto puro nas 3 colunas do Bling, só para o rollback do deploy que lê o valor cifrado: rode DEPOIS de
  *                subir o código antigo. Não toca a senha da fábrica (o código antigo já a lê cifrada) nem o Kommo: o que o
- *                --aplicar apagou NÃO volta (cada valor foi descartado).
+ *                --aplicar apagou NÃO volta (cada valor foi descartado). A saída lista só as colunas que ele reverte.
  *
  * Roteiro (comece sempre por --status e leia o banco que o script imprime):
  *   1. Staging (réplica anonimizada, sem segredo; conta 0 com valor):
@@ -47,7 +47,6 @@ const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, connect
 
 function linhaDoResultado(modo: Modo, r: ResultadoDaColuna): string {
   const nome = `  ${nomeDaColuna(r.coluna)}:`
-  if (modo === 'reverter' && r.coluna.acao === 'apagar') return `${nome} apagado não volta`
   const feito = r.coluna.acao === 'apagar' ? 'apagado(s)' : modo === 'aplicar' ? 'cifrado(s)' : 'em texto puro de novo'
   const mudou = r.mudaram ? `; ${r.mudaram} mudou(aram) durante o script e ficou(aram) como está` : ''
   return `${nome} ${r.gravados} ${feito}${mudou}`
