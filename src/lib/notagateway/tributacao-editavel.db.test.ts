@@ -165,11 +165,11 @@ const tributosDaNota = (p: Payload) => {
 /** O payload sem o que muda de uma fixture para outra (o id de envio e o sufixo da moto). */
 const semIdentidade = (p: Payload, f: Cenario) => JSON.parse(JSON.stringify(p).replaceAll(f.suffix, 'SUFIXO').replaceAll(p.id, 'ID'))
 /** Tentativa recusada gravada, a que "Tentar de novo" e "Salvar e reenviar" reaproveitam. */
-async function recusar(f: Cenario) {
+async function recusar(f: Cenario, motivo = '539: Duplicidade de NF-e') {
   const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
   const idExterno = idExternoNfe(numero, 1, 'Homologacao')
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
-    values (${f.saleId}, ${numero}, ${f.grupoId}, ${idExterno}, 'Homologacao', 'Negada', '539: Duplicidade de NF-e', '{}'::jsonb)`)
+    values (${f.saleId}, ${numero}, ${f.grupoId}, ${idExterno}, 'Homologacao', 'Negada', ${motivo}, '{}'::jsonb)`)
   return idExterno
 }
 
@@ -284,21 +284,27 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
     naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '',
     cstPis: '49', aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '0', ibptFederal: '', ibptEstadual: '',
   }
+  // Venda dentro do estado: o padrão do destino interno é o próprio padrão; o interestadual vem junto (#847).
+  const padraoPorDestino = { interno: padrao, interestadual: { ...padrao, cfop: '6102', aliquotaIcms: '4.00' } }
   // A Nota Gateway não disse o regime da empresa: a prévia também não (cenário 20 do #843).
   user = f.user
   const admin = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(admin.ok)
-  assert.deepEqual(admin.tributacao, { padrao, origemDaRegra: true, editavel: true, regime: null })
+  assert.deepEqual(admin.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: true, regime: null })
   user = await entrar(f, 'vendedor')
   const vendedor = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(vendedor.ok)
-  assert.deepEqual(vendedor.tributacao, { padrao, origemDaRegra: true, editavel: false, regime: null })
+  assert.deepEqual(vendedor.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: false, regime: null })
 
   const daFicha = await fixture({ chave: true })
   user = daFicha.user
   const previa = await actions.previsualizarNfePropriaAction(daFicha.motoId)
   assert.ok(previa.ok)
-  assert.deepEqual(previa.tributacao, { padrao: { ...padrao, origem: '0' }, origemDaRegra: false, editavel: true, regime: null })
+  const daFichaPadrao = { ...padrao, origem: '0' }
+  assert.deepEqual(previa.tributacao, {
+    padrao: daFichaPadrao, padraoPorDestino: { interno: daFichaPadrao, interestadual: { ...padraoPorDestino.interestadual, origem: '0' } },
+    origemDaRegra: false, editavel: true, regime: null,
+  })
 })
 
 test('vendedor com edição forjada é recusado sem nota; igual ao padrão não conta e sem edição emite como hoje (cenário 15)', async () => {
@@ -416,6 +422,11 @@ test('"Salvar e reenviar" leva a edição no mesmo id e na mesma linha; o vended
 // ICMS editado (#843, PR2): o código e a alíquota da nota, e o DIFAL conferido pela alíquota da NOTA.
 const icmsDaNota = (p: Payload) => p.itens[0].impostos.icms
 const DIFAL_INTERNA_6 = { aliquotaInterna: '6', fcp: '0' }
+/** A correção do comprador para outro estado, como a tela da recusa a manda. */
+const COMPRADOR_EM_SP = {
+  clienteNome: 'Comprador sintético', clienteCpf: '35281765043', clienteCep: '01000000', clienteLogradouro: 'Rua Comprador', clienteNumero: '10',
+  clienteComplemento: null, clienteBairro: 'Centro', clienteCidade: 'São Paulo', clienteEstado: 'SP', clienteIndicadorIe: null, clienteInscricaoEstadual: null,
+}
 const NEGOU_AO_VENDEDOR = 'A tributação da nota é alterada pela administração.'
 
 for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
@@ -524,12 +535,8 @@ test('#843 "Salvar e reenviar": a correção do comprador para outro estado com 
   user = f.user
   const net = network<Payload>()
   await recusar(f)
-  const comprador = {
-    clienteNome: 'Comprador sintético', clienteCpf: '35281765043', clienteCep: '01000000', clienteLogradouro: 'Rua Comprador', clienteNumero: '10',
-    clienteComplemento: null, clienteBairro: 'Centro', clienteCidade: 'São Paulo', clienteEstado: 'SP', clienteIndicadorIe: null, clienteInscricaoEstadual: null,
-  }
   const antes = await rows(sql`select cliente_estado, cliente_cidade from vendas where id = ${f.saleId}`)
-  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador }, null, undefined, null, DIFAL_INTERNA_6, null, { aliquotaIcms: '7' })
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: COMPRADOR_EM_SP }, null, undefined, null, DIFAL_INTERNA_6, null, { aliquotaIcms: '7' })
   assert.equal(erroDe(r), 'A alíquota interna (6%) é menor que a interestadual da nota (7%): confira o valor.')
   assert.deepEqual(await rows(sql`select cliente_estado, cliente_cidade from vendas where id = ${f.saleId}`), antes)
   assert.equal(net.payloads.length, 0)
@@ -795,4 +802,138 @@ test('Conta B pedindo a disponibilidade da moto da Conta A recebe o mesmo que pa
   const daOutraConta = await actions.nfePropriaDisponivelAction(a.motoId)
   assert.deepEqual(daOutraConta, await actions.nfePropriaDisponivelAction(randomUUID()))
   assert.deepEqual(daOutraConta, { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
+})
+
+// Recusa com a tributação editável (#847, PR A): o servidor não grava NCM e CEST na ficha, a chave vale com ou sem venda e a prévia dá o padrão dos dois destinos.
+const M678 = '678 - Rejeição: CFOP não combina com a tributação configurada'
+const M806 = '806 - Rejeição: Operação com ICMS-ST sem informação do CEST'
+const FICHA_SO_NA_NOTA = 'Com a tributação editável, NCM e CEST mudam só nesta nota: corrija na Tributação.'
+const CEST_SO_NA_NOTA = 'Com a tributação editável, o CEST muda só nesta nota: use Editar tributação.'
+const FICHA_JA_EXISTE = 'A ficha desta moto já existe: com a tributação editável, mude só nesta nota.'
+const FICHA_NOVA = { xProd: 'descricao da nota de entrada', ncm: '87119000', cest: '', unidade: 'UN', origem: '0' }
+const doComprador = (f: Cenario) => rows(sql`select cliente_estado, cliente_cidade from vendas where id = ${f.saleId}`)
+/** Tira a venda da moto: ela segue na loja, com a ficha, mas sem pedido nem venda. */
+async function semVenda(f: Cenario) {
+  await db.execute(sql`delete from vendas where id = ${f.saleId}`)
+  await db.execute(sql`delete from pedidos_venda where moto_id = ${f.motoId}`)
+}
+
+test('#847 recusa de CFOP: "Salvar e reenviar" leva o CFOP editado, no mesmo número e na mesma linha; ficha e regra ficam como estavam (cenário 4)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const idExterno = await recusar(f, M678)
+  const antes = await fichaERegra(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, { cfop: CINCO.cfop })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual([payloads[0].id, payloads[0].itens[0].cfop], [idExterno, CINCO.cfop])
+  assert.deepEqual((await notas(f)).map(n => n.id_externo), [idExterno])
+  assert.deepEqual(await fichaERegra(f), antes)
+})
+
+test('#847 chave ligada: "Salvar e reenviar" com NCM ou CEST na correção recusa antes de gravar, sem a ficha, sem o comprador e sem chamar a Nota Gateway (cenário 5)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  await recusar(f, M806)
+  const antes = await fichaERegra(f)
+  const compradorAntes = await doComprador(f)
+  for (const moto of [{ ncm: '87119000', cest: CINCO.cest }, { ncm: '87116000', cest: CINCO.cest }, { ncm: '87119000', cest: '' }]) {
+    // O DIFAL vai junto: sem a frase nova, a correção do comprador para SP passaria e a nota sairia.
+    const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: COMPRADOR_EM_SP, moto }, null, undefined, null, DIFAL)
+    assert.equal(erroDe(r), FICHA_SO_NA_NOTA, JSON.stringify(moto))
+  }
+  assert.deepEqual(await fichaERegra(f), antes)
+  assert.deepEqual(await doComprador(f), compradorAntes)
+  assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
+})
+
+test('#847 recusa de CEST: sem `moto` na correção e com o CEST na edição, a nota leva o CEST e a ficha fica como estava (cenário 6)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  await recusar(f, M806)
+  const antes = await fichaERegra(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, { cest: CINCO.cest })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].itens[0].cest, CINCO.cest)
+  assert.deepEqual(await fichaERegra(f), antes)
+})
+
+test('#847 chave desligada: "Salvar e reenviar" com NCM e CEST grava na ficha e a nota sai com eles, como hoje (cenário 7)', async () => {
+  const f = await fixture()
+  user = f.user
+  const { payloads } = network<Payload>()
+  await recusar(f, M806)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { moto: { ncm: '87119000', cest: CINCO.cest } })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(await rows(sql`select ncm, cest from motos_fiscal where moto_id = ${f.motoId}`), [{ ncm: '87119000', cest: CINCO.cest }])
+  assert.deepEqual([payloads[0].itens[0].ncm, payloads[0].itens[0].cest], ['87119000', CINCO.cest])
+})
+
+test('#847 chave ligada: "Editar CEST" numa moto sem venda também recusa, pelo grupo que emite a moto; desligada, grava como hoje (cenário 8)', async () => {
+  const ligada = await fixture({ chave: true })
+  await semVenda(ligada)
+  user = ligada.user
+  const antes = await fichaERegra(ligada)
+  assert.deepEqual(await actions.salvarCestMotoAction(ligada.motoId, CINCO.cest), { ok: false, error: CEST_SO_NA_NOTA })
+  assert.deepEqual(await fichaERegra(ligada), antes)
+
+  const desligada = await fixture()
+  await semVenda(desligada)
+  user = desligada.user
+  assert.deepEqual(await actions.salvarCestMotoAction(desligada.motoId, CINCO.cest), { ok: true })
+  assert.deepEqual(await rows(sql`select cest from motos_fiscal where moto_id = ${desligada.motoId}`), [{ cest: CINCO.cest }])
+})
+
+test('#847 chave ligada: "Salvar ficha" numa moto que já tem ficha recusa e a ficha fica como estava, com ou sem venda (cenário 9)', async () => {
+  const comVenda = await fixture({ chave: true })
+  const sem = await fixture({ chave: true })
+  await semVenda(sem)
+  for (const f of [comVenda, sem]) {
+    user = f.user
+    const antes = await fichaERegra(f)
+    assert.deepEqual(await actions.salvarFichaMotoAction(f.motoId, FICHA_NOVA), { ok: false, error: FICHA_JA_EXISTE })
+    assert.deepEqual(await fichaERegra(f), antes)
+  }
+})
+
+test('#847 chave desligada: "Salvar ficha" numa moto que já tem ficha sobrescreve, como hoje (cenário 9)', async () => {
+  const f = await fixture()
+  user = f.user
+  assert.deepEqual(await actions.salvarFichaMotoAction(f.motoId, FICHA_NOVA), { ok: true })
+  assert.deepEqual(await rows(sql`select ncm, x_prod from motos_fiscal where moto_id = ${f.motoId}`), [{ ncm: '87119000', x_prod: 'DESCRICAO DA NOTA DE ENTRADA' }])
+})
+
+test('#847 a prévia dá o padrão dos dois destinos: o CFOP interno e o interestadual da regra; chave desligada não traz nada (cenário 10)', async () => {
+  network<Payload>()
+  const f = await fixture({ chave: true, uf: 'SP' })
+  user = f.user
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(previa.ok && previa.tributacao)
+  const { padrao, padraoPorDestino } = previa.tributacao
+  assert.deepEqual([padraoPorDestino.interno.cfop, padraoPorDestino.interestadual.cfop], ['5102', '6102'])
+  assert.deepEqual([padraoPorDestino.interno.aliquotaIcms, padraoPorDestino.interestadual.aliquotaIcms], ['', '4.00'])
+  // O destino do comprador desta venda (SP, de fora de MG) continua sendo o `padrao`.
+  assert.deepEqual(padrao, padraoPorDestino.interestadual)
+
+  const desligada = await fixture({ uf: 'SP' })
+  user = desligada.user
+  const semChave = await actions.previsualizarNfePropriaAction(desligada.motoId)
+  assert.ok(semChave.ok)
+  assert.equal(semChave.tributacao, null)
+})
+
+test('#847 Conta B em "Editar CEST" e "Salvar ficha" da moto da Conta A recebe a resposta de moto inexistente e a ficha da A não muda (cenário 11)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  user = b.user
+  const antes = await fichaERegra(a)
+  const daA = await actions.salvarCestMotoAction(a.motoId, CINCO.cest)
+  assert.deepEqual(daA, { ok: false, error: 'Moto não encontrada' })
+  assert.deepEqual(daA, await actions.salvarCestMotoAction(randomUUID(), CINCO.cest))
+  const fichaDaA = await actions.salvarFichaMotoAction(a.motoId, FICHA_NOVA)
+  assert.deepEqual(fichaDaA, { ok: false, error: 'Moto não encontrada' })
+  assert.deepEqual(fichaDaA, await actions.salvarFichaMotoAction(randomUUID(), FICHA_NOVA))
+  assert.deepEqual(await fichaERegra(a), antes)
 })
