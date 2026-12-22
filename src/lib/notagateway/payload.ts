@@ -166,12 +166,13 @@ export function porAliquota(cst: string, aliquota: string | null): TributoPorAli
 /**
  * O DIFAL que a venda leva, conferido no servidor: só a interestadual a não contribuinte exige,
  * e nela a alíquota interna digitada é obrigatória. Os outros casos seguem sem DIFAL.
+ * `aliquotaIcms` é a alíquota do ICMS que a NOTA leva (`TributacaoNota.aliquotaIcms`, a da regra ou a editada): é ela a interestadual do DIFAL.
  */
 export function difalDaVenda(
-  venda: VendaParaDifal, regra: Pick<RegraSaida, 'aliquotaIcmsInterestadual'>, entrada: unknown, complemento: string,
+  venda: VendaParaDifal, aliquotaIcms: string | null, entrada: unknown, complemento: string,
 ): { ok: true; difal?: DifalDigitado } | { ok: false; erro: string } {
   if (!vendaExigeDifal(venda)) return { ok: true }
-  const v = validarDifalDigitado(entrada, num(regra.aliquotaIcmsInterestadual) ?? null, complemento)
+  const v = validarDifalDigitado(entrada, num(aliquotaIcms) ?? null, complemento)
   return v.ok ? { ok: true, difal: v.dados } : v
 }
 

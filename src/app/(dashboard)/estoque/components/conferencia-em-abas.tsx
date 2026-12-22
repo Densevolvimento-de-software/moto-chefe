@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
-import { avisosDaTributacao, CAMPOS_EDITAVEIS, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { avisosDoCfop, CAMPOS_DO_PRODUTO, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -220,7 +220,7 @@ export function ConferenciaEmAbas(p: Props) {
     ...mudados.map(m => ({
       chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, desfazer: () => p.edicao.onVoltar(m.campo),
       // O aviso do CFOP também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
-      aviso: m.campo === 'cfop' ? avisosDaTributacao({ cfop: p.edicao.leitura.edicao?.cfop ?? '' }, p.resumo.interestadual)[0] : undefined,
+      aviso: m.campo === 'cfop' ? avisosDoCfop(p.edicao.leitura.edicao?.cfop ?? '', p.resumo.interestadual)[0] : undefined,
     })),
     ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
   ]
@@ -394,7 +394,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   const valorDoEnvio = (campo: CampoEditavel) => (recusa ? edicao.leitura.edicao?.[campo] : undefined) ?? t[campo]
   const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, valorDoEnvio(campo)) : valorDoEnvio(campo) || '—')
   // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
-  const avisos = avisosDaTributacao({ cfop: edicao.leitura.edicao?.cfop ?? t.cfop }, resumo.interestadual)
+  const avisos = avisosDoCfop(edicao.leitura.edicao?.cfop ?? t.cfop, resumo.interestadual)
   const idsDosAvisos = avisos.map((_, i) => `tributacao-cfop-aviso-${i}`)
   return (
     <>
@@ -408,12 +408,12 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         <>
           <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>
           <div className="grid gap-x-3 gap-y-2 pt-1 sm:grid-cols-2">
-            {CAMPOS_EDITAVEIS.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
+            {CAMPOS_DO_PRODUTO.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
           </div>
         </>
       )}
       <dl>
-        {!edita && CAMPOS_EDITAVEIS.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
+        {!edita && CAMPOS_DO_PRODUTO.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
         <Linha rotulo="CST do ICMS">{resumo.produto.cst}</Linha>
         <Linha rotulo="PIS">{resumo.tributos.pis}</Linha>
         <Linha rotulo="COFINS">{resumo.tributos.cofins}</Linha>

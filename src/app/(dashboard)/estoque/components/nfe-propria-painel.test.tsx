@@ -968,7 +968,7 @@ test('539: sem número na nota a pergunta "E o número" some e o "O que fazer" f
 // ─── #842, PR3a: com a chave `nf_tributacao_editavel` no grupo que emite, a conferência vira abas ───────────────────────
 // A tributação só se lê nesta etapa (a edição é do PR3b). Chave desligada: `tributacao: null`, a tela de hoje.
 const tributacaoDoGrupo = (editavel = true) => ({
-  padrao: { naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', ncm: '87116000', cest: '', origem: '0' }, origemDaRegra: false, editavel,
+  padrao: { naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '60', aliquotaIcms: '' }, origemDaRegra: false, editavel,
 })
 const comAbas = (extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({ ...previaSemRenave, tributacao: tributacaoDoGrupo(), ...extra })
 const nomesDasAbas = (container: Element) => [...container.querySelectorAll('[role=tab]')].map(t => t.textContent?.trim())

@@ -23,10 +23,10 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { aplicarEdicao, camposMudados, ehOrigem, lerEdicao, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
+import { aplicarEdicao, camposMudados, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
-import { tributacaoDaNota, type TributacaoNota } from '@/lib/notagateway/tributacao'
+import { tributacaoDaNota } from '@/lib/notagateway/tributacao'
 import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -166,7 +166,7 @@ export type PreviaNfe =
        * Edição da tributação só nesta nota (#842): o padrão que a regra e a ficha dão, de onde vem a origem e quem edita.
        * Nulo com a chave `nf_tributacao_editavel` desligada no grupo que emite, ou sem prévia da nota.
        */
-      tributacao: { padrao: Pick<TributacaoNota, CampoEditavel>; origemDaRegra: boolean; editavel: boolean } | null
+      tributacao: { padrao: PadraoEditavel; origemDaRegra: boolean; editavel: boolean } | null
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
       /** Opção do grupo (#439): a tela pede o ano, e a observação mostra a linha do ano digitado. */
@@ -497,8 +497,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       const padrao = tributacaoDaNota(dados, e.regra)
       const p = montarNfeVendaMoto(dados, padrao)
       if (e.tributacaoEditavel) {
-        const { naturezaOperacao, cfop, ncm, cest, origem } = padrao
-        tributacao = { padrao: { naturezaOperacao, cfop, ncm, cest, origem }, origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel) }
+        tributacao = { padrao: padraoEditavel(padrao), origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel) }
       }
       const item = p.itens[0]
       const v = e.venda
@@ -678,7 +677,7 @@ export async function corrigirEReenviarNfAction(
       const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha)
       if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
       const { indicadorIe, uf } = compradorParaDifal(depois)
-      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
+      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra.aliquotaIcmsInterestadual, difal, complemento)
       if (!d.ok) throw new RecusaUsuario(d.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota, tributacao)
@@ -865,7 +864,7 @@ export async function transmitirNfePropriaAction(
     // Confere o DIFAL antes de gravar qualquer coisa: sem ele a nota sairia recusada (697, #247).
     const uf = await ufDaEmpresa(e.cfg)
     const dados = dadosDaVenda(eDaNota, uf, idExterno, transporteValidado)
-    const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
+    const d = difalDaVenda(dados, e.regra.aliquotaIcmsInterestadual, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
     const dadosComDifal = { ...dados, ...(d.difal ? { difal: d.difal } : {}) }
