@@ -95,6 +95,8 @@ function fiscalParaGravar(fiscal: LinhaEntradaPeca['fiscal']) {
 async function pecaTemNcm(exec: Executor, contaId: string, pecaId: string): Promise<boolean> {
   const [peca] = await exec.select({ ncm: pecasCatalogo.ncm }).from(pecasCatalogo)
     .where(and(eq(pecasCatalogo.id, pecaId), eq(pecasCatalogo.contaId, contaId)))
+    // Mesma trava do Editar (fiscalDaPeca): um Editar que limpe o NCM no meio não deixa CEST sem NCM.
+    .for('update')
   return Boolean(peca?.ncm)
 }
 
