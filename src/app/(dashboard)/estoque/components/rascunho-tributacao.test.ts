@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { conferirEdicaoDaNota, edicaoParaGuardar, lerEdicao } from '@/lib/notagateway/tributacao-editada'
-import { lerRascunho } from './rascunho-tributacao'
+import { lerRascunho, rascunhoDaEdicao } from './rascunho-tributacao'
 
 // Dados fictícios.
 const PADRAO = { naturezaOperacao: 'Venda de mercadoria', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '00', aliquotaIcms: '12.00', cstPis: '', aliquotaPis: '', cstCofins: '', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '', ibptFederal: '', ibptEstadual: '', cstIbsCbs: '', classTribIbsCbs: '' }
@@ -123,4 +123,14 @@ test('nota sem regra: a edição que a tela monta guarda os seis e relida pelo s
   const lida = lerEdicao(tela.edicao)
   assert.ok(lida.ok)
   assert.deepEqual(lerRascunho(lida.edicao, EM_BRANCO, SEM_REGRA).aPreencher, [])
+})
+
+test('a edição guardada vira rascunho com o percentual como se digita, e a releitura dá a mesma edição (D2 da Etapa 6)', () => {
+  const guardada = { cfop: '5102', cstPis: '01', aliquotaPis: '1.65', aliquotaCofins: '', ibptFederal: '32.5', ibptEstadual: '11' }
+  const rascunho = rascunhoDaEdicao(guardada)
+  assert.deepEqual(rascunho, { cfop: '5102', cstPis: '01', aliquotaPis: '1,65', aliquotaCofins: '', ibptFederal: '32,5', ibptEstadual: '11' })
+  const lida = lerEdicao(rascunho)
+  assert.ok(lida.ok)
+  assert.deepEqual(lida.edicao, guardada, 'o servidor lê o rascunho e devolve o que estava guardado')
+  assert.deepEqual(rascunhoDaEdicao({}), {})
 })

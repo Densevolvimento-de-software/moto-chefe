@@ -28,7 +28,7 @@ import {
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
-import { lerRascunho, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
+import { lerRascunho, rascunhoDaEdicao, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 type Props = {
   motoId: string
@@ -107,7 +107,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       const recusa = abrirRecusa ? recusaParaAbrir(r.notas, r.ambiente) : null
       if (recusa) setResultado({ nota: recusa })
       // A recusa reabre, para quem edita, com a tributação que foi editada (#846). Só na abertura: depois, o rascunho é a verdade da sessão, e "Reenviar" não o refaz.
-      if (abrirRecusa && r.tributacao?.editavel && r.tributacaoAnterior) setRascunho(r.tributacaoAnterior)
+      if (abrirRecusa && r.tributacao?.editavel && r.tributacaoAnterior) setRascunho(rascunhoDaEdicao(r.tributacaoAnterior))
     })
   }
 

@@ -1,5 +1,6 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, conferirEdicaoDaNota, edicaoParaGuardar, faltasDaNotaSemRegra, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
+  camposMudados, CAMPOS_EDITAVEIS, conferirEdicaoDaNota, edicaoParaGuardar, ehPercentual, faltasDaNotaSemRegra, lerEdicao, PARES_DE_CODIGO, percentualParaDigitar,
+  ROTULO_DO_CAMPO, valorParaTela,
   type CampoEditavel, type EdicaoTributacao, type PadraoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 
@@ -8,6 +9,19 @@ export { valorParaTela }
 
 /** O que a pessoa digitou na tributação, por campo, antes de enviar. Campo ausente = a nota leva o padrão. */
 export type RascunhoDaTributacao = Partial<Record<CampoEditavel, string>>
+
+/**
+ * A edição que a NF guardou, como rascunho da tela: o percentual do banco ("1.65", "32.5") entra como se digita ("1,65", "32,5"), igual ao da
+ * sessão que o digitou. `lerRascunho` e o servidor leem os dois formatos, então o reenvio leva o mesmo valor.
+ */
+export function rascunhoDaEdicao(edicao: EdicaoTributacao): RascunhoDaTributacao {
+  const rascunho: RascunhoDaTributacao = {}
+  for (const campo of CAMPOS_EDITAVEIS) {
+    const valor = edicao[campo]
+    if (valor !== undefined) rascunho[campo] = ehPercentual(campo) ? percentualParaDigitar(valor) : valor
+  }
+  return rascunho
+}
 
 /** `preenchido`: o CNPJ não tem regra e o padrão do campo é vazio, então o cartão diz "preenchido nesta nota" e não "de → para". */
 export type MudancaDeCampo = { campo: CampoEditavel; rotulo: string; de: string; para: string; preenchido?: boolean }
