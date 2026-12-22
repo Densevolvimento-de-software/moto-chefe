@@ -2718,6 +2718,37 @@ test('trocar para um código que não leva alíquota mostra a alíquota que sai 
   assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
 })
 
+// A alíquota que a troca do código tira não foi digitada: o cartão a mostra, mas o "Desfazer" é um só, o do código, e leva as duas linhas.
+test('trocar o código para um que tira a alíquota: a linha da alíquota não tem "Desfazer" e o do código volta as duas, com o foco no cartão (cenário 27)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await irParaIcms(container)
+  await escolher(codigoIcms(container)!, '40')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /3 campos/)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /Alíquota do ICMS:\s*18%\s*→\s*mudou para\s*sem alíquota/, 'a linha derivada segue no cartão')
+  assert.ok(!desfazerDe(container, 'Alíquota do ICMS'), 'a alíquota não foi digitada: sem "Desfazer" próprio')
+  assert.ok(desfazerDe(container, 'Código do ICMS'))
+  await click(/^Desfazer Código do ICMS$/)
+  const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
+  assert.match(cartao, /1 campo/)
+  assert.doesNotMatch(cartao, /ICMS/, 'o "Desfazer" do código tirou o código e a alíquota')
+  assert.equal(codigoIcms(container)?.value, '00')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '18')
+  assert.ok(document.activeElement === desfazerDe(container, 'CFOP'), 'o foco fica no cartão, no "Desfazer" que sobrou')
+})
+
+test('trocar o código para um que tira a alíquota, sem outra mudança: o "Desfazer" do código esvazia o cartão e o foco vai ao Conferi (cenário 27)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
+  const { container, click } = await abrirPainel()
+  await irParaIcms(container)
+  await escolher(codigoIcms(container)!, '40')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /2 campos/)
+  await click(/^Desfazer Código do ICMS$/)
+  assert.equal(cartaoDoQueMudou(container), null, 'as duas linhas saíram')
+  assert.ok(document.activeElement === container.querySelector('input[type=checkbox]'), 'o cartão sumiu: o foco vai ao Conferi')
+})
+
 test('alíquota 120: a frase fica no campo, a sub-aba e a aba levam a marca e o Emitir espera a correção (cenário 28)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
   const { container, click } = await abrirPainel()
