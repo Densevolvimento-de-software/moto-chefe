@@ -145,6 +145,11 @@ export type PreviaNfe =
       transporteAnterior: DadosTransporte | null
       /** Observação editada que foi na recusa em aberto; nula quando foi o texto padrão. */
       observacaoAnterior: string | null
+      /**
+       * A tributação que a recusa em aberto levou diferente do padrão (#846): o rascunho da tela abre com ela. Nula com a chave desligada,
+       * sem recusa aberta ou sem edição. Fica fora de `tributacao`, que o padrão da regra preenche.
+       */
+      tributacaoAnterior: EdicaoTributacao | null
       /** Os anos da tentativa recusada: o reenvio abre com eles preenchidos (#439). */
       anosAnteriores: AnosDaNota | null
       resumo: {
@@ -413,17 +418,22 @@ function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transpo
  * com edição recusa, em vez de emitir pela regra calada (a tela pode ter ficado aberta antes de desligar). O vendedor só vê: a
  * edição dele que muda a nota é recusada, a que repete o padrão não conta. A recusa do papel vem antes da do campo: a edição
  * inválida do vendedor é recusada como da administração, sem precisar da UF do emitente para achar o padrão.
+ * O vendedor também não manda a edição que a administração fez na recusa em aberto: o servidor a reaplica (#846), como faz com a
+ * observação, e o que ele manda é conferido contra o padrão com ela por cima. Chave desligada ignora a guardada.
  */
 async function edicaoDoPedido(e: Emissao, usuario: Usuario, entrada: unknown): Promise<{ ok: true; edicao: EdicaoTributacao } | { ok: false; error: string }> {
   const lida = lerEdicao(entrada)
-  if (lida.ok && Object.keys(lida.edicao).length === 0) return lida
-  if (!e.tributacaoEditavel) return { ok: false, error: MENSAGEM_LIBERACAO_DESLIGADA }
   const edita = podeOperarNfSaida(usuario.papel)
+  const guardada: EdicaoTributacao = !edita && e.tributacaoEditavel ? ((await recusaAberta(e.venda.id, e.grupoId, e.cfg.ambiente))?.edicao ?? {}) : {}
+  if (lida.ok && semCampo(lida.edicao)) return { ok: true, edicao: guardada }
+  if (!e.tributacaoEditavel) return { ok: false, error: MENSAGEM_LIBERACAO_DESLIGADA }
   if (!lida.ok) return { ok: false, error: edita ? lida.erro : MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO }
   if (edita) return lida
   const padrao = tributacaoDaNota(dadosDaVenda({ ...e, renave: null }, await ufDaEmpresa(e.cfg), 'edicao'), e.regra)
-  return camposMudados(padrao, lida.edicao).length ? { ok: false, error: MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO } : { ok: true, edicao: {} }
+  return camposMudados(aplicarEdicao(padrao, guardada), lida.edicao).length ? { ok: false, error: MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO } : { ok: true, edicao: guardada }
 }
+
+const semCampo = (edicao: EdicaoTributacao) => Object.keys(edicao).length === 0
 
 /**
  * A tributação que a nota leva e o DIFAL dela, na ordem que vale (#843): a edição é conferida primeiro (o código que não pede
@@ -468,10 +478,17 @@ const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(notasDaVe
 /**
  * Só a última tentativa, e só se ainda está recusada: é a que o reenvio reaproveita. Procura em toda a Conta do grupo
  * que emite: se o emissor mudou entre duas tentativas, a edição da recusada não se perde (#628). NF de outra Conta fica de fora (#536).
+ * A tributação editada (#846) sai da mesma linha, pela mesma leitura do pedido (`lerEdicao`), sem espalhar a coluna: a que a leitura
+ * não aceita mais vale como sem edição, e o motivo vai ao log do servidor.
  */
-async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao'): Promise<unknown> {
+async function recusaAberta(
+  vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao',
+): Promise<{ payload: unknown; edicao: EdicaoTributacao } | null> {
   const ultima = await ultimaNfDaVenda(db, { vendaId, grupoId, ambiente })
-  return ultima && ehRecusada(ultima.status) ? ultima.payload : null
+  if (!ultima || !ehRecusada(ultima.status)) return null
+  const lida = lerEdicao(ultima.tributacaoEditada)
+  if (!lida.ok) console.error('[nf-recusa] a tributação guardada na recusa não vale mais e foi ignorada:', lida.erro)
+  return { payload: ultima.payload, edicao: lida.ok ? lida.edicao : {} }
 }
 
 /**
@@ -479,7 +496,7 @@ async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homo
  * aqui: o RENAVE do vendedor é recusado antes, então o transporte anterior da nota não entra na base.
  */
 async function baseDaTelaDoVendedor(e: Emissao): Promise<BaseDaTela> {
-  const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
+  const recusa = (await recusaAberta(e.venda.id, e.grupoId, e.cfg.ambiente))?.payload ?? null
   return {
     transporte: transporteDoComprador(cadastroDaVenda(e).comprador),
     observacao: tentativaEditada(observacaoDoPayload(recusa), e.dadosObservacao, e.observacao),
@@ -504,7 +521,8 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
     const e = await montarEmissao(motoId, usuario)
     const filtroDaConta = filtroDeNfDaConta(usuario)
     const notas = await notasDaVenda(e.venda.id, filtroDaConta)
-    const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
+    const aberta = await recusaAberta(e.venda.id, e.grupoId, e.cfg.ambiente)
+    const recusa = aberta?.payload ?? null
 
     let resumo: Extract<PreviaNfe, { ok: true }>['resumo'] = null
     let exigeDifal = false
@@ -582,6 +600,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       renaveOrigem: e.renaveOrigem,
       transporteAnterior: e.renaveExigido ? transporteDoPayload(recusa) : null,
       observacaoAnterior: tentativaEditada(observacaoDoPayload(recusa), e.dadosObservacao, e.observacao),
+      tributacaoAnterior: e.tributacaoEditavel && aberta && !semCampo(aberta.edicao) ? aberta.edicao : null,
       anosAnteriores: anosDaObservacao(observacaoDoPayload(recusa)),
       resumo,
       notas,
@@ -903,6 +922,10 @@ export async function transmitirNfePropriaAction(
     if (!t.ok) return { ok: false, error: t.erro }
 
     const payload = montarNfeVendaMoto({ ...dados, ...(t.difal ? { difal: t.difal } : {}) }, t.nota)
+    // O que a nota levou de diferente do padrão deste envio: sai da edição já conferida (a que foi para `aplicarEdicao`), não da que chegou no pedido.
+    // O log (#845) e a coluna da NF (#846) leem a mesma lista; a coluna é o que a recusa devolve ao reabrir.
+    const alteracoes = camposMudados(t.padrao, t.edicao)
+    const tributacaoEditada: EdicaoTributacao | null = alteracoes.length ? Object.fromEntries(alteracoes.map(a => [a.campo, a.para])) : null
 
     // A linha da NF e o RENAVE gravam na mesma transação, antes do envio à Nota Gateway: a recusa do
     // índice não deixa RENAVE, e uma falha do RENAVE não deixa NF pendente sem envio (#536).
@@ -910,6 +933,7 @@ export async function transmitirNfePropriaAction(
       notaId = await db.transaction(async tx => {
         const id = await gravarEnvio(tx, escolha, {
           vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, cnpjGrupoId: e.emissor.cnpjGrupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
+          tributacaoEditada,
         })
         if (e.renaveExigido && renaveValidado) {
           const g = await gravarRenaveDaMoto(usuario, motoId, renaveValidado, usuario.id, tx)
@@ -926,8 +950,7 @@ export async function transmitirNfePropriaAction(
       if (err instanceof RecusaUsuario) return { ok: false, error: err.message }
       throw err
     }
-    // O que a nota levou de diferente do padrão deste envio: sai da edição já conferida (a que foi para `aplicarEdicao`), não da que chegou no pedido.
-    const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente, alteracoes: camposMudados(t.padrao, t.edicao) }
+    const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente, alteracoes }
 
     try {
       await enviarNfe(e.cfg, payload)

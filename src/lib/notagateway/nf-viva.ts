@@ -26,7 +26,9 @@ export function grupoDaMesmaConta(coluna: AnyPgColumn, grupoId: string): SQL {
 export async function ultimaNfDaVenda(
   exec: Executor, { vendaId, grupoId, ambiente }: { vendaId: string; grupoId: string; ambiente: 'Homologacao' | 'Producao' },
 ) {
-  const [ultima] = await exec.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, payload: notasFiscaisSaida.payload })
+  const [ultima] = await exec.select({
+    status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, payload: notasFiscaisSaida.payload, tributacaoEditada: notasFiscaisSaida.tributacaoEditada,
+  })
     .from(notasFiscaisSaida)
     .where(and(eq(notasFiscaisSaida.vendaId, vendaId), grupoDaMesmaConta(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
     .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
