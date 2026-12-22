@@ -199,11 +199,14 @@ test('com a tributação editável, o código desconhecido abre o comprador e a 
   }
 })
 
-test('o campo que a recusa aponta: CEST, NCM e CFOP; IE da empresa, código sem campo e sem código não apontam nenhum (#847)', () => {
+test('o campo que a recusa aponta: CEST, NCM, CFOP e o código de ICMS, PIS e COFINS; IE da empresa, código sem campo e sem código não apontam nenhum (#847)', () => {
   const campo = campoDaRecusa
   for (const m of ['892 - Rejeição: GTIN incompatível com CEST', '806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', 'Código: CEST001\r\nDescrição: x']) assert.equal(campo(m), 'cest', m)
   for (const m of ['891 - Rejeição: GTIN incompatível com a NCM', '471 - Rejeição: NCM', '777 - Rejeição: NCM', '778 - Rejeição: NCM', 'Código: NCM001\r\nDescrição: x', 'Código: E008\r\nDescrição: x', 'Código: GW99223\r\nDescrição: x']) assert.equal(campo(m), 'ncm', m)
   for (const m of ['678 - Rejeição: CFOP', '518 - Rejeição: CFOP', 'Código: GW7324\r\nDescrição: x', 'Código: CFOP001\r\nDescrição: x', '523 - Rejeição', '732 - Rejeição', '733 - Rejeição']) assert.equal(campo(m), 'cfop', m)
+  for (const m of ['Código: GW3331\r\nDescrição: x', 'Código: GW0901\r\nDescrição: x']) assert.equal(campo(m), 'cstIcms', m)
+  assert.equal(campo('Código: GW3332\r\nDescrição: x'), 'cstPis')
+  assert.equal(campo('Código: GW3333\r\nDescrição: x'), 'cstCofins')
   for (const m of ['209 - Rejeição: IE do emitente', '237 - Rejeição: CPF', '999 - Rejeição: Erro não catalogado', 'sem código', '']) assert.equal(campo(m), null, m)
   assert.equal(campo(null), null)
 })

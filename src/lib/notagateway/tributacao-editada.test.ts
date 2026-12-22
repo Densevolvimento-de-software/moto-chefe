@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
-  aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
+  aliquotaAoTrocarCodigo, aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
   conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
@@ -840,4 +840,35 @@ test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => 
       assert.deepEqual(aplicarEdicao(regra, reaplicada.edicao), aplicarEdicao(regra, enviada.edicao), JSON.stringify(entrada))
     }
   }
+})
+
+test('valorParaTela dá nome ao CST de PIS, COFINS e IPI e o "Sem IPI" ao vazio; o percentual sai normalizado e o vazio é dito por extenso', () => {
+  assert.equal(valorParaTela('cstPis', '01'), '01 · Operação tributável com alíquota básica')
+  assert.equal(valorParaTela('cstCofins', '07'), '07 · Operação isenta da contribuição')
+  assert.equal(valorParaTela('cstPis', '03'), '03', 'código fora da lista aparece como veio')
+  assert.equal(valorParaTela('cstPis', ''), 'vazio')
+  assert.equal(valorParaTela('cstIpi', '50'), '50 · Saída tributada')
+  assert.equal(valorParaTela('cstIpi', ''), 'Sem IPI')
+  assert.equal(valorParaTela('cstIpi', null), 'Sem IPI')
+  assert.equal(valorParaTela('aliquotaPis', '0.6500'), '0,65%', 'o zero que sobra do banco não aparece')
+  assert.equal(valorParaTela('aliquotaIpi', '0'), '0%')
+  assert.equal(valorParaTela('aliquotaCofins', ''), 'sem alíquota')
+  assert.equal(valorParaTela('ibptFederal', '31.60'), '31,6%')
+  assert.equal(valorParaTela('ibptEstadual', ''), 'sem percentual')
+})
+
+test('aliquotaAoTrocarCodigo: o código que cobra não herda o 0 de quem não cobrava; fora disso a alíquota fica como está', () => {
+  // IPI 99 da regra leva '0' fixo; o 50 cobra, e o 0 herdado sairia na nota sem aviso.
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', '0'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', '0.00'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '02', '0'), '')
+  assert.equal(aliquotaAoTrocarCodigo('cstCofins', '01', '0'), '')
+  // Alíquota de verdade e vazia não se mexem; o 99 e o 49 aceitam o 0.
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '02', '0.6500'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '50', ''), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstIpi', '99', '0'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '49', '0'), undefined)
+  // O ICMS decide pela venda (DIFAL), não por esta regra, e o código que não usa alíquota esconde o campo.
+  assert.equal(aliquotaAoTrocarCodigo('cstIcms', '00', '0'), undefined)
+  assert.equal(aliquotaAoTrocarCodigo('cstPis', '07', '0'), undefined)
 })

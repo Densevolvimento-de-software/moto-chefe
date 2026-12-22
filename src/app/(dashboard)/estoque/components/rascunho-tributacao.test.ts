@@ -37,3 +37,32 @@ test('o pedido que a tela monta para o IBS/CBS passa pelo servidor sem mudar (me
     assert.deepEqual(conferida.edicao, tela.edicao, JSON.stringify(rascunho))
   }
 })
+
+// Uma regra só para a tela e a coluna (#846, `edicaoParaGuardar`): o código trocado de PIS, COFINS e IPI leva a alíquota no pedido,
+// mesmo igual à do padrão, porque a do padrão era do código antigo e o servidor recusa o código que cobra sem ela.
+const COM_TRIBUTOS = { ...PADRAO, cstIcms: '60', aliquotaIcms: '', cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '99', aliquotaIpi: '0' }
+const SEM_DIFAL = { exigeDifal: false }
+
+test('código trocado leva a alíquota que a tela mostra, igual ao padrão ou não, e o cartão só lista o que mudou', () => {
+  const pis = lerRascunho({ cstPis: '02' }, COM_TRIBUTOS, SEM_DIFAL)
+  assert.deepEqual(pis.edicao, { cstPis: '02', aliquotaPis: '0.6500' }, 'PIS 01 para 02 mantendo a alíquota da regra')
+  assert.deepEqual(pis.mudados.map(m => m.campo), ['cstPis'])
+  const ipi = lerRascunho({ cstIpi: '50', aliquotaIpi: '0' }, COM_TRIBUTOS, SEM_DIFAL)
+  assert.deepEqual(ipi.edicao, { cstIpi: '50', aliquotaIpi: '0' }, 'IPI 99 com 0 para 50 digitando 0')
+  assert.deepEqual(ipi.mudados.map(m => m.campo), ['cstIpi'])
+  const cofins = lerRascunho({ cstCofins: '02', aliquotaCofins: '7,6' }, COM_TRIBUTOS, SEM_DIFAL)
+  assert.deepEqual(cofins.edicao, { cstCofins: '02', aliquotaCofins: '7.6' })
+})
+
+test('código que não usa alíquota: a nota leva a alíquota vazia, o cartão mostra a que sai e a tela esconde o campo', () => {
+  const tela = lerRascunho({ cstPis: '07', cstIpi: '53' }, COM_TRIBUTOS, SEM_DIFAL)
+  assert.deepEqual(tela.edicao, { cstPis: '07', aliquotaPis: '', cstIpi: '53', aliquotaIpi: '' })
+  assert.deepEqual(tela.mudados.map(m => m.campo), ['cstPis', 'aliquotaPis', 'cstIpi', 'aliquotaIpi'])
+  assert.deepEqual(tela.aliquotasEscondidas, ['aliquotaPis', 'aliquotaIpi'])
+})
+
+test('alíquota digitada num código que a nota deixa de usar não vale e não trava', () => {
+  const tela = lerRascunho({ cstCofins: '09', aliquotaCofins: '1000' }, COM_TRIBUTOS, SEM_DIFAL)
+  assert.deepEqual(tela.erros, {})
+  assert.deepEqual(tela.edicao, { cstCofins: '09', aliquotaCofins: '' })
+})
