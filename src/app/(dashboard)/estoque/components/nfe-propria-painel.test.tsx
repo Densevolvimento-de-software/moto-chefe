@@ -970,6 +970,7 @@ test('539: sem número na nota a pergunta "E o número" some e o "O que fazer" f
 const PADRAO_DO_GRUPO = {
   naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '60', aliquotaIcms: '',
   cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '99', aliquotaIpi: '0', ibptFederal: '', ibptEstadual: '',
+  cstIbsCbs: '000', classTribIbsCbs: '000001',
 }
 const tributacaoDoGrupo = (editavel = true) => ({
   padrao: PADRAO_DO_GRUPO, padraoPorDestino: { interno: PADRAO_DO_GRUPO, interestadual: { ...PADRAO_DO_GRUPO, cfop: '6102' } }, origemDaRegra: false, editavel, regime: null,

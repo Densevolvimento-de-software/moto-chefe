@@ -3,21 +3,24 @@ import { parseNumeroBR } from '@/lib/numero-br'
 import { ehObjeto } from '@/lib/objeto'
 import { regimeDoCodigo, type RegimeDoIcms } from './avisos-cadastro'
 import { percentual } from './difal'
+import { classificacaoIbsCbsValida, FRASE_CLASSIFICACAO_IBSCBS_FORMATO, NOME_CLASSIFICACAO_IBSCBS } from './ibscbs'
 import type { TributacaoNota } from './tributacao'
 
 /**
- * Os campos da tributação que quem emite pode mudar só naquela nota (#842, #843, #844, ADR-0031), em grupos: a tela mostra um grupo por aba. Os outros
- * (IBS e CBS) continuam vindo da regra do CNPJ. Puro: a tela confere com a mesma função que o servidor, antes de enviar.
+ * Os campos da tributação que quem emite pode mudar só naquela nota (#842, #843, #844, #851, ADR-0031), em grupos: a tela mostra um grupo por aba.
+ * Do IBS/CBS só o CST e a classificação: a alíquota não existe no MOVA, a Nota Gateway a calcula (D2 da #851). Puro: a tela confere com a mesma
+ * função que o servidor, antes de enviar.
  */
 export const CAMPOS_DO_PRODUTO = ['naturezaOperacao', 'cfop', 'ncm', 'cest', 'origem'] as const satisfies readonly (keyof TributacaoNota)[]
 export const CAMPOS_DO_ICMS = ['cstIcms', 'aliquotaIcms'] as const satisfies readonly (keyof TributacaoNota)[]
 export const CAMPOS_DO_PIS_COFINS = ['cstPis', 'aliquotaPis', 'cstCofins', 'aliquotaCofins'] as const satisfies readonly (keyof TributacaoNota)[]
 export const CAMPOS_DO_IPI_IBPT = ['cstIpi', 'aliquotaIpi', 'ibptFederal', 'ibptEstadual'] as const satisfies readonly (keyof TributacaoNota)[]
-export const CAMPOS_EDITAVEIS = [...CAMPOS_DO_PRODUTO, ...CAMPOS_DO_ICMS, ...CAMPOS_DO_PIS_COFINS, ...CAMPOS_DO_IPI_IBPT] as const
+export const CAMPOS_DO_IBS_CBS = ['cstIbsCbs', 'classTribIbsCbs'] as const satisfies readonly (keyof TributacaoNota)[]
+export const CAMPOS_EDITAVEIS = [...CAMPOS_DO_PRODUTO, ...CAMPOS_DO_ICMS, ...CAMPOS_DO_PIS_COFINS, ...CAMPOS_DO_IPI_IBPT, ...CAMPOS_DO_IBS_CBS] as const
 export type CampoEditavel = (typeof CAMPOS_EDITAVEIS)[number]
 /**
  * Só o que mudou. Campo ausente = a nota leva o padrão; `cest: ''` = a nota sai sem CEST; `aliquotaIcms: ''` (e o mesmo nas outras alíquotas
- * e no IBPT) = sem alíquota; `cstIpi: ''` = "Sem IPI", a nota sai sem o bloco do IPI.
+ * e no IBPT) = sem alíquota; `cstIpi: ''` = "Sem IPI", a nota sai sem o bloco do IPI; `cstIbsCbs: ''` = a nota vai sem o CST do IBS/CBS.
  */
 export type EdicaoTributacao = Partial<Record<CampoEditavel, string>>
 
@@ -29,6 +32,7 @@ export const ROTULO_DO_CAMPO: Record<CampoEditavel, string> = {
   cstIcms: 'Código do ICMS', aliquotaIcms: 'Alíquota do ICMS',
   cstPis: 'CST do PIS', aliquotaPis: 'Alíquota do PIS', cstCofins: 'CST da COFINS', aliquotaCofins: 'Alíquota da COFINS',
   cstIpi: 'CST do IPI', aliquotaIpi: 'Alíquota do IPI', ibptFederal: 'IBPT federal', ibptEstadual: 'IBPT estadual',
+  cstIbsCbs: 'CST do IBS/CBS', classTribIbsCbs: NOME_CLASSIFICACAO_IBSCBS,
 }
 
 export type CodigoIcms = { codigo: string; nome: string; pedeAliquota: boolean }
@@ -200,6 +204,11 @@ const lerCodigo = (tributo: TributoComCodigo) => (texto: string): Campo => {
 /** Tamanho máximo do `natOp` (B04) no XML da NF-e: 1 a 60 caracteres (MOC 7.0). */
 const LIMITE_NATUREZA_OPERACAO = 60
 
+// 3 números, como no único exemplo da doc da NG com CST ("011"); a doc não enuncia o formato. Vazio passa: a nota vai sem CST, que a NG não exige (docs/fiscal/ng-ibscbs.md).
+const CST_IBS_CBS = /^\d{3}$/
+const FRASE_CST_IBS_CBS = `${ROTULO_DO_CAMPO.cstIbsCbs}: use 3 números ou deixe em branco`
+const FRASE_CLASSIFICACAO_IBS_CBS_VAZIA = 'Informe a classificação tributária do IBS/CBS'
+
 const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   naturezaOperacao: t => {
     if (!t) return { ok: false, erro: 'Informe a natureza da operação' }
@@ -227,6 +236,9 @@ const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   aliquotaIpi: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaIpi),
   ibptFederal: t => lerPercentual(t, ROTULO_DO_CAMPO.ibptFederal),
   ibptEstadual: t => lerPercentual(t, ROTULO_DO_CAMPO.ibptEstadual),
+  cstIbsCbs: t => (!t || CST_IBS_CBS.test(t) ? { ok: true, valor: t } : { ok: false, erro: FRASE_CST_IBS_CBS }),
+  // Obrigatória (#907): vazia recusa. O formato é o do cadastro da regra, a mesma função.
+  classTribIbsCbs: t => (classificacaoIbsCbsValida(t) ? { ok: true, valor: t } : { ok: false, erro: t ? FRASE_CLASSIFICACAO_IBSCBS_FORMATO : FRASE_CLASSIFICACAO_IBS_CBS_VAZIA }),
 }
 
 /**
@@ -238,6 +250,7 @@ const TIPO_DO_CAMPO: Record<CampoEditavel, 'texto' | 'percentual'> = {
   naturezaOperacao: 'texto', cfop: 'texto', ncm: 'texto', cest: 'texto', origem: 'texto', cstIcms: 'texto', aliquotaIcms: 'percentual',
   cstPis: 'texto', aliquotaPis: 'percentual', cstCofins: 'texto', aliquotaCofins: 'percentual',
   cstIpi: 'texto', aliquotaIpi: 'percentual', ibptFederal: 'percentual', ibptEstadual: 'percentual',
+  cstIbsCbs: 'texto', classTribIbsCbs: 'texto',
 }
 export const ehPercentual = (campo: CampoEditavel) => TIPO_DO_CAMPO[campo] === 'percentual'
 
@@ -341,14 +354,29 @@ export function conferirTributosComCodigo(
 }
 
 /**
+ * Quem troca só a classificação não leva junto o CST da regra, que foi posto para a classificação antiga (decisão do Luis na #851). A edição
+ * passa a levar o CST vazio, e a nota vai só com a classificação; o CST não é obrigatório (`docs/fiscal/ng-ibscbs.md`). O CST que o pedido
+ * trouxe, igual ou não ao do padrão, fica. Classificação igual à do padrão não é troca. Nunca recusa: cada campo já foi conferido em `lerEdicao`.
+ */
+export function conferirIbsCbs(
+  padrao: Pick<PadraoEditavel, 'classTribIbsCbs'>, edicao: EdicaoTributacao,
+): EdicaoTributacao {
+  const trocou = edicao.classTribIbsCbs !== undefined && edicao.classTribIbsCbs !== padrao.classTribIbsCbs
+  return trocou && edicao.cstIbsCbs === undefined ? { ...edicao, cstIbsCbs: '' } : edicao
+}
+
+/**
  * A edição que a nota leva, conferida na ordem que vale: o ICMS primeiro (`conferirIcms`), depois o código de PIS, COFINS e IPI
- * (`conferirTributosComCodigo`), sobre a edição já conferida. É a edição que vai para `aplicarEdicao` e para o registro do que mudou (#845).
+ * (`conferirTributosComCodigo`) e, no fim, o CST do IBS/CBS (`conferirIbsCbs`), cada um sobre a edição já conferida pelo anterior.
+ * É a edição que vai para `aplicarEdicao` e para o registro do que mudou (#845).
  */
 export function conferirEdicaoDaNota(
   padrao: PadraoEditavel, edicao: EdicaoTributacao, ctx: { exigeDifal: boolean },
 ): { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo: CampoEditavel } {
   const icms = conferirIcms(padrao, edicao, ctx)
-  return icms.ok ? conferirTributosComCodigo(padrao, icms.edicao) : icms
+  if (!icms.ok) return icms
+  const codigos = conferirTributosComCodigo(padrao, icms.edicao)
+  return codigos.ok ? { ok: true, edicao: conferirIbsCbs(padrao, codigos.edicao) } : codigos
 }
 
 /**

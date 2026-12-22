@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
   aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
+  conferirIbsCbs, conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
+import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 
 // Dados fictícios.
 const PADRAO: TributacaoNota = {
@@ -381,7 +382,7 @@ test('ordenarCodigosIcms põe os códigos do regime da empresa primeiro, sem per
 test('lerEdicao lê código e alíquota de PIS, COFINS e IPI e o IBPT, normalizados, e ignora o resto do pedido', () => {
   const pedido = {
     cstPis: '01', aliquotaPis: '1,65', cstCofins: '02', aliquotaCofins: '7,6', cstIpi: '50', aliquotaIpi: ' 5 ',
-    ibptFederal: '13,45', ibptEstadual: '18', aliquotaCbs: '9', cstIbsCbs: '000',
+    ibptFederal: '13,45', ibptEstadual: '18', aliquotaCbs: '9', aliquotaIbs: '1',
   }
   assert.deepEqual(aceita(pedido), {
     cstPis: '01', aliquotaPis: '1.65', cstCofins: '02', aliquotaCofins: '7.6', cstIpi: '50', aliquotaIpi: '5', ibptFederal: '13.45', ibptEstadual: '18',
@@ -456,14 +457,15 @@ test('usoDaAliquota: o código da lista diz se pede, não usa ou aceita a alíqu
   assert.equal(usoDaAliquota('ipi', '52'), 'opcional')
 })
 
-test('padraoEditavel traz os 15 campos, com código, alíquota e IBPT como a regra os dá', () => {
+test('padraoEditavel traz os 17 campos, com código, alíquota, IBPT e IBS/CBS como a regra os dá', () => {
   const padrao = padraoEditavel({ ...PADRAO, ibptFederal: '13.45', ibptEstadual: '18.00' })
-  assert.equal(CAMPOS_EDITAVEIS.length, 15)
+  assert.equal(CAMPOS_EDITAVEIS.length, 17)
   assert.deepEqual(Object.keys(padrao), [...CAMPOS_EDITAVEIS])
   assert.deepEqual(
     [padrao.cstPis, padrao.aliquotaPis, padrao.cstCofins, padrao.aliquotaCofins, padrao.cstIpi, padrao.aliquotaIpi, padrao.ibptFederal, padrao.ibptEstadual],
     ['01', '0.6500', '01', '3.0000', '99', '0', '13.45', '18.00'],
   )
+  assert.deepEqual([padrao.cstIbsCbs, padrao.classTribIbsCbs], ['000', '000001'])
   // Regra sem IPI e sem IBPT: nulo vira vazio, e "Sem IPI" é o vazio.
   const semNada = padraoEditavel({ ...PADRAO, cstIpi: null })
   assert.deepEqual([semNada.cstIpi, semNada.ibptFederal, semNada.ibptEstadual], ['', '', ''])
@@ -618,4 +620,113 @@ test('valorParaTela: a origem com o nome, o campo vazio por extenso e o padrão 
   assert.equal(valorParaTela('aliquotaIcms', '4.5'), '4,5%')
   assert.equal(valorParaTela('aliquotaIcms', ''), 'sem alíquota')
   assert.equal(valorParaTela('aliquotaIcms', null), 'sem alíquota')
+})
+
+// ─── #851 PR1: o CST e a classificação do IBS/CBS entram na lista de campos editáveis (sem alíquota, D2) ─────────────────────
+
+test('lerEdicao lê a classificação do IBS/CBS aparada; vazio e o que não tem 6 números recusam, com a frase e o campo (cenário 1)', () => {
+  assert.deepEqual(aceita({ classTribIbsCbs: '011003' }), { classTribIbsCbs: '011003' })
+  assert.deepEqual(aceita({ classTribIbsCbs: ' 011003 ' }), { classTribIbsCbs: '011003' })
+  const casos: [string, string][] = [
+    ['', 'Informe a classificação tributária do IBS/CBS'],
+    ['   ', 'Informe a classificação tributária do IBS/CBS'],
+    ['12345', FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+    ['0110033', FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+    ['abc', FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+    ['01100a', FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+  ]
+  for (const [classTribIbsCbs, erro] of casos) {
+    const r = recusa({ classTribIbsCbs })
+    assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro, campo: 'classTribIbsCbs' }, JSON.stringify(classTribIbsCbs))
+  }
+  const numero = recusa({ classTribIbsCbs: 11003 })
+  assert.deepEqual({ erro: numero.erro, campo: numero.campo }, { erro: 'Classificação tributária do IBS/CBS: valor inválido, preencha com texto', campo: 'classTribIbsCbs' })
+})
+
+test('lerEdicao lê o CST do IBS/CBS de 3 números ou vazio; o resto recusa, com a frase e o campo (cenário 2)', () => {
+  assert.deepEqual(aceita({ cstIbsCbs: '011' }), { cstIbsCbs: '011' })
+  assert.deepEqual(aceita({ cstIbsCbs: ' 000 ' }), { cstIbsCbs: '000' })
+  assert.deepEqual(aceita({ cstIbsCbs: '' }), { cstIbsCbs: '' })
+  assert.deepEqual(aceita({ cstIbsCbs: '   ' }), { cstIbsCbs: '' })
+  for (const cstIbsCbs of ['1', '01', '0110', 'abc', '01a']) {
+    const r = recusa({ cstIbsCbs })
+    assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro: 'CST do IBS/CBS: use 3 números ou deixe em branco', campo: 'cstIbsCbs' }, cstIbsCbs)
+  }
+  assert.equal(recusa({ cstIbsCbs: 11 }).campo, 'cstIbsCbs')
+})
+
+test('lerEdicao não lê alíquota de IBS nem de CBS: o campo forjado fica de fora e o CST e a classificação passam (cenário 12)', () => {
+  const forjado = { cstIbsCbs: '011', classTribIbsCbs: '011003', aliquotaCbs: '9', aliquotaIbs: '1', aliquotaIbsUf: '1', percentualReducaoAliquota: '60' }
+  assert.deepEqual(aceita(forjado), { cstIbsCbs: '011', classTribIbsCbs: '011003' })
+  assert.ok(!CAMPOS_EDITAVEIS.some(c => /aliquota(Cbs|Ibs)/i.test(c)), 'a lista de campos editáveis não tem alíquota de IBS ou CBS')
+})
+
+test('aplicarEdicao leva o CST e a classificação do IBS/CBS editados, e o CST vazio é "sem CST"', () => {
+  assert.deepEqual(aplicarEdicao(PADRAO, { cstIbsCbs: '011', classTribIbsCbs: '011003' }), { ...PADRAO, cstIbsCbs: '011', classTribIbsCbs: '011003' })
+  assert.deepEqual(aplicarEdicao(PADRAO, { classTribIbsCbs: '200001', cstIbsCbs: '' }), { ...PADRAO, classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('camposMudados e padraoEditavel: CST nulo na regra vale vazio, e editar o CST para vazio não é mudança (cenário 4)', () => {
+  const semCst = { ...PADRAO, cstIbsCbs: null }
+  assert.equal(padraoEditavel(semCst).cstIbsCbs, '')
+  assert.deepEqual(camposMudados(semCst, { cstIbsCbs: '' }), [])
+  assert.deepEqual(camposMudados(semCst, { cstIbsCbs: '011' }), [{ campo: 'cstIbsCbs', de: '', para: '011' }])
+  assert.deepEqual(camposMudados(PADRAO, { cstIbsCbs: '000', classTribIbsCbs: '000001' }), [], 'igual ao padrão não conta')
+  assert.deepEqual(camposMudados(PADRAO, { cstIbsCbs: '', classTribIbsCbs: '200001' }), [
+    { campo: 'cstIbsCbs', de: '000', para: '' },
+    { campo: 'classTribIbsCbs', de: '000001', para: '200001' },
+  ])
+})
+
+// P1 do Luis (21/12): o CST da regra não acompanha a classificação trocada; sem CST no pedido, a edição o leva vazio.
+test('conferirIbsCbs: classificação trocada sem CST no pedido leva o CST vazio (cenário 3)', () => {
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(conferirIbsCbs(padrao, { classTribIbsCbs: '200001' }), { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(conferirIbsCbs(padrao, { cfop: '6102', classTribIbsCbs: '200001' }), { cfop: '6102', classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('conferirIbsCbs: o CST que veio no pedido fica, com a classificação trocada, igual ou vazio (cenário 3)', () => {
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(conferirIbsCbs(padrao, { classTribIbsCbs: '200001', cstIbsCbs: '200' }), { classTribIbsCbs: '200001', cstIbsCbs: '200' })
+  assert.deepEqual(conferirIbsCbs(padrao, { classTribIbsCbs: '200001', cstIbsCbs: '000' }), { classTribIbsCbs: '200001', cstIbsCbs: '000' })
+  assert.deepEqual(conferirIbsCbs(padrao, { classTribIbsCbs: '200001', cstIbsCbs: '' }), { classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('conferirIbsCbs não mexe quando a classificação não mudou: igual ao padrão, só o CST, ou sem IBS/CBS (cenário 3)', () => {
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(conferirIbsCbs(padrao, { classTribIbsCbs: '000001' }), { classTribIbsCbs: '000001' })
+  assert.deepEqual(conferirIbsCbs(padrao, { cstIbsCbs: '200' }), { cstIbsCbs: '200' })
+  assert.deepEqual(conferirIbsCbs(padrao, { cfop: '6102', cstIcms: '40' }), { cfop: '6102', cstIcms: '40' })
+  assert.deepEqual(conferirIbsCbs(padrao, {}), {})
+})
+
+test('conferirIbsCbs não muda a edição recebida, e com a regra sem CST o cartão só mostra a classificação', () => {
+  const padrao = padraoEditavel(PADRAO)
+  const recebida = { classTribIbsCbs: '200001' }
+  conferirIbsCbs(padrao, recebida)
+  assert.deepEqual(recebida, { classTribIbsCbs: '200001' })
+  const semCst = padraoEditavel({ ...PADRAO, cstIbsCbs: null })
+  assert.deepEqual(camposMudados(semCst, conferirIbsCbs(semCst, { classTribIbsCbs: '200001' })), [
+    { campo: 'classTribIbsCbs', de: '000001', para: '200001' },
+  ])
+  // O cartão "de → para" lê a edição conferida: o CST da regra sai "000 → vazio".
+  assert.deepEqual(camposMudados(padrao, conferirIbsCbs(padrao, { classTribIbsCbs: '200001' })), [
+    { campo: 'cstIbsCbs', de: '000', para: '' },
+    { campo: 'classTribIbsCbs', de: '000001', para: '200001' },
+  ])
+})
+
+test('conferirEdicaoDaNota leva o IBS/CBS no fim da cadeia, sobre a edição já conferida do ICMS e dos códigos', () => {
+  const padrao = padraoEditavel(PADRAO)
+  assert.deepEqual(
+    conferirEdicaoDaNota(padrao, { cstIcms: '40', cstPis: '07', classTribIbsCbs: '200001' }, { exigeDifal: false }),
+    { ok: true, edicao: { cstIcms: '40', aliquotaIcms: '', cstPis: '07', aliquotaPis: '', classTribIbsCbs: '200001', cstIbsCbs: '' } },
+  )
+  assert.deepEqual(conferirEdicaoDaNota(padrao, { classTribIbsCbs: '200001', cstIbsCbs: '200' }, { exigeDifal: false }), {
+    ok: true, edicao: { classTribIbsCbs: '200001', cstIbsCbs: '200' },
+  })
+  // O IBS/CBS não recusa nada à parte: o erro que vale continua sendo o do ICMS.
+  assert.deepEqual(conferirEdicaoDaNota(padrao, { cstIcms: '00', aliquotaIcms: '', classTribIbsCbs: '200001' }, { exigeDifal: false }), {
+    ok: false, erro: 'Informe a alíquota do ICMS: o CST 00 pede.', campo: 'aliquotaIcms',
+  })
 })

@@ -12,6 +12,7 @@ import { erroDe, network } from '@/test/nota-gateway-rede'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR, CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
+import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import type { DadosTransporte } from './transporte'
 import type { EntradaDifal } from './difal'
@@ -80,7 +81,11 @@ const DIFAL = { aliquotaInterna: '18', fcp: '2' }
 type RegraTributos = {
   cstPis?: string; aliquotaPis?: string; cstCofins?: string; aliquotaCofins?: string; cstIpi?: string; ibptFederal?: string; ibptEstadual?: string
 }
-type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean; regra?: RegraTributos }
+type Opcoes = {
+  chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean; regra?: RegraTributos
+  /** O CST do IBS/CBS da regra; sem dizer, a regra guarda só a classificação (000001) e o CST fica nulo. */
+  cstIbsCbs?: string
+}
 
 /** Grupo que emite: credencial, empresa, A1 válido e a regra fiscal (CFOP 5102 e 6102, CST 00); a chave só quando pedida. */
 async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
@@ -92,10 +97,10 @@ async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
   const t = o.regra ?? {}
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, aliquota_pis, cst_cofins, aliquota_cofins,
-    cst_ipi, ibpt_federal, ibpt_estadual, class_trib_ibscbs, origem_fixa)
+    cst_ipi, ibpt_federal, ibpt_estadual, cst_ibscbs, class_trib_ibscbs, origem_fixa)
     values (${grupoId}, ${o.natureza ?? 'Venda'}, '5102', '00', '6102', '00', '4.00', ${t.cstPis ?? '49'}, ${t.aliquotaPis ?? null},
     ${t.cstCofins ?? '49'}, ${t.aliquotaCofins ?? null}, ${t.cstIpi ?? null}, ${t.ibptFederal ?? null}, ${t.ibptEstadual ?? null},
-    '000001', ${o.origemFixa ?? null})`)
+    ${o.cstIbsCbs ?? null}, '000001', ${o.origemFixa ?? null})`)
   if (o.chave) await ligarChave(grupoId)
 }
 
@@ -284,6 +289,7 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
   const padrao = {
     naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '',
     cstPis: '49', aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '0', ibptFederal: '', ibptEstadual: '',
+    cstIbsCbs: '', classTribIbsCbs: '000001',
   }
   // Venda dentro do estado: o padrão do destino interno é o próprio padrão; o interestadual vem junto (#847).
   const padraoPorDestino = { interno: padrao, interestadual: { ...padrao, cfop: '6102', aliquotaIcms: '4.00' } }
@@ -716,15 +722,16 @@ test('vendedor com IPI, PIS, COFINS ou IBPT forjado é recusado sem nota; o padr
   assert.deepEqual(tributosDaNota(net.payloads[0]).ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } })
 })
 
-test('a prévia traz os 15 campos do padrão: código, alíquota e IBPT da regra; regra sem IPI vem como "Sem IPI" (cenário 14)', async () => {
+test('a prévia traz os 17 campos do padrão: código, alíquota, IBPT e IBS/CBS da regra; regra sem IPI vem como "Sem IPI" (cenário 14)', async () => {
   network<Payload>()
-  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS, cstIbsCbs: '000' })
   user = f.user
   const comTributos = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(comTributos.ok && comTributos.tributacao)
   assert.deepEqual(comTributos.tributacao.padrao, {
     naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '00', aliquotaIcms: '',
     cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '99', aliquotaIpi: '0', ibptFederal: '13.45', ibptEstadual: '18.00',
+    cstIbsCbs: '000', classTribIbsCbs: '000001',
   })
   const g = await fixture({ chave: true })
   user = g.user
@@ -758,6 +765,107 @@ test('"Tentar de novo" na recusa leva o IPI e o IBPT editados no mesmo id e na m
   assert.equal(payloads[0].id, idExterno)
   const { ipi, ibpt } = tributosDaNota(gravadas[0].payload)
   assert.deepEqual([ipi, ibpt?.percentualFederal, ibpt?.percentualEstadual], [{ situacaoTributaria: '50', porAliquota: { aliquota: 5 } }, 20, 18])
+})
+
+// ─── #851 PR1: CST e classificação do IBS/CBS editáveis (D2: sem alíquota) ────────────────────────────────────────────
+
+const ibsCbsDaNota = (p: Payload) => p.itens[0].impostos.ibsCbs
+const IBS_CBS = { cstIbsCbs: '011', classTribIbsCbs: '011003' }
+const FRASE_CLASSIFICACAO_VAZIA = 'Informe a classificação tributária do IBS/CBS'
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#851 chave ligada: ${papel} edita o CST e a classificação do IBS/CBS; a nota leva os dois, sem alíquota, e a regra fica como estava (cenário 5)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const antes = await fichaERegra(f)
+    const r = await transmitir(f, IBS_CBS)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(ibsCbsDaNota(payloads[0]), { situacaoTributaria: '011', classificacaoTributaria: '011003' })
+    assert.deepEqual((await notas(f))[0].payload, payloads[0])
+    assert.deepEqual(await fichaERegra(f), antes)
+  })
+}
+
+test('#851 a regra com CST 000: só a classificação trocada sai sem CST; com o CST no pedido ele vai; só o CST trocado mantém a classificação (cenário 6)', async () => {
+  const { payloads } = network<Payload>()
+  const obtidas: unknown[] = []
+  for (const edicao of [{ classTribIbsCbs: '200001' }, { classTribIbsCbs: '200001', cstIbsCbs: '200' }, { cstIbsCbs: '200' }]) {
+    const f = await fixture({ chave: true, cstIbsCbs: '000' })
+    user = f.user
+    const r = await transmitir(f, edicao)
+    obtidas.push(r.ok ? ibsCbsDaNota(payloads[payloads.length - 1]) : erroDe(r))
+  }
+  assert.deepEqual(obtidas, [
+    { classificacaoTributaria: '200001' },
+    { situacaoTributaria: '200', classificacaoTributaria: '200001' },
+    { situacaoTributaria: '200', classificacaoTributaria: '000001' },
+  ])
+})
+
+test('#851 sem edição do IBS/CBS a nota leva o CST e a classificação da regra, e a classificação igual à da regra não tira o CST (cenário 11)', async () => {
+  const { payloads } = network<Payload>()
+  for (const edicao of [undefined, { classTribIbsCbs: '000001' }]) {
+    const f = await fixture({ chave: true, cstIbsCbs: '000' })
+    user = f.user
+    assert.equal((await transmitir(f, edicao)).ok, true)
+  }
+  const daRegra = { situacaoTributaria: '000', classificacaoTributaria: '000001' }
+  assert.deepEqual(payloads.map(ibsCbsDaNota), [daRegra, daRegra])
+})
+
+test('#851 classificação vazia ou fora do formato e CST fora de 3 números: recusa com a frase, sem RENAVE, sem nota e sem chamar a NG (cenário 7)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor' })
+  user = f.user
+  const net = network<Payload>()
+  const bloqueios: [object, string][] = [
+    [{ classTribIbsCbs: '' }, FRASE_CLASSIFICACAO_VAZIA],
+    [{ classTribIbsCbs: '   ' }, FRASE_CLASSIFICACAO_VAZIA],
+    [{ classTribIbsCbs: '12345' }, FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+    [{ classTribIbsCbs: 'abc123' }, FRASE_CLASSIFICACAO_IBSCBS_FORMATO],
+    [{ cstIbsCbs: '01' }, 'CST do IBS/CBS: use 3 números ou deixe em branco'],
+    [{ cstIbsCbs: '0110' }, 'CST do IBS/CBS: use 3 números ou deixe em branco'],
+  ]
+  for (const [edicao, frase] of bloqueios) {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
+    assert.equal(erroDe(r), frase, JSON.stringify(edicao))
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+})
+
+test('#851 vendedor com o CST ou a classificação do IBS/CBS forjados é recusado sem nota; o padrão em outro formato não conta e a nota sai (cenário 9)', async () => {
+  const f = await fixture({ chave: true, cstIbsCbs: '000' })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  for (const forjada of [{ classTribIbsCbs: '200001' }, { cstIbsCbs: '200' }, { cstIbsCbs: '' }, { classTribIbsCbs: '' }]) {
+    assert.equal(erroDe(await transmitir(f, forjada)), NEGOU_AO_VENDEDOR, JSON.stringify(forjada))
+  }
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+  const r = await transmitir(f, { classTribIbsCbs: ' 000001 ', cstIbsCbs: '000' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(ibsCbsDaNota(net.payloads[0]), { situacaoTributaria: '000', classificacaoTributaria: '000001' })
+})
+
+test('#851 chave desligada com o CST ou a classificação do IBS/CBS no pedido: recusa com a frase única, sem nota, sem chamar a NG (cenário 10)', async () => {
+  const f = await fixture()
+  user = f.user
+  const net = network<Payload>()
+  for (const edicao of [{ classTribIbsCbs: '200001' }, { cstIbsCbs: '200' }]) assert.equal(erroDe(await transmitir(f, edicao)), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+})
+
+test('#851 "Tentar de novo" na recusa leva o CST e a classificação do IBS/CBS editados no mesmo id e na mesma linha (cenário 14)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const idExterno = await recusar(f)
+  const r = await transmitir(f, IBS_CBS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const gravadas = await notas(f)
+  assert.deepEqual(gravadas.map(n => n.id_externo), [idExterno])
+  assert.equal(payloads[0].id, idExterno)
+  assert.deepEqual(ibsCbsDaNota(gravadas[0].payload), { situacaoTributaria: '011', classificacaoTributaria: '011003' })
 })
 
 /** O que a janela da NF lê para escolher a forma: a chave do grupo que emite, só quando a emissão pelo MOVA está disponível. */
