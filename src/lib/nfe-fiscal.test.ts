@@ -79,6 +79,17 @@ test('emitente ausente devolve campos vazios em vez de quebrar', () => {
   assert.equal(extrairEmitenteDaNfe('<nfeProc></nfeProc>').cnpj, '')
 })
 
+test('normalizarNcm aceita 8 dígitos, com ou sem pontos', () => {
+  assert.deepEqual(normalizarNcm('87116000'), { ok: true, ncm: '87116000' })
+  assert.deepEqual(normalizarNcm(' 8711.60.00 '), { ok: true, ncm: '87116000' })
+})
+
+test('normalizarNcm recusa quantidade de dígitos diferente de 8, com a frase da tela', () => {
+  for (const ncm of ['', '8711600', '871160001']) {
+    assert.deepEqual(normalizarNcm(ncm), { ok: false, error: 'NCM precisa ter 8 dígitos' }, ncm)
+  }
+})
+
 test('normalizarCest aceita 7 dígitos, com ou sem máscara, e vazio vira nulo', () => {
   assert.deepEqual(normalizarCest('2600100'), { ok: true, cest: '2600100' })
   assert.deepEqual(normalizarCest('26.001.00'), { ok: true, cest: '2600100' })

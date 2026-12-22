@@ -405,6 +405,8 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   /** Contador que pediu à SEFAZ a liberação do cancelamento extemporâneo (#176). */
   cancelamentoContador: text('cancelamento_contador'),
   cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
+  /** Só os campos que o envio levou diferentes do padrão (`camposMudados`), lidos por `lerEdicao`; nulo = sem edição. A recusa reabre com eles (#846). */
+  tributacaoEditada: jsonb('tributacao_editada'),
 }, t => [
   foreignKey({ name: 'notas_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])

@@ -52,7 +52,8 @@ export const ehInterestadual = (v: VendaParaDifal) => v.cliente.endereco.uf.toUp
 /** A mesma pergunta para a prévia, a action e o payload: esta venda leva o DIFAL? */
 export const vendaExigeDifal = (v: VendaParaDifal) => exigeDifal({ interestadual: ehInterestadual(v), indicadorIe: v.cliente.indicadorIe })
 
-const percentual = (n: number | null): n is number => n !== null && n >= 0 && n <= 100
+/** Percentual válido: de 0 a 100. A alíquota do DIFAL, o FCP e as alíquotas editáveis da nota leem por aqui. */
+export const percentual = (n: number | null): n is number => n !== null && n >= 0 && n <= 100
 
 /**
  * Lê o que veio do navegador. Devolve um objeto novo com só os dois campos: o resto do que o
@@ -72,7 +73,7 @@ export function validarDifalDigitado(
   const interna = typeof internaBruta === 'string' ? parseNumeroBR(internaBruta) : null
   if (!percentual(interna)) return { ok: false, erro: 'A alíquota interna do estado do comprador precisa ser um número entre 0 e 100.' }
   if (interna < aliquotaInterestadual) {
-    return { ok: false, erro: `A alíquota interna (${interna}%) é menor que a interestadual da regra (${aliquotaInterestadual}%): confira o valor.` }
+    return { ok: false, erro: `A alíquota interna (${interna}%) é menor que a interestadual da nota (${aliquotaInterestadual}%): confira o valor.` }
   }
   const fcp = typeof fcpBruto === 'string' ? (fcpBruto.trim() ? parseNumeroBR(fcpBruto) : 0) : null
   if (!percentual(fcp)) return { ok: false, erro: 'O FCP precisa ser um número entre 0 e 100, ou ficar vazio.' }

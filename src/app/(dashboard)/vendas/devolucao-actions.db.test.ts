@@ -8,7 +8,8 @@ import { cnpjDeTeste, cnpjDoId, semearContaBase, semearSegundoCnpj, semearUsuari
 import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { erroDe } from '@/test/nota-gateway-rede'
-import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import type { DadosVendaMoto, RegraSaida } from '@/lib/notagateway/payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { VENDA_SEM_CLASSIFICACAO_IBSCBS } from '@/lib/notagateway/devolucao'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
@@ -87,7 +88,7 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
     values (${pedidoId}, ${motoId}, ${base.lojaId}, ${admId}, ${admId}, 'Comprador sintético', '35281765043', ${VALOR}, 'pix', '1234') returning id, numero`)
   const notaIdExterno = `mova-orig-${suffix}`
   const chave = '3'.repeat(44)
-  const corpo = payload ?? montarNfeVendaMoto(dadosDaVenda(notaIdExterno), REGRA)
+  const corpo = payload ?? montarNotaComRegra(dadosDaVenda(notaIdExterno), REGRA)
   const notaId = await insertId(sql`insert into notas_fiscais_saida
       (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, data_autorizacao, payload)
     values (${venda.id}, ${venda.numero}, ${base.grupoId}, ${notaIdExterno}, ${ambienteDaNota}, 'Autorizada', '1234', '1', ${chave},
@@ -446,7 +447,7 @@ test('prévia: dados da original, campos iniciais com CFOP vazio e podeEmitir fe
 })
 
 test('NF de venda sem a classificação do IBS/CBS: a prévia já fecha o botão, e transmitir recusa sem gravar nem chamar a NG', async () => {
-  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-sem-classificacao'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-sem-classificacao'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
   logado(f.admId)
   const r = rede(f)
   const previa = await actions.previsualizarDevolucaoAction(f.notaId)
@@ -462,7 +463,7 @@ test('NF de venda sem a classificação do IBS/CBS: a prévia já fecha o botão
 
 // A tela não tem o campo da classificação: uma chamada direta à action com outro valor não pode furar a trava nem trocar o da venda.
 test('pedido forjado com classificação do IBS/CBS numa venda que saiu sem ela: recusa, sem linha nem chamada à NG', async () => {
-  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-sem'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-sem'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
   logado(f.admId)
   const r = rede(f)
   const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
@@ -472,7 +473,7 @@ test('pedido forjado com classificação do IBS/CBS numa venda que saiu sem ela:
 })
 
 test('pedido forjado com outra classificação do IBS/CBS: a nota sai com a da venda', async () => {
-  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-com'), { ...REGRA, classTribIbsCbs: '011003' }))
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-com'), { ...REGRA, classTribIbsCbs: '011003' }))
   logado(f.admId)
   const r = rede(f)
   const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
@@ -483,7 +484,7 @@ test('pedido forjado com outra classificação do IBS/CBS: a nota sai com a da v
 
 // A tela também não tem o campo do CST do IBS/CBS: ele sai só da NF de venda, como a classificação.
 test('pedido forjado com outro CST do IBS/CBS: a nota sai com o CST da venda', async () => {
-  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-cst-com'), { ...REGRA, cstIbsCbs: '200' }))
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-cst-com'), { ...REGRA, cstIbsCbs: '200' }))
   logado(f.admId)
   const r = rede(f)
   const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '410' }))
@@ -493,7 +494,7 @@ test('pedido forjado com outro CST do IBS/CBS: a nota sai com o CST da venda', a
 })
 
 test('venda sem CST do IBS/CBS: o CST do pedido forjado não vai na nota', async () => {
-  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-cst-sem'), { ...REGRA, cstIbsCbs: null }))
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-cst-sem'), { ...REGRA, cstIbsCbs: null }))
   logado(f.admId)
   const r = rede(f)
   const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '410' }))

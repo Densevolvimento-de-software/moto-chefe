@@ -17,7 +17,7 @@ export function DifalForm({ dados, onChange }: Props) {
         <h2 className="font-semibold">ICMS para outro estado (DIFAL)</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Venda para fora do estado, para quem não contribui com ICMS. Informe a alíquota interna do estado do comprador
-          (a contabilidade confirma). A alíquota interestadual vem da regra fiscal do CNPJ que emite a nota.
+          (a contabilidade confirma). A alíquota interestadual é a do ICMS desta nota.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

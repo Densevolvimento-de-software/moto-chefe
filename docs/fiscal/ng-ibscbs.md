@@ -28,3 +28,8 @@ Não confirmado (o suporte está conferindo com o produto, 17/12/2026): se a rej
 - Devolução: a NF de venda sem a classificação não gera devolução pelo MOVA (`validarCampos` e a prévia em `src/lib/notagateway/devolucao.ts`).
 - O CST do IBS/CBS segue opcional na regra (a NG o preenche pela classificação). O MOVA não envia alíquota de IBS/CBS: já está no modo em que a NG calcula.
 - `payload.ts` manda o bloco `ibsCbs` quando a regra tem a classificação; com a regra sempre completa, o bloco sempre vai.
+- Edição na nota (#851, chave `nf_tributacao_editavel`): `cstIbsCbs` e `classTribIbsCbs` estão em `CAMPOS_EDITAVEIS` (`tributacao-editada.ts`).
+  A classificação editada segue obrigatória (vazia ou fora dos 6 números recusa, pela mesma `classificacaoIbsCbsValida`); o CST editado
+  aceita 3 números ou vazio, formato tirado do único exemplo da doc com CST (`"011"`), que não o enuncia. Quem troca só a classificação leva o CST vazio
+  (`conferirIbsCbs`, decisão do Luis, apoiada na resposta do suporte de que o CST não é obrigatório). O MOVA não afirma que o CST seja os 3
+  primeiros números da classificação: a doc só traz um exemplo com CST (`011`/`011003`); o par `000`/`000001` é da regra do MOVA, não da doc. Sem alíquota na edição.

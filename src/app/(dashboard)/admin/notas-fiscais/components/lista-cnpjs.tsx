@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import {
-  lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, SEM_NUMERACAO, seloDaLinha, textoDasFaltas,
+  detalheDasFaltas, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, SEM_NUMERACAO, seloDaLinha, textoDasFaltas,
   type Resumo, type Tom,
 } from './resumo-cnpj'
 import { PainelCnpj } from './painel-cnpj'
@@ -156,7 +156,7 @@ export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }:
                 </SheetTitle>
                 <p className="text-xs text-muted-foreground">{lojasDoCnpj(alvo.cnpj)}</p>
                 <div className="pt-1"><Selo faltas={faltasDoTopo} /></div>
-                {faltasDoTopo.length > 0 && <p className="text-sm text-warning">Falta: {textoDasFaltas(faltasDoTopo)}.</p>}
+                {faltasDoTopo.length > 0 && <p className="text-sm text-warning">{detalheDasFaltas(alvo.cnpj, faltasDoTopo)}</p>}
               </div>
               <SheetClose render={<Button variant="outline" size="sm" />}>Fechar</SheetClose>
             </SheetHeader>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatarCpfCnpj, lerContribuinteIcms, lerDocumentoCliente, mascararCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaDoDocumento, tipoPessoaSeCompleto, titularParaTela, validarDocumento } from './documento'
+import { descricaoDoIcms, formatarCpfCnpj, lerContribuinteIcms, lerDocumentoCliente, mascararCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaDoDocumento, tipoPessoaSeCompleto, titularParaTela, validarDocumento } from './documento'
 
 test('formata CPF e CNPJ pelo comprimento', () => {
   assert.equal(formatarCpfCnpj('12345678901'), '123.456.789-01')
@@ -127,6 +127,14 @@ test('contribuinte guarda a IE só com dígitos; isento e não contribuinte não
 
 test('indicador de ICMS desconhecido é recusado, para não virar dado errado na NF', () => {
   assert.throws(() => lerContribuinteIcms('11222333000181', 'revenda', ''), /contribuinte de ICMS/i)
+})
+
+test('descricaoDoIcms diz como o comprador PJ aparece na venda e na conferência da NF', () => {
+  assert.equal(descricaoDoIcms('contribuinte', '123456'), 'Contribuinte — IE 123456')
+  assert.equal(descricaoDoIcms('contribuinte', null), 'Contribuinte — IE não informada')
+  assert.equal(descricaoDoIcms('isento', null), 'Isenta de inscrição estadual')
+  assert.equal(descricaoDoIcms('nao_contribuinte', null), 'Não contribuinte')
+  assert.equal(descricaoDoIcms(null, null), 'Não contribuinte')
 })
 
 test('titular de uma conta na tela: CPF com as pontas escondidas, CNPJ inteiro e a frase de quando o banco não informou', () => {

@@ -68,6 +68,17 @@ export function seloDaLinha(faltas: readonly string[]): { pronto: boolean; texto
 // As faltas vêm escritas para a frase da recusa da emissão ("sem regra fiscal"); depois de "Falta:" o "sem" sobra.
 export const textoDasFaltas = (faltas: readonly string[]) => emLista(faltas.map(f => f.replace(/^sem /, '')))
 
+/**
+ * A linha do painel que diz o que falta. Com a chave da tributação editável no grupo (#848), a regra fiscal que falta não impede quem edita: a
+ * linha diz o que acontece sem ela. "Sem ela" só quando a regra é a única falta; com outra, "Sem a regra fiscal" deixa claro a qual se refere.
+ * A regra que falta lê-se de `regra`, e não do texto da falta: este arquivo vai ao navegador e `grupo-emissor.ts` importa o banco.
+ */
+export function detalheDasFaltas(c: Pick<LinhaCnpj, 'regra' | 'tributacaoEditavel'>, faltas: readonly string[]): string {
+  const base = `Falta: ${textoDasFaltas(faltas)}.`
+  if (!c.tributacaoEditavel || c.regra) return base
+  return `${base} Sem ${faltas.length === 1 ? 'ela' : 'a regra fiscal'}, a tributação é preenchida a cada nota e o vendedor não emite.`
+}
+
 export function resumoDoGrupo(cnpjs: readonly LinhaCnpj[]): string {
   if (cnpjs.length === 0) return 'Sem CNPJ cadastrado'
   const prontos = cnpjs.filter(c => c.faltas.length === 0).length

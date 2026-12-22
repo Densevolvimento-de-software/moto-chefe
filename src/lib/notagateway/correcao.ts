@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { motosFiscal, vendas } from '@/lib/db/schema'
-import { normalizarCest } from '@/lib/nfe-fiscal'
+import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
 import { codigoRecusa, ehDenegada, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
@@ -60,11 +60,11 @@ export async function gravarCorrecaoDaNf(
 
   let ficha: { ncm: string; cest: string | null } | null = null
   if (correcao.moto) {
-    const ncm = correcao.moto.ncm.replace(/\D/g, '')
-    if (ncm.length !== 8) throw new RecusaUsuario('NCM precisa ter 8 dígitos')
+    const n = normalizarNcm(correcao.moto.ncm)
+    if (!n.ok) throw new RecusaUsuario(n.error)
     const c = normalizarCest(correcao.moto.cest)
     if (!c.ok) throw new RecusaUsuario(c.error)
-    ficha = { ncm, cest: c.cest }
+    ficha = { ncm: n.ncm, cest: c.cest }
   }
   // Documento inválido barra antes de gravar qualquer coisa (ADR-0015).
   const comprador = correcao.comprador ? conferirCompradorDaVenda(correcao.comprador, venda.clienteCpf) : null
