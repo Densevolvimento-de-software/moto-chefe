@@ -3036,6 +3036,7 @@ test('trocar a classificação esvazia o CST na tela com a dica, e o cartão e o
   await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
   assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '', 'o CST da regra era da classificação antiga: a tela o esvazia')
   assert.equal(dicaDe(container, 'cstIbsCbs'), DICA_DO_CST_VAZIO)
+  assert.match(descricaoDoCampo(container, entradaDe(container, 'cstIbsCbs')), new RegExp(DICA_DO_CST_VAZIO), 'o leitor de tela lê a dica ao focar o campo')
   const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
   assert.match(cartao, /2 campos/)
   assert.match(cartao, /CST do IBS\/CBS:\s*000\s*→\s*mudou para\s*vazio/)
@@ -3140,7 +3141,7 @@ test('regra sem CST: o campo nasce vazio com a dica e a nota sai como a regra ma
   assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /1 campo/, 'o CST segue vazio: só a classificação mudou')
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001' })
 })
 
 test('vendedor: a sub-aba IBS/CBS é só leitura, com o CST vazio como "—" e a classificação da regra (cenário 16)', async () => {

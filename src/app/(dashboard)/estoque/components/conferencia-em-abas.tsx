@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
 import {
-  avisosDaTributacao, CAMPOS_DO_ICMS, CAMPOS_DO_PRODUTO, ehPercentual, ORIGENS, PARES_DE_CODIGO, ROTULO_DO_CAMPO, type CampoEditavel,
+  avisosDaTributacao, CAMPOS_DO_IBS_CBS, CAMPOS_DO_ICMS, CAMPOS_DO_PRODUTO, ehPercentual, ORIGENS, PARES_DE_CODIGO, ROTULO_DO_CAMPO, type CampoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
@@ -53,6 +53,7 @@ export const nomeDaAba = (id: AbaId) => ABAS.find(a => a.id === id)?.nome ?? id
 const SUBABAS = [
   { id: 'produto', nome: 'Produto', campos: CAMPOS_DO_PRODUTO },
   { id: 'icms', nome: 'ICMS', campos: CAMPOS_DO_ICMS },
+  { id: 'ibscbs', nome: 'IBS/CBS', campos: CAMPOS_DO_IBS_CBS },
 ] as const satisfies readonly { id: string; nome: string; campos: readonly CampoEditavel[] }[]
 type SubAbaId = (typeof SUBABAS)[number]['id']
 
@@ -275,8 +276,11 @@ export function ConferenciaEmAbas(p: Props) {
   const avisos = avisosDaNota(p)
   const mudancas: Mudanca[] = [
     ...mudados.map(m => {
-      // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar): o "Desfazer" do código o leva junto.
-      const junto = p.edicao.digitado[m.campo] === undefined ? PARES_DE_CODIGO.find(par => par.aliquota === m.campo)?.cst : undefined
+      // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar) ou porque a classificação
+      // do IBS/CBS mudou (o CST que ela esvazia): o "Desfazer" do código, ou da classificação, o leva junto.
+      const junto = p.edicao.digitado[m.campo] === undefined
+        ? (m.campo === 'cstIbsCbs' ? 'classTribIbsCbs' : PARES_DE_CODIGO.find(par => par.aliquota === m.campo)?.cst)
+        : undefined
       return {
         chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, junto, desfazer: junto ? undefined : () => p.edicao.onVoltar(m.campo),
         // O aviso do campo também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
@@ -572,7 +576,8 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, obr
 }) {
   const padrao = tributacao.padrao[campo]
   const digitado = edicao.digitado[campo]
-  const valor = digitado ?? padrao
+  // O que a nota leva quando a pessoa não digitou: o CST do IBS/CBS que a troca da classificação esvaziou não é o da regra.
+  const valor = digitado ?? edicao.leitura.edicao?.[campo] ?? padrao
   const erro = edicao.leitura.erros[campo]
   const mudou = edicao.leitura.mudados.some(m => m.campo === campo)
   const id = `tributacao-${campo}`
@@ -606,9 +611,11 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, obr
         <span id={`${id}-dica`} className={erro ? 'text-destructive' : 'text-muted-foreground'}>
           {erro
             ? erro
-            : mudou
-              ? `${fonteDoPadrao(campo, tributacao.origemDaRegra)}: ${valorParaTela(campo, padrao)}`
-              : campo === 'cest' && !valor.trim() && 'Em branco, a nota sai sem CEST.'}
+            : campo === 'cstIbsCbs' && !valor.trim()
+              ? 'Em branco, a Nota Gateway preenche pela classificação.'
+              : mudou
+                ? `${fonteDoPadrao(campo, tributacao.origemDaRegra)}: ${valorParaTela(campo, padrao)}`
+                : campo === 'cest' && !valor.trim() && 'Em branco, a nota sai sem CEST.'}
         </span>
         {digitado !== undefined && (erro || mudou) && (
           <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={voltar}>Voltar<span className="sr-only"> {rotulo}</span></Button>
