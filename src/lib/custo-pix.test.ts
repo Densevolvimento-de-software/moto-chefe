@@ -1,7 +1,7 @@
 // Custo do PIX (#89): o banco credita o valor do PIX menos a porcentagem do grupo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { avisoDeCustoAlto, coberturaComEstaVenda, creditoDoPix, custoDaForcadaQueConta, custoDoPixForcado, textoDoCustoDaForcada, esperadoComTaxa, custoDoPixRecebido, custoDoPixVinculado, custoPixDoCampo, lerCustoPixTaxa, lerValorRecebido, percentualDoBruto, percentualDoPix } from './custo-pix'
+import { avisoDeCustoAlto, coberturaComEstaVenda, creditoDoPix, custoDaBuscaDePix, custoDaForcadaQueConta, custoDoPixForcado, textoDoCustoDaForcada, esperadoComTaxa, esperadosDoPix, custoDoPixRecebido, custoDoPixVinculado, custoPixDoCampo, lerCustoPixTaxa, lerValorRecebido, percentualDoBruto, percentualDoPix, taxaDoPix, type CustosDoPix } from './custo-pix'
 
 test('crédito de R$ 9.980,00 com 0,20%: o PIX foi de R$ 10.000,00 e custou R$ 20,00', () => {
   assert.deepEqual(custoDoPixRecebido(9980, 0.002), { bruto: 10000, custo: 20 })
@@ -106,6 +106,60 @@ test('avisoDeCustoAlto: acima de 1% avisa com o custo e o do grupo; até 1% não
   assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9900), 0.002), null, 'exatamente 1%')
   assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9899), 0), 'Custo de 1,01% bem acima do custo do PIX do grupo (0,00%). Confira o valor que entrou.')
   assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.002), null)
+})
+
+// #634 PR8b: no fluxo por conta o custo muda de conta para conta; o resto do grupo é o custo do grupo (Precificação).
+const comContas = (doGrupo: number, contas: Record<string, number>, comPix: number[]): CustosDoPix => ({ doGrupo, porConta: new Map(Object.entries(contas)), comPix })
+const foraDoFluxo = (doGrupo: number): CustosDoPix => ({ doGrupo, porConta: null, comPix: [] })
+
+test('taxaDoPix: a da conta do PIX no fluxo por conta; sem linha da conta ou fora do fluxo, a do grupo', () => {
+  const custos = comContas(0.005, { x: 0.002, y: 0 }, [0.002])
+  assert.deepEqual([taxaDoPix(custos, 'x'), taxaDoPix(custos, 'y'), taxaDoPix(custos, 'sem-linha')], [0.002, 0, 0.005])
+  assert.equal(taxaDoPix(foraDoFluxo(0.005), 'x'), 0.005)
+})
+
+test('custoDaBuscaDePix: custo igual nas contas com PIX é o de hoje; diferente tira o esperado e fica o maior custo', () => {
+  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0.002)), { esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: false }, 'fora do fluxo: o do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0)), { esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false }, 'sem custo: como hoje')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, {}, [])), { esperado: 9950, taxa: 0.005, custosDiferentes: false, taxaDasContas: false }, 'no fluxo sem conta com PIX: o do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0.002, n: 0 }, [0.002, 0.002])), { esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: true }, 'a conta com "Não" não conta; a taxa é das contas, não a do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0, z: 0.003 }, [0.002, 0, 0.003])), { esperado: null, taxa: 0.003, custosDiferentes: true, taxaDasContas: true })
+})
+
+test('esperadosDoPix: o crédito de cada conta para um PIX de `valor`; só entra a que difere do esperado do grupo', () => {
+  assert.deepEqual(esperadosDoPix(10000, comContas(0.005, { x: 0.002, y: 0, z: 0.005 }, [])), { doGrupo: 9950, porConta: [['x', 9980], ['y', 10000]] })
+  assert.deepEqual(esperadosDoPix(10000, comContas(0, { x: 0, y: 0 }, [])), { doGrupo: 10000, porConta: [] }, 'tudo sem custo: nenhuma exceção')
+  assert.deepEqual(esperadosDoPix(10000, foraDoFluxo(0.002)), { doGrupo: 9980, porConta: [] })
+})
+
+test('avisoDeCustoAlto com contas de custos diferentes: compara com o maior custo das contas', () => {
+  const diferentes = { custosDiferentes: true, taxaDasContas: true }
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.003, diferentes),
+    'Custo de 40,10% bem acima do maior custo do PIX das contas (0,30%). Confira o valor que entrou.')
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.003, diferentes), null)
+})
+
+// Achado U1 do #1031: a taxa que a busca devolve nem sempre é a do grupo; o aviso nomeia de onde ela veio.
+test('avisoDeCustoAlto: a taxa das contas (iguais entre si, diferente da do grupo) é chamada de custo das contas; a do grupo, do grupo', () => {
+  const dasContas = { custosDiferentes: false, taxaDasContas: true }
+  const doGrupo = { custosDiferentes: false, taxaDasContas: false }
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.002, dasContas),
+    'Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.')
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.005, doGrupo),
+    'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.')
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.002, dasContas), null)
+})
+
+// O que o servidor devolve, fim a fim na lib: contas iguais a 0,2% com o grupo a 0,5% dão o aviso "das contas (0,20%)".
+test('busca e aviso juntos: contas "Sim" iguais a 0,2% com o grupo a 0,5% avisam com o custo das contas; fora do fluxo ou sem conta "Sim", com o do grupo', () => {
+  const aviso = (custos: CustosDoPix) => {
+    const { taxa, custosDiferentes, taxaDasContas } = custoDaBuscaDePix(10000, custos)
+    return avisoDeCustoAlto(custoDoPixForcado(10000, 5990), taxa, { custosDiferentes, taxaDasContas })
+  }
+  assert.equal(aviso(comContas(0.005, { x: 0.002, y: 0.002 }, [0.002, 0.002])),
+    'Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.')
+  assert.equal(aviso(foraDoFluxo(0.005)), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'fora do fluxo')
+  assert.equal(aviso(comContas(0.005, { n: 0 }, [])), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'sem conta "Sim"')
 })
 
 test('percentualDoBruto: pt-BR, uma a duas casas (o custo do PIX costuma ficar abaixo de 0,1%)', () => {

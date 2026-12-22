@@ -59,16 +59,44 @@ export function custoDoPixVinculado(tipoOperacao: string | null, credito: number
 
 /**
  * Os custos do PIX de um grupo (#634): o do grupo e, no fluxo por conta, o de cada conta do mcp.ai. `porConta` é null fora do fluxo,
- * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda.
+ * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda, e `comPix` os
+ * custos das contas com "Sim" que ainda vêm na lista do banco, as que recebem PIX hoje (vazio fora do fluxo). A busca compara só esses: a conta com "Não" guarda 0
+ * por padrão, e a que sumiu da lista não traz mais PIX novo, mesmo que ainda guarde "Sim".
  */
-export type CustosDoPix = { porConta: ReadonlyMap<string, number> | null; doGrupo: number }
+export type CustosDoPix = { doGrupo: number; porConta: ReadonlyMap<string, number> | null; comPix: readonly number[] }
 
 /** O custo de um PIX da conta `contaMcpai`: o da linha dela no fluxo por conta; sem linha (ou fora do fluxo), o do grupo. */
 export const taxaDoPix = (custos: CustosDoPix, contaMcpai: string): number => custos.porConta?.get(contaMcpai) ?? custos.doGrupo
 
-/** Quanto um PIX de `valor` deve creditar no banco com o custo `taxa` do grupo; null se o grupo não tem custo. */
+/** Quanto um PIX de `valor` deve creditar no banco com o custo `taxa`; null se não há custo. */
 export function esperadoComTaxa(valor: number, taxa: number): number | null {
   return taxa > 0 ? creditoDoPix(valor, taxa).entra : null
+}
+
+/**
+ * O que a busca de PIX do alvo devolve do custo (#634, PR8b): `esperado` é o crédito de um PIX de `valor` com o custo único das contas com PIX
+ * (null sem custo); com custos diferentes não há um esperado só, e `taxa` é o maior (o que a tela compara no aviso de custo alto).
+ * `taxaDasContas` diz de onde a `taxa` veio: das contas com "Sim" (que podem ter custo diferente do grupo) ou do grupo (fora do fluxo, ou sem conta com "Sim").
+ */
+export type CustoDaBusca = { esperado: number | null; taxa: number; custosDiferentes: boolean; taxaDasContas: boolean }
+
+export function custoDaBuscaDePix(valor: number, custos: CustosDoPix): CustoDaBusca {
+  const taxaDasContas = custos.comPix.length > 0
+  const taxas = taxaDasContas ? custos.comPix : [custos.doGrupo]
+  const custosDiferentes = new Set(taxas).size > 1
+  const taxa = Math.max(...taxas)
+  return { esperado: custosDiferentes ? null : esperadoComTaxa(valor, taxa), taxa, custosDiferentes, taxaDasContas }
+}
+
+/**
+ * O crédito esperado de um PIX de `valor` em cada conta (PIX sem custo entra inteiro), para a busca no SQL: `doGrupo` vale para as contas sem linha e
+ * `porConta` traz só as que diferem dele, em ordem de linha.
+ */
+export function esperadosDoPix(valor: number, custos: CustosDoPix): { doGrupo: number; porConta: [string, number][] } {
+  const esperado = (taxa: number) => esperadoComTaxa(valor, taxa) ?? valor
+  const doGrupo = esperado(custos.doGrupo)
+  const porConta = [...(custos.porConta ?? [])].map(([conta, taxa]): [string, number] => [conta, esperado(taxa)]).filter(([, e]) => e !== doGrupo)
+  return { doGrupo, porConta }
 }
 
 /** Recusa do forçar de PIX sem um valor que entrou na conta que se possa ler (#92). */
@@ -102,10 +130,11 @@ export const percentualDoBruto = (valor: number, bruto: number) =>
 // Acima disso o custo da forçada costuma ser erro de digitação no valor que entrou (decisão do Luis registrada na #92).
 const CUSTO_ALTO_NA_FORCADA = 0.01
 
-/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. */
-export function avisoDeCustoAlto(custo: CustoDoPix, taxaDoGrupo: number): string | null {
+/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. `busca` diz de onde veio a taxa: o maior custo das contas, o das contas (iguais entre si) ou o do grupo, a referência que o aviso nomeia. */
+export function avisoDeCustoAlto(custo: CustoDoPix, taxa: number, busca: Pick<CustoDaBusca, 'custosDiferentes' | 'taxaDasContas'> = { custosDiferentes: false, taxaDasContas: false }): string | null {
   if (custo.custoPixTaxa <= CUSTO_ALTO_NA_FORCADA) return null
-  return `Custo de ${percentualDoPix(custo.custoPixTaxa)} bem acima do custo do PIX do grupo (${percentualDoPix(taxaDoGrupo)}). Confira o valor que entrou.`
+  const referencia = busca.custosDiferentes ? 'maior custo do PIX das contas' : busca.taxaDasContas ? 'custo do PIX das contas' : 'custo do PIX do grupo'
+  return `Custo de ${percentualDoPix(custo.custoPixTaxa)} bem acima do ${referencia} (${percentualDoPix(taxa)}). Confira o valor que entrou.`
 }
 
 /**
