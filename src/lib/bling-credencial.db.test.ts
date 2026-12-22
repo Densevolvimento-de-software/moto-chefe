@@ -6,13 +6,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { blingConfig, grupos } from '@/lib/db/schema'
+import { cifradoPorOutraChave } from '@/test/cifrado-por-outra-chave'
 import { cnpjDeTeste, semearContaBase, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 const CHAVE = 'a'.repeat(64)
-const OUTRA_CHAVE = 'b'.repeat(64)
 process.env.CERT_MASTER_KEY = CHAVE
 
 type Db = typeof import('@/lib/db')
@@ -42,12 +42,6 @@ const ACESSO = 'acesso-1041'
 const RENOVACAO = 'renovacao-1041'
 const ACESSO_NOVO = 'acesso-novo-1041'
 const RENOVACAO_NOVA = 'renovacao-nova-1041'
-
-/** Cifra como se outra instalação (outra CERT_MASTER_KEY) tivesse gravado: com a chave certa de volta, o pacote não abre. */
-function cifradoPorOutraChave(valor: string): string {
-  process.env.CERT_MASTER_KEY = OUTRA_CHAVE
-  try { return cripto.cifrar(valor) } finally { process.env.CERT_MASTER_KEY = CHAVE }
-}
 
 type Linha = { secret: string; acesso: string; renovacao: string; expirado?: boolean }
 
