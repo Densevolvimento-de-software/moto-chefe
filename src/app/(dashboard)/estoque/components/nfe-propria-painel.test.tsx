@@ -2508,10 +2508,20 @@ test('chave desligada, recusa 678 e 237: a tela de hoje, 678 com a configuraçã
 
 // ─── #843, PR3: o ICMS na sub-aba, ao lado do Produto, dentro da aba Moto e tributação ───────────────────────────────
 // Fixture: a regra interna do CNPJ (CST 60, sem alíquota). `comIcms` troca o que o teste precisa na regra, no regime e na prévia.
+// O servidor só devolve alíquota do ICMS na venda interestadual (`tributacaoDaNota`): com alíquota no padrão a prévia já nasce interestadual,
+// e a alíquota com `resumo.interestadual: false` é um estado que a tela nunca recebe, então o helper o recusa.
 const comIcms = (
   padrao: Partial<ReturnType<typeof tributacaoDoGrupo>['padrao']> = {}, tributacao: { regime?: 'simples' | 'normal' | null; editavel?: boolean } = {},
   previa: Partial<Extract<PreviaNfe, { ok: true }>> = {},
-) => comAbas({ tributacao: { ...tributacaoDoGrupo(tributacao.editavel ?? true), regime: tributacao.regime ?? null, padrao: { ...tributacaoDoGrupo().padrao, ...padrao } }, ...previa })
+) => {
+  const pronta = comAbas({
+    tributacao: { ...tributacaoDoGrupo(tributacao.editavel ?? true), regime: tributacao.regime ?? null, padrao: { ...tributacaoDoGrupo().padrao, ...padrao } },
+    resumo: { ...previaSemRenave.resumo!, interestadual: (padrao.aliquotaIcms ?? '') !== '' },
+    ...previa,
+  })
+  assert.ok(pronta.tributacao?.padrao.aliquotaIcms === '' || pronta.resumo?.interestadual, 'alíquota do ICMS no padrão só existe em venda interestadual')
+  return pronta
+}
 const subAbasDaTributacao = (container: Element) =>
   [...(container.querySelector('[aria-label="Partes da tributação"]')?.querySelectorAll('[role=tab]') ?? [])].map(t => t.textContent?.trim())
 const opcoesDoCodigo = (container: Element) => [...(codigoIcms(container)?.options ?? [])].map(o => o.value)
@@ -2615,7 +2625,7 @@ test('código que não pede alíquota esconde o campo; o 00 o mostra vazio, com 
 })
 
 test('venda com DIFAL: a alíquota aparece em qualquer código, e apagá-la trava o Emitir com a frase do DIFAL (cenário 26)', async () => {
-  const comDifal = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { exigeDifal: true, resumo: { ...previaSemRenave.resumo!, interestadual: true } })
+  const comDifal = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { exigeDifal: true })
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comDifal }
   const { container } = await abrirPainel()
   await irParaIcms(container)
@@ -2628,7 +2638,7 @@ test('venda com DIFAL: a alíquota aparece em qualquer código, e apagá-la trav
 })
 
 test('interestadual sem DIFAL e sem edição: o CST 60 segue levando a alíquota da regra, sem campo para ela, e a sub-aba mostra a alíquota e a base (cenário 26)', async () => {
-  const interestadual = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { resumo: { ...previaSemRenave.resumo!, interestadual: true } })
+  const interestadual = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' })
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => interestadual }
   const { container } = await abrirPainel()
   await irParaIcms(container)
@@ -2678,7 +2688,7 @@ test('trocar o código e manter a alíquota da regra: o pedido leva a alíquota 
 
 test('venda com DIFAL: trocar o código mantendo a alíquota da regra também manda a alíquota (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
-  const comDifal = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { exigeDifal: true, resumo: { ...previaSemRenave.resumo!, interestadual: true } })
+  const comDifal = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { exigeDifal: true })
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comDifal }
   const { container, click } = await abrirPainel()
   await irParaIcms(container)
