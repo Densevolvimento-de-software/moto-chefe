@@ -4,7 +4,7 @@ import { lerEdicao } from '@/lib/notagateway/tributacao-editada'
 import { lerRascunho } from './rascunho-tributacao'
 
 // Dados fictícios.
-const PADRAO = { naturezaOperacao: 'Venda de mercadoria', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '00', aliquotaIcms: '12.00', cstPis: '', aliquotaPis: '', cstCofins: '', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '', ibptFederal: '', ibptEstadual: '' }
+const PADRAO = { naturezaOperacao: 'Venda de mercadoria', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '00', aliquotaIcms: '12.00', cstPis: '', aliquotaPis: '', cstCofins: '', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '', ibptFederal: '', ibptEstadual: '', cstIbsCbs: '', classTribIbsCbs: '' }
 
 test('a alíquota que a conferência da tela aceita é a que o servidor aceita ao ler o pedido enviado', () => {
   for (const digitado of ['1,234', '12,345', '99,999', '12,5', '7']) {
