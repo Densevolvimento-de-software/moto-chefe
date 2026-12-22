@@ -23,7 +23,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, edicaoParaGuardar, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
 import type { RegimeDoIcms } from '@/lib/notagateway/avisos-cadastro'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
@@ -923,9 +923,11 @@ export async function transmitirNfePropriaAction(
 
     const payload = montarNfeVendaMoto({ ...dados, ...(t.difal ? { difal: t.difal } : {}) }, t.nota)
     // O que a nota levou de diferente do padrão deste envio: sai da edição já conferida (a que foi para `aplicarEdicao`), não da que chegou no pedido.
-    // O log (#845) e a coluna da NF (#846) leem a mesma lista; a coluna é o que a recusa devolve ao reabrir.
+    // O log (#845) lista só o que mudou. A coluna da NF (#846) é o que a recusa devolve ao reabrir e o servidor reaplica no reenvio do vendedor:
+    // leva também a alíquota do código trocado, para a edição guardada passar de novo pela conferência.
     const alteracoes = camposMudados(t.padrao, t.edicao)
-    const tributacaoEditada: EdicaoTributacao | null = alteracoes.length ? Object.fromEntries(alteracoes.map(a => [a.campo, a.para])) : null
+    const guardada = edicaoParaGuardar(t.padrao, t.edicao)
+    const tributacaoEditada: EdicaoTributacao | null = semCampo(guardada) ? null : guardada
 
     // A linha da NF e o RENAVE gravam na mesma transação, antes do envio à Nota Gateway: a recusa do
     // índice não deixa RENAVE, e uma falha do RENAVE não deixa NF pendente sem envio (#536).

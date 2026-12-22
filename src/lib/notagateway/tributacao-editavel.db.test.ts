@@ -1475,3 +1475,29 @@ test('#846: coluna que a leitura não aceita mais é ignorada, com o motivo no l
   assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
   assert.ok(erros.mock.callCount() > 0, 'o motivo vai ao log do servidor')
 })
+
+// Achado do bot no PR da #846: o código trocado com a alíquota igual à da regra ("0.65" é o "0.6500" do PIS). A coluna só guardava o código, e o
+// servidor, ao reaplicá-la no reenvio do vendedor, a recusava: o código que pede alíquota, trocado sem ela, não herda a do código antigo.
+const COM_ALIQUOTA_DA_REGRA = [
+  ['PIS', { cstPis: '02', aliquotaPis: '0.65' }, 'pis', { situacaoTributaria: '02', porAliquota: { aliquota: 0.65 } }],
+  ['COFINS', { cstCofins: '02', aliquotaCofins: '3' }, 'cofins', { situacaoTributaria: '02', porAliquota: { aliquota: 3 } }],
+  ['IPI', { cstIpi: '50', aliquotaIpi: '0' }, 'ipi', { situacaoTributaria: '50', porAliquota: { aliquota: 0 } }],
+] as const
+for (const [tributo, edicao, naNota, esperado] of COM_ALIQUOTA_DA_REGRA) {
+  test(`#846: ${tributo} com o código trocado e a alíquota igual à da regra: a coluna guarda a alíquota do par, e o vendedor reenvia a recusa sem ser barrado (achado do bot)`, async () => {
+    const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, edicao)).ok, false)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+    assert.deepEqual((await previaOk(f)).tributacaoAnterior, edicao)
+    // O vendedor não manda a edição: o servidor reaplica a da coluna e a confere de novo, como a administração a enviou.
+    user = await entrar(f, 'vendedor')
+    aceitarNaNg(net)
+    const r = await transmitir(f)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(tributosDaNota(net.payloads[0])[naNota], esperado)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+  })
+}
