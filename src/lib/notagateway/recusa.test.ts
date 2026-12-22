@@ -161,6 +161,32 @@ test('recusa de CFOP junto com a da IE da empresa abre a Tributação e marca a 
   assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, true), { tipo: 'corrigir', abertos: ['tributacao'], empresa: true })
 })
 
+const MOTIVOS_NCM_CEST = ['806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', '471 - Rejeição: NCM', '777 - Rejeição: NCM', '778 - Rejeição: NCM', 'Código: CEST001\r\nDescrição: x', 'Código: NCM001\r\nDescrição: x', 'Código: E008\r\nDescrição: x', 'Código: GW99223\r\nDescrição: x']
+
+test('com a tributação editável, a recusa de NCM ou CEST abre a Tributação, porque a ficha da moto não se corrige pela recusa (#847)', () => {
+  for (const motivo of MOTIVOS_NCM_CEST) {
+    assert.deepEqual(gruposDaRecusa(motivo, false, true), ['tributacao'], motivo)
+    assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, true), { tipo: 'corrigir', abertos: ['tributacao'], empresa: false }, motivo)
+  }
+})
+
+test('sem a tributação editável, a recusa de NCM ou CEST segue no grupo da moto, como hoje (#847)', () => {
+  for (const motivo of MOTIVOS_NCM_CEST) {
+    assert.deepEqual(gruposDaRecusa(motivo), ['moto'], motivo)
+    assert.deepEqual(gruposDaRecusa(motivo, false, false), ['moto'], motivo)
+    assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, false), { tipo: 'corrigir', abertos: ['moto'], empresa: false }, motivo)
+  }
+})
+
+test('o código de barras (891, 892) fica na moto com a chave ligada ou desligada: ele não é da Tributação da nota (#847)', () => {
+  for (const motivo of ['891 - Rejeição: GTIN x NCM', '892 - Rejeição: GTIN x CEST']) {
+    for (const chave of [false, true]) {
+      assert.deepEqual(gruposDaRecusa(motivo, false, chave), ['moto'], `${motivo} chave=${chave}`)
+      assert.deepEqual(telaDaRecusa({ status: 'Negada', motivoStatus: motivo }, false, chave), { tipo: 'corrigir', abertos: ['moto'], empresa: false }, `${motivo} chave=${chave}`)
+    }
+  }
+})
+
 test('o campo que a recusa aponta: CEST, NCM e CFOP; IE da empresa, código sem campo e sem código não apontam nenhum (#847)', () => {
   const campo = campoDaRecusa
   for (const m of ['806 - Rejeição: ICMS-ST sem CEST', '446 - Rejeição: CEST', 'Código: CEST001\r\nDescrição: x']) assert.equal(campo(m), 'cest', m)
