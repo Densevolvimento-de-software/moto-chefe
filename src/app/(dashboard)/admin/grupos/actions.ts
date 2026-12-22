@@ -229,6 +229,11 @@ function lerDadosDaEmpresa(c: Record<string, unknown>): DadosDaEmpresa {
 const pedeMexerNaUrlOuNosIds = (d: Pick<GrupoInput, 'mcpaiEndpointUrl' | 'mcpaiRemover' | 'mcpaiContasPix'>) =>
   pedeMexerNaChaveMcp(d) || d.mcpaiContasPix !== undefined
 
+/** Grupo que lê o Open Finance por conta (chave ligada e conversão feita) não tem a URL e os IDs mexidos pelo Editar grupo: recusa. Só lê a chave e o marcador se o pedido mexe neles. */
+async function recusarUrlEIdsDaPagina(leitor: Parameters<typeof grupoConvertido>[0], grupoId: string, dados: Pick<GrupoInput, 'mcpaiEndpointUrl' | 'mcpaiRemover' | 'mcpaiContasPix'>) {
+  if (pedeMexerNaUrlOuNosIds(dados) && await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) && await grupoConvertido(leitor, grupoId)) throw new RecusaUsuario(FRASE_URL_E_IDS_NA_PAGINA)
+}
+
 function lerCnpjsEditados(brutos: unknown): { id: string; dados: DadosDaEmpresa }[] {
   if (!Array.isArray(brutos)) throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
   return brutos.map((c: Record<string, unknown> | null) => {
@@ -263,7 +268,7 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
   if (!existe) throw new RecusaUsuario('Grupo não encontrado')
   // Grupo que lê o Open Finance por conta: a URL e os IDs do PIX são da página dele, e a tela nem os manda. Pedido que os traz (tela de antes da conversão, ou
   // forjado) é recusado inteiro, antes de qualquer consulta de fora (Mercado Pago). Ler a chave e o marcador só se o pedido mexe neles.
-  if (pedeMexerNaUrlOuNosIds(dados) && await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, id) && await grupoConvertido(db, id)) throw new RecusaUsuario(FRASE_URL_E_IDS_NA_PAGINA)
+  await recusarUrlEIdsDaPagina(db, id, dados)
   // CNPJ novo só com a chave de vários CNPJs ligada para este grupo. Lida antes da transação, como em criarLoja; esconder o botão não protege nada (#891).
   if (cnpjNovo && !(await liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, id))) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
 
@@ -281,6 +286,9 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
   await db.transaction(async tx => {
     // Tranca o grupo e só então lê os CNPJs: o que outra gravação criou enquanto este pedido esperava já conta (achado do Unblocked no #828).
     const grupo = await travarGrupo(tx, id)
+    // A conferência de antes vale só até a consulta ao Mercado Pago (segundos): outro Admin Geral pode converter o grupo nesse meio, e a URL e os IDs deste
+    // pedido gravariam num grupo convertido. Com o grupo trancado a conversão não muda mais, então confere de novo, como o `converterGrupo`.
+    await recusarUrlEIdsDaPagina(tx, grupo.id, dados)
     // Conta que outro grupo já tem em "Sim" no PIX não entra pelos IDs: os PIX dela se dividiriam entre os dois (L3). Recusa o Salvar inteiro.
     if (idsPix.ids !== undefined) {
       const outroGrupo = await grupoComSimNosIds(tx, grupo.id, idsPix.ids)

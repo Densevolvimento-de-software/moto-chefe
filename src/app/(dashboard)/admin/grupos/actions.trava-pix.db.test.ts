@@ -521,6 +521,33 @@ test('grupo convertido com a chave: o pedido do diálogo novo (sem URL, remoçã
   assert.deepEqual(await idsDoGrupo(h.grupoId), ['conta-a', 'conta-b'])
 })
 
+test('a conversão acontece durante a consulta ao Mercado Pago: o Salvar com URL e IDs recusa dentro da transação, e nada grava', async () => {
+  const h = await comUrlEIds('h')
+  const urlAntes = await urlGuardada(h.grupoId)
+  comoAdmin(h)
+  const token = `APP_USR-${randomUUID()}-${randomUUID()}`
+  const mpTokenAntes = process.env.MP_ACCESS_TOKEN
+  delete process.env.MP_ACCESS_TOKEN
+  // A consulta ao Mercado Pago é a única espera entre a conferência de antes e a transação: é nela que outro Admin Geral converte o grupo.
+  globalThis.fetch = (async () => {
+    await converterGrupoNaBase(db, h)
+    return { ok: true, status: 200, json: async () => ({ id: 987654321, nickname: 'LOJA FICTICIA', tags: ['normal'] }) } as Response
+  }) as typeof fetch
+
+  try {
+    await comAChaveLigada(async () => {
+      assert.deepEqual(await editar(h.grupoId, { nome: 'Nome que não grava', mpToken: token, mcpaiContasPix: 'conta-c' }), recusa(FRASE_NA_PAGINA))
+    })
+  } finally {
+    globalThis.fetch = (async () => { throw new Error('o Editar grupo não fala com a rede neste teste') }) as typeof fetch
+    if (mpTokenAntes !== undefined) process.env.MP_ACCESS_TOKEN = mpTokenAntes
+  }
+  assert.equal(await urlGuardada(h.grupoId), urlAntes)
+  assert.deepEqual(await idsDoGrupo(h.grupoId), ['conta-a', 'conta-b'])
+  assert.equal(await nomeDoGrupo(h.grupoId), h.grupoNome)
+  assert.equal((await execRows(sql`select 1 from mercadopago_config where grupo_id = ${h.grupoId}`)).length, 0)
+})
+
 test('grupo convertido sem URL própria (a chave ligada): a mesma recusa, e a URL só entra pela página', async () => {
   const h = await comUrlEIds('h')
   await converterGrupoNaBase(db, h)
