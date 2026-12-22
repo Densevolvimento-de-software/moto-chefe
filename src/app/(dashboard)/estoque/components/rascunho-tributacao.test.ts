@@ -58,7 +58,7 @@ test('código que não usa alíquota: a nota leva a alíquota vazia, o cartão m
   const tela = lerRascunho({ cstPis: '07', cstIpi: '53' }, COM_TRIBUTOS, SEM_DIFAL)
   assert.deepEqual(tela.edicao, { cstPis: '07', aliquotaPis: '', cstIpi: '53', aliquotaIpi: '' })
   assert.deepEqual(tela.mudados.map(m => m.campo), ['cstPis', 'aliquotaPis', 'cstIpi', 'aliquotaIpi'])
-  assert.deepEqual(tela.aliquotasEscondidas, ['aliquotaPis', 'aliquotaIpi'])
+  assert.deepEqual(tela.aliquotasEscondidas, ['aliquotaIcms', 'aliquotaPis', 'aliquotaIpi'], 'o ICMS 60 do padrão também não usa alíquota')
 })
 
 test('alíquota digitada num código que a nota deixa de usar não vale e não trava', () => {

@@ -21,7 +21,7 @@ import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
-import { ORIGENS, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
+import { ORIGENS, PARES_DE_CODIGO, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
@@ -222,8 +222,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setConferido(false)
   }
 
+  // Voltar ao código da regra leva a alíquota digitada para outro código junto: a que sobrasse era de um código que a nota já não leva.
   function voltarTributacao(campo: CampoEditavel) {
-    setRascunho(r => { const resto = { ...r }; delete resto[campo]; return resto })
+    const doPar = PARES_DE_CODIGO.find(par => par.cst === campo)?.aliquota
+    setRascunho(r => { const resto = { ...r }; delete resto[campo]; if (doPar) delete resto[doPar]; return resto })
     setConferido(false)
   }
 

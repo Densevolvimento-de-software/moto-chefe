@@ -27,20 +27,24 @@ mapear(['veiculo'], '841 842 843')
 
 /**
  * O campo da tributação que a recusa aponta, para a tela levar o foco até ele (#847). Código sem campo (ou que não é de tributação): nulo.
+ * GW3331 e GW0901 recusam a tributação de ICMS, GW3332 a de PIS e GW3333 a de COFINS (frases abaixo): o foco vai ao código do imposto.
  * 891 e 892 (GTIN x NCM, GTIN x CEST): o MOVA não manda GTIN, então o que se troca é o NCM ou o CEST.
  */
 const CAMPO_DA_RECUSA = new Map<string, CampoEditavel>(([
   ['cest', '806 446 892 CEST001'],
   ['ncm', '471 777 778 891 NCM001 E008 GW99223'],
   ['cfop', '678 518 GW7324 CFOP001 523 732 733'],
+  ['cstIcms', 'GW3331 GW0901'],
+  ['cstPis', 'GW3332'],
+  ['cstCofins', 'GW3333'],
 ] as const).flatMap(([campo, codigos]) => codigos.split(' ').map(c => [c, campo] as const)))
 
 /**
- * As recusas que a Tributação da nota corrige: as de CEST, NCM e CFOP (com campo) e as de código de imposto (frase de ICMS, PIS
- * ou COFINS acima). Com a tributação editável, o grupo delas (`empresa` ou `moto`) vira `tributacao`: NCM e CEST valem só para a
- * nota e o servidor não deixa corrigir a ficha pela recusa. IE e regime da empresa seguem na configuração.
+ * As recusas que a Tributação da nota corrige: as que apontam um campo dela (CEST, NCM, CFOP e o código de ICMS, PIS ou COFINS). Com a
+ * tributação editável, o grupo delas (`empresa` ou `moto`) vira `tributacao`: NCM e CEST valem só para a nota e o servidor não deixa
+ * corrigir a ficha pela recusa. IE e regime da empresa seguem na configuração.
  */
-const DA_TRIBUTACAO = new Set([...CAMPO_DA_RECUSA.keys(), ...'GW3331 GW0901 GW3332 GW3333'.split(' ')])
+const DA_TRIBUTACAO = new Set(CAMPO_DA_RECUSA.keys())
 
 const naTributacao = (grupos: GrupoCorrecao[]): GrupoCorrecao[] => grupos.map(g => (g === 'empresa' || g === 'moto' ? 'tributacao' : g))
 
