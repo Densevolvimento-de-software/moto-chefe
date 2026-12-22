@@ -26,6 +26,7 @@ import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { db } from '../src/lib/db'
 import { sql } from 'drizzle-orm'
+import { lerSegredo } from '../src/lib/cripto'
 
 const args = process.argv.slice(2)
 const valor = (nome: string, padrao = '') => {
@@ -55,7 +56,7 @@ async function main() {
     console.error('Access token do Bling vencido. Abra /admin (Bling NF-e) para renovar e rode de novo.')
     process.exit(1)
   }
-  const token = cfg.access_token as string
+  const token = lerSegredo(cfg.access_token)
 
   const api = async (p: string) => {
     const res = await fetch(`${API}${p}`, {

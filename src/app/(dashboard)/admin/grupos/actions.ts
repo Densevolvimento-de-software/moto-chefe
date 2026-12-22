@@ -7,7 +7,7 @@ import { moverGrupo, previaMoverGrupo } from '@/lib/mover-grupo'
 import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
 import { getUsuarioLogado } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
-import { decifrar } from '@/lib/cripto'
+import { cifrar, decifrar } from '@/lib/cripto'
 import { cifrarChaveMcp, pedeMexerNaChaveMcp } from '@/lib/chave-mcp'
 import { credencialMcpDoGrupoPorId, resumirEndpoint } from '@/lib/mcpai-credencial'
 import { rotulosDasContasDaChave } from '@/lib/mcpai'
@@ -170,7 +170,9 @@ function lerTextosDoBling(dados: Pick<GrupoInput, 'blingClientId' | 'blingClient
     if (typeof bruto !== 'string') throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
     return bruto.trim() || null
   }
-  return { id: texto(dados.blingClientId), secret: texto(dados.blingClientSecret) }
+  const secret = texto(dados.blingClientSecret)
+  // O Secret sai daqui já cifrado, como a chave do mcp.ai: o Novo e o Editar gravam o mesmo valor, e o texto puro nunca chega ao banco.
+  return { id: texto(dados.blingClientId), secret: secret === null ? null : cifrar(secret) }
 }
 
 /**
