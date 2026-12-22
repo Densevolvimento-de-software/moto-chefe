@@ -2,15 +2,15 @@
 // conta a conta, pela URL própria do grupo. Só banco e a liberação: a leitura do extrato e a gravação de cada sync ficam com ele.
 import { db } from '@/lib/db'
 import { grupos, openFinanceContas } from '@/lib/db/schema'
-import { and, eq, inArray, lte } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, lte } from 'drizzle-orm'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { soDigitosDoc } from '@/lib/documento'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
-import type { ContaDaUrl } from '@/lib/mcpai'
-import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
+import type { ContaDaUrl, TelaPorConta } from '@/lib/mcpai'
+import { ChaveDoGrupoNaoAbreError, credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { guardarLeitura, listarContasDoGrupo } from '@/lib/open-finance-contas'
-import { linhasDaLeitura } from '@/lib/open-finance-leitura'
+import { linhasDaLeitura, titularesPorConexao } from '@/lib/open-finance-leitura'
 import { avisosDaLoja, podeAvisar, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-finance-por-conta'
 import { grupoConvertido, titularDeOutraRede, travasEmBoolean } from '@/lib/open-finance-respostas'
 
@@ -53,6 +53,11 @@ async function guardarListaDoSync(grupo: GrupoComConta, vivas: readonly ContaDaU
   await guardarLeitura({ grupoId: grupo.id, url, linhas: lida.linhas, leituraEm, tiposLidos: TIPOS_DA_LISTA_BANK })
 }
 
+/** As linhas guardadas das contas da lista ao vivo, só deste grupo E desta Conta (a mesma conta do mcp.ai pode ter linha em outro grupo). Só lê. */
+const linhasGuardadasDasVivas = (grupo: GrupoComConta, vivas: readonly ContaDaUrl[]) => db.select().from(openFinanceContas).where(and(
+  eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), inArray(openFinanceContas.contaMcpai, vivas.map(v => v.id)),
+))
+
 /** A linha guardada de uma conta da lista ao vivo, com o que o sync decide a partir do titular. */
 type ContaGuardadaDoSync = typeof openFinanceContas.$inferSelect & SituacaoDaConta
 
@@ -65,9 +70,7 @@ type ContaGuardadaDoSync = typeof openFinanceContas.$inferSelect & SituacaoDaCon
 export async function contasGuardadasDoSync(grupo: GrupoComConta, vivas: readonly ContaDaUrl[], pergunta: 'pix' | 'despesa', origem: OrigemDaLista): Promise<ContaGuardadaDoSync[]> {
   if (vivas.length === 0) return []
   await guardarListaDoSync(grupo, vivas, origem)
-  const guardadas = await db.select().from(openFinanceContas).where(and(
-    eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), inArray(openFinanceContas.contaMcpai, vivas.map(v => v.id)),
-  ))
+  const guardadas = await linhasGuardadasDasVivas(grupo, vivas)
 
   const aoVivo = new Map(vivas.map(v => [v.id, soDigitosDoc(v.taxNumber) || null]))
   const contas: ContaGuardadaDoSync[] = []
@@ -80,14 +83,70 @@ export async function contasGuardadasDoSync(grupo: GrupoComConta, vivas: readonl
   return contas
 }
 
+/** O titular guardado das contas bancárias (corrente e poupança) de cada conexão dos cartões da lista, só deste grupo E desta Conta, também das que a lista ao vivo não traz mais. Só lê. */
+async function titularesGuardadosPorConexao(grupo: GrupoComConta, vivas: readonly ContaDaUrl[]): Promise<Map<string, string[]>> {
+  const conexoes = [...new Set(vivas.flatMap(c => c.tipo === 'CREDIT' && c.item_id ? [c.item_id] : []))]
+  const porConexao = new Map<string, string[]>()
+  if (conexoes.length === 0) return porConexao
+  const linhas = await db.select({ conexao: openFinanceContas.itemMcpai, titular: openFinanceContas.titularDocumento }).from(openFinanceContas).where(and(
+    eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
+    inArray(openFinanceContas.itemMcpai, conexoes), inArray(openFinanceContas.tipo, TIPOS_DA_LISTA_BANK), isNotNull(openFinanceContas.titularDocumento),
+  ))
+  for (const { conexao, titular } of linhas) if (conexao && titular) porConexao.set(conexao, [...porConexao.get(conexao) ?? [], titular])
+  return porConexao
+}
+
+/**
+ * O que Bancos e Cartões escondem da lista ao vivo no fluxo por conta (#634, PR7): a conta ou o cartão cujo titular é loja de OUTRA Rede, o que o banco manda agora ou o que ficou
+ * guardado (o banco nem sempre o manda). Do cartão vale o titular de toda conta bancária da mesma conexão, ao vivo e guardado: com dois titulares e um de outra Rede, some (falha
+ * fechada, onde `linhasDaLeitura` deixa o titular vazio). As respostas de PIX e Despesas não entram: conta com "Não" aparece. Só lê: a conta nova é anotada pelo sync de PIX e Despesas, não por Bancos nem Cartões.
+ */
+export async function ocultarDaLoja(grupo: GrupoComConta, vivas: readonly ContaDaUrl[]): Promise<ReadonlySet<string>> {
+  const ocultas = new Set<string>()
+  if (vivas.length === 0) return ocultas
+  const guardado = new Map((await linhasGuardadasDasVivas(grupo, vivas)).map(l => [l.contaMcpai, l.titularDocumento]))
+  const daConexao = titularesPorConexao(vivas)
+  const guardadoDaConexao = await titularesGuardadosPorConexao(grupo, vivas)
+  // Uma consulta por documento: as 6 a 10 contas de um grupo repetem poucos titulares.
+  const deOutraRede = new Map<string, boolean>()
+  const outraRede = async (documento: string) => {
+    if (!deOutraRede.has(documento)) deOutraRede.set(documento, await titularDeOutraRede(db, grupo.contaId, documento))
+    return deOutraRede.get(documento)
+  }
+  for (const c of vivas) {
+    const conexao = c.item_id ?? ''
+    const titulares = [guardado.get(c.id), ...(c.tipo === 'CREDIT' ? [...daConexao.get(conexao) ?? [], ...guardadoDaConexao.get(conexao) ?? []] : [soDigitosDoc(c.taxNumber)])]
+    for (const t of titulares) {
+      if (t && await outraRede(t)) {
+        ocultas.add(c.id)
+        break
+      }
+    }
+  }
+  return ocultas
+}
+
+/**
+ * Bancos e Cartões no fluxo por conta: a URL própria, pela mesma decisão do PIX, de Despesas e dos avisos (`urlDoSyncPorConta`), e quem esconder; null se o grupo está fora
+ * do fluxo e a tela fica como era. A decisão e o `ocultar` leem o banco dentro do `try` da busca, que devolve a mensagem do erro à tela: o erro do banco sai só como a frase
+ * genérica (o do Drizzle traz o SQL e o titular), e o log leva o nome do erro sob a `etiqueta` da tela. A chave que não abre segue com a mensagem dela (`semDetalheDoBanco`).
+ */
+export async function telaPorConta(grupo: GrupoComConta, etiqueta: string): Promise<TelaPorConta | null> {
+  const frase = 'Erro ao ler as contas do grupo'
+  const url = await semDetalheDoBanco(etiqueta, frase, () => urlDoSyncPorConta(grupo.id))
+  return url ? { url, ocultar: vivas => semDetalheDoBanco(etiqueta, frase, () => ocultarDaLoja(grupo, vivas)) } : null
+}
+
 /**
  * Erro de banco dentro da leitura do mcp.ai: `listarTransacoesBrutas` devolve a mensagem do erro como `erro`, que a rota manda à tela, e a do Drizzle traz o SQL
- * e os parâmetros (conta, titular, pagador). Daqui sai só a frase; o log leva o nome do erro, sob a etiqueta do sync que chamou.
+ * e os parâmetros (conta, titular, pagador). Daqui sai só a frase; o log leva o nome do erro, sob a etiqueta do sync que chamou. Só passa como está o erro feito para a tela
+ * (`ChaveDoGrupoNaoAbreError`: a mensagem dele manda cadastrar a chave de novo e não traz a chave).
  */
 export async function semDetalheDoBanco<T>(etiqueta: string, frase: string, fazer: () => Promise<T>): Promise<T> {
   try {
     return await fazer()
   } catch (e) {
+    if (e instanceof ChaveDoGrupoNaoAbreError) throw e
     console.error(etiqueta, frase, e instanceof Error ? e.name : 'desconhecido')
     throw new Error(frase)
   }

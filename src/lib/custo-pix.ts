@@ -57,9 +57,80 @@ export function custoDoPixVinculado(tipoOperacao: string | null, credito: number
   return { valorBruto: bruto, custoPix: custo, custoPixTaxa: taxa }
 }
 
-/** Quanto um PIX de `valor` deve creditar no banco com o custo `taxa` do grupo; null se o grupo não tem custo. */
+/** A conta com "Sim" no PIX que ainda vem na lista do banco: o banco e o final para a pessoa reconhecer (nunca o número inteiro) e o custo que ela guarda. */
+export type ContaComPix = { banco: string; final: string | null; taxa: number }
+
+/**
+ * Os custos do PIX de um grupo (#634): o do grupo e, no fluxo por conta, o de cada conta do mcp.ai. `porConta` é null fora do fluxo,
+ * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda, e `comPix` as
+ * contas que `contaEntraNoPix` aceita (corrente com "Sim", presente na lista do banco, respondida e de titular que não é de outra Rede), as que recebem PIX hoje (vazio fora do fluxo). A busca e o Simulador olham só essas: a conta com "Não" guarda 0
+ * por padrão, e a que sumiu da lista não traz mais PIX novo, mesmo que ainda guarde "Sim".
+ */
+export type CustosDoPix = { doGrupo: number; porConta: ReadonlyMap<string, number> | null; comPix: readonly ContaComPix[] }
+
+/** O custo de um PIX da conta `contaMcpai`: o da linha dela no fluxo por conta; sem linha (ou fora do fluxo), o do grupo. */
+export const taxaDoPix = (custos: CustosDoPix, contaMcpai: string): number => custos.porConta?.get(contaMcpai) ?? custos.doGrupo
+
+/** Quanto um PIX de `valor` deve creditar no banco com o custo `taxa`; null se não há custo. */
 export function esperadoComTaxa(valor: number, taxa: number): number | null {
   return taxa > 0 ? creditoDoPix(valor, taxa).entra : null
+}
+
+/**
+ * O que a busca de PIX do alvo devolve do custo (#634, PR8b): `esperado` é o crédito de um PIX de `valor` com o custo único das contas com PIX
+ * (null sem custo); com custos diferentes não há um esperado só, e `taxa` é o maior (o que a tela compara no aviso de custo alto).
+ * `taxaDasContas` diz de onde a `taxa` veio: das contas com "Sim" (que podem ter custo diferente do grupo) ou do grupo (fora do fluxo, ou sem conta com "Sim").
+ */
+export type CustoDaBusca = { esperado: number | null; taxa: number; custosDiferentes: boolean; taxaDasContas: boolean }
+
+/**
+ * Os custos que valem para o PIX de um grupo (#634): os das contas com "Sim" ou, sem nenhuma (ou fora do fluxo), o do grupo. `diferentes` diz que não há um custo só.
+ * É a decisão de "custos diferentes" da busca da Conciliação e do Simulador, para as duas telas nunca divergirem.
+ */
+export function taxasQueValem(custos: CustosDoPix): { taxas: readonly number[]; dasContas: boolean; diferentes: boolean } {
+  const dasContas = custos.comPix.length > 0
+  const taxas = dasContas ? custos.comPix.map(c => c.taxa) : [custos.doGrupo]
+  return { taxas, dasContas, diferentes: new Set(taxas).size > 1 }
+}
+
+export function custoDaBuscaDePix(valor: number, custos: CustosDoPix): CustoDaBusca {
+  const { taxas, dasContas: taxaDasContas, diferentes: custosDiferentes } = taxasQueValem(custos)
+  const taxa = Math.max(...taxas)
+  return { esperado: custosDiferentes ? null : esperadoComTaxa(valor, taxa), taxa, custosDiferentes, taxaDasContas }
+}
+
+/** O "final 1234" da conta guardada, ou null sem final (nula ou vazia): o aviso da loja e o rótulo do Simulador montam o nome da conta com ele, sem inventar o pedaço que falta. */
+export const finalDaConta = (c: { final: string | null }): string | null => (c.final ? `final ${c.final}` : null)
+
+/** O que o Simulador mostra do custo do PIX (#634, PR9): um custo só (sem pergunta) ou, com custos diferentes, as contas para a loja dizer em qual o PIX vai cair. */
+export type PixDoSimulador = { taxa: number } | { contas: readonly { rotulo: string; taxa: number }[] }
+
+const porBanco = (a: ContaComPix, b: ContaComPix) =>
+  a.banco.localeCompare(b.banco, 'pt-BR') || (a.final ?? '').localeCompare(b.final ?? '') || a.taxa - b.taxa
+
+/**
+ * Fora do fluxo, sem conta com "Sim" ou com um custo só (mesmo diferente do grupo): esse custo, sem pergunta. Com custos diferentes: uma opção por conta, pelo banco, com o final e o custo
+ * primeiro e o banco por último (o campo fechado corta o fim). Nunca o custo do grupo, o número inteiro da conta ou o id dela no mcp.ai.
+ */
+export function pixDoSimulador(custos: CustosDoPix): PixDoSimulador {
+  const { taxas, diferentes } = taxasQueValem(custos)
+  if (!diferentes) return { taxa: taxas[0] }
+  const contas = [...custos.comPix].sort(porBanco).map(c => ({
+    rotulo: [finalDaConta(c), `custo ${percentualDoPix(c.taxa)}`, c.banco].filter(Boolean).join(' · '),
+    taxa: c.taxa,
+  }))
+  return { contas }
+}
+
+/**
+ * O crédito esperado de um PIX de `valor` em cada conta (PIX sem custo entra inteiro), para a busca no SQL: `doGrupo` vale para as contas sem linha e
+ * `porConta` traz só as que diferem dele, em ordem de linha.
+ */
+export function esperadosDoPix(valor: number, custos: CustosDoPix): { doGrupo: number; porConta: [string, number][] } {
+  const esperado = (taxa: number) => esperadoComTaxa(valor, taxa) ?? valor
+  const doGrupo = esperado(custos.doGrupo)
+  const porConta = [...(custos.porConta ?? [])].map(([conta, taxa]): [string, number] => [conta, esperado(taxa)]).filter(([, e]) => e !== doGrupo)
+  return { doGrupo, porConta }
 }
 
 /** Recusa do forçar de PIX sem um valor que entrou na conta que se possa ler (#92). */
@@ -93,10 +164,11 @@ export const percentualDoBruto = (valor: number, bruto: number) =>
 // Acima disso o custo da forçada costuma ser erro de digitação no valor que entrou (decisão do Luis registrada na #92).
 const CUSTO_ALTO_NA_FORCADA = 0.01
 
-/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. */
-export function avisoDeCustoAlto(custo: CustoDoPix, taxaDoGrupo: number): string | null {
+/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. `busca` diz de onde veio a taxa: o maior custo das contas, o das contas (iguais entre si) ou o do grupo, a referência que o aviso nomeia. */
+export function avisoDeCustoAlto(custo: CustoDoPix, taxa: number, busca: Pick<CustoDaBusca, 'custosDiferentes' | 'taxaDasContas'> = { custosDiferentes: false, taxaDasContas: false }): string | null {
   if (custo.custoPixTaxa <= CUSTO_ALTO_NA_FORCADA) return null
-  return `Custo de ${percentualDoPix(custo.custoPixTaxa)} bem acima do custo do PIX do grupo (${percentualDoPix(taxaDoGrupo)}). Confira o valor que entrou.`
+  const referencia = busca.custosDiferentes ? 'maior custo do PIX das contas' : busca.taxaDasContas ? 'custo do PIX das contas' : 'custo do PIX do grupo'
+  return `Custo de ${percentualDoPix(custo.custoPixTaxa)} bem acima do ${referencia} (${percentualDoPix(taxa)}). Confira o valor que entrou.`
 }
 
 /**

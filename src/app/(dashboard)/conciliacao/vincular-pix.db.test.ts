@@ -5,7 +5,12 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { type Base, cnpjDeTeste, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cifrar } from '@/lib/cripto'
+import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
+import { type Base, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { converterGrupoNaBase, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { semearContaComAlvos, semearCustoPixDoGrupo, semearPixRecebido, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS, type AlvoConciliacao } from '@/lib/conciliacao-alvo'
 import { sessaoDe, type Sessao } from '@/test/sessao'
@@ -13,11 +18,14 @@ import { sessaoDe, type Sessao } from '@/test/sessao'
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let execRows: Db['execRows']
 let actions: typeof import('./actions')
+let pixMcp: typeof import('../pix-mcp/actions')
+let soltarTrava: () => Promise<void>
 let usuario: Sessao
 let grupoAtivoNoCookie: string | null = null
 
@@ -30,9 +38,15 @@ const headersMock = mock.module('next/headers', {
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./actions')
+  pixMcp = await import('../pix-mcp/actions')
+  soltarTrava = await travarChaveDeTeste()
 })
-afterEach(() => { grupoAtivoNoCookie = null })
+afterEach(async () => {
+  grupoAtivoNoCookie = null
+  await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
+})
 after(async () => {
+  await soltarTrava()
   authMock.restore(); cacheMock.restore(); headersMock.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
@@ -343,5 +357,287 @@ test('busca de PIX para o alvo: vendedor e mecânico recebem Sem permissão', as
   for (const papel of ['vendedor', 'mecanico']) {
     usuario = await sessao(a, papel)
     await assert.rejects(actions.buscarPixParaOAlvo({ tipo: 'moto', id: a.alvos.moto }, 1000), /Sem permissão/, papel)
+  }
+})
+
+// ─── Custo do PIX por conta (#634, PR8a): no grupo no fluxo por conta, o vínculo grava o custo da conta do PIX ───────
+
+const novaContaDoMcpai = () => `cx-${randomUUID()}`
+// Os três cantos do fluxo (`grupoNoFluxoPorConta`): chave ligada, conversão feita e URL própria gravada; cada um se tira para provar o "como hoje".
+async function noFluxo(g: Pick<Base, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) {
+  if (tira !== 'chave') await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'todos')
+  if (tira !== 'conversao') await converterGrupoNaBase(db, g)
+  if (tira !== 'url') await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`)} where id = ${g.grupoId}`)
+}
+// Conta do grupo com PIX "Sim" e o custo dela (fração como texto: '0.002' = 0,20%).
+const contaComCusto = (g: Pick<Base, 'grupoId' | 'contaId'>, custo: string, o: SementeDaConta = {}) => {
+  const contaMcpai = novaContaDoMcpai()
+  return semearLinha(db, g, contaMcpai, { pix: true, pixCustoTaxa: custo, ...o }).then(() => contaMcpai)
+}
+const pixDaConta = (grupoId: string, contaId: string, valor: number, tipoOperacao?: string | null) => semearPixRecebido(db, grupoId, { valor, contaId, tipoOperacao })
+const ligar = async (pix: string, a: { alvos: Record<'moto' | 'os' | 'peca', string> }, tipo: 'moto' | 'os' | 'peca' = 'moto') =>
+  assert.equal((await actions.vincularPixAlvoAction(pix, { tipo, id: a.alvos[tipo] })).ok, true, `liga ${tipo}`)
+const SEM_CUSTO_NO_CREDITO = (credito: string) => ({ valor_bruto: credito, custo_pix: '0.00', custo_pix_taxa: '0.000000' })
+// Crédito de R$ 9.980 com custo de 0,20%: o PIX foi de R$ 10.000. Crédito de R$ 9.970 a 0,30%, de R$ 9.990 a 0,10% e de R$ 9.950 a 0,50% também.
+const A_020 = COM_CUSTO
+const A_030 = { valor_bruto: '10000.00', custo_pix: '30.00', custo_pix_taxa: '0.003000' }
+const A_010 = { valor_bruto: '10000.00', custo_pix: '10.00', custo_pix_taxa: '0.001000' }
+const A_050 = { valor_bruto: '10000.00', custo_pix: '50.00', custo_pix_taxa: '0.005000' }
+
+test('grupo no fluxo: o vínculo grava o custo da conta do PIX, não o do grupo, nos 3 alvos', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const [x, y] = [await contaComCusto(a, '0.002'), await contaComCusto(a, '0')]
+  usuario = await sessao(a, 'aux_adm')
+  for (const tipo of TIPOS) {
+    const pixX = await pixDaConta(a.grupoId, x, 9980)
+    await ligar(pixX, a, tipo)
+    assert.deepEqual(await custoDe(pixX), A_020, `conta com 0,20%: ${tipo}`)
+    const pixY = await pixDaConta(a.grupoId, y, 10000)
+    await ligar(pixY, a, tipo)
+    assert.deepEqual(await custoDe(pixY), SEM_CUSTO_NO_CREDITO('10000.00'), `conta sem custo: ${tipo}`)
+  }
+})
+
+test('grupo no fluxo: ligar pela /pix-mcp (pelo número da OS) também grava o custo da conta', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  usuario = await sessao(a, 'aux_adm')
+  const [{ numero }] = await execRows(sql`select numero from ordens_servico where id = ${a.alvos.os}`) as { numero: number }[]
+  const pix = await pixDaConta(a.grupoId, x, 9980)
+  assert.equal((await pixMcp.lancarCorrespondenciaAction(pix, 'os', String(numero))).ok, true)
+  assert.deepEqual(await custoDe(pix), A_020)
+})
+
+test('grupo no fluxo: conta com "Não" e conta que sumiu da lista gravam o custo guardado nelas', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const nao = await contaComCusto(a, '0.003', { pix: false })
+  const sumida = await contaComCusto(a, '0.001', { ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  usuario = await sessao(a, 'aux_adm')
+  const pixNao = await pixDaConta(a.grupoId, nao, 9970)
+  const pixSumida = await pixDaConta(a.grupoId, sumida, 9990)
+  await ligar(pixNao, a)
+  await ligar(pixSumida, a, 'os')
+  assert.deepEqual(await custoDe(pixNao), A_030)
+  assert.deepEqual(await custoDe(pixSumida), A_010)
+})
+
+test('grupo no fluxo: PIX de conta sem linha guardada grava o custo do grupo', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  await contaComCusto(a, '0.002')
+  usuario = await sessao(a, 'aux_adm')
+  const pix = await pixDaConta(a.grupoId, novaContaDoMcpai(), 9950)
+  await ligar(pix, a)
+  assert.deepEqual(await custoDe(pix), A_050)
+})
+
+test('mudar o custo da conta vale só para os vínculos novos: o já ligado guarda o da época, e ligar de novo grava o atual', async () => {
+  const a = await contaComAlvos()
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  usuario = await sessao(a, 'aux_adm')
+  const antigo = await pixDaConta(a.grupoId, x, 9980)
+  await ligar(antigo, a)
+  await db.execute(sql`update open_finance_contas set pix_custo_taxa = 0.003 where grupo_id = ${a.grupoId} and conta_mcpai = ${x}`)
+  const novo = await pixDaConta(a.grupoId, x, 9970)
+  await ligar(novo, a)
+  assert.deepEqual(await custoDe(novo), A_030, 'vínculo novo: o custo atual')
+  assert.deepEqual(await custoDe(antigo), A_020, 'vínculo antigo: o custo da época')
+  assert.equal((await actions.desvincularPixAlvoAction(antigo)).ok, true)
+  await ligar(antigo, a)
+  assert.deepEqual(await custoDe(antigo), { valor_bruto: '10010.03', custo_pix: '30.03', custo_pix_taxa: '0.003000' }, 'desvinculado e ligado de novo: o custo atual')
+})
+
+test('fora do fluxo (chave desligada, grupo não convertido ou sem URL própria): custo do grupo, como hoje, mesmo com linha de custo diferente', async () => {
+  for (const tira of ['chave', 'conversao', 'url'] as const) {
+    const a = await contaComAlvos()
+    await custoDoGrupo(a.grupoId, 0.005)
+    await noFluxo(a, tira)
+    const x = await contaComCusto(a, '0.002')
+    usuario = await sessao(a, 'aux_adm')
+    const pix = await pixDaConta(a.grupoId, x, 9950)
+    await ligar(pix, a)
+    assert.deepEqual(await custoDe(pix), A_050, `sem ${tira}`)
+  }
+})
+
+test('isolamento: a mesma conta do mcp.ai em outro grupo da Conta e na Conta B não muda o custo do PIX do grupo ativo', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  const outro = await semearGrupo(db, a.contaId, { prefixo: 'VP90', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const b = await contaComAlvos()
+  // A mesma conta do mcp.ai com outro custo no outro grupo e na Conta B, e uma linha de outra conta só lá: nada disso chega ao grupo ativo.
+  await semearLinha(db, { grupoId: outro.grupoId, contaId: a.contaId }, x, { pix: false, pixCustoTaxa: '0.010' })
+  await semearLinha(db, b, x, { pix: false, pixCustoTaxa: '0.020' })
+  const soDeFora = novaContaDoMcpai()
+  await semearLinha(db, { grupoId: outro.grupoId, contaId: a.contaId }, soDeFora, { pix: false, pixCustoTaxa: '0.010' })
+  await semearLinha(db, b, soDeFora, { pix: false, pixCustoTaxa: '0.020' })
+  usuario = await sessao(a, 'aux_adm')
+  const pix = await pixDaConta(a.grupoId, x, 9980)
+  const pixDeFora = await pixDaConta(a.grupoId, soDeFora, 9950)
+  await ligar(pix, a)
+  await ligar(pixDeFora, a, 'os')
+  assert.deepEqual(await custoDe(pix), A_020, 'a linha do grupo ativo')
+  assert.deepEqual(await custoDe(pixDeFora), A_050, 'sem linha no grupo ativo: custo do grupo, nunca o da linha de fora')
+  assert.deepEqual(await execRows(sql`select pix_custo_taxa from open_finance_contas where conta_mcpai = ${x} and grupo_id <> ${a.grupoId} order by pix_custo_taxa`),
+    [{ pix_custo_taxa: '0.010000' }, { pix_custo_taxa: '0.020000' }], 'as linhas de fora seguem como estavam')
+})
+
+test('grupo no fluxo: PIX interno não grava custo; TED e linha sem tipo gravam o crédito inteiro mesmo na conta com custo', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  usuario = await sessao(a, 'aux_adm')
+  const interno = await pixDaConta(a.grupoId, x, 9980)
+  assert.equal((await pixMcp.lancarCorrespondenciaAction(interno, 'interna', '')).ok, true)
+  assert.deepEqual(await custoDe(interno), SEM_CUSTO)
+  for (const tipoOperacao of ['TED', null]) {
+    const pix = await pixDaConta(a.grupoId, x, 9980, tipoOperacao)
+    await ligar(pix, a, 'peca')
+    assert.deepEqual(await custoDe(pix), SEM_CUSTO_NO_CREDITO('9980.00'), String(tipoOperacao))
+  }
+})
+
+test('Conta B: PIX da Conta A, com o grupo da A no fluxo, recebe a mesma frase do inexistente, e nada grava', async () => {
+  const a = await contaComAlvos()
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  const pix = await pixDaConta(a.grupoId, x, 9980)
+  const b = await contaComAlvos()
+  usuario = await sessao(b, 'aux_adm')
+  assert.deepEqual(await actions.vincularPixAlvoAction(pix, { tipo: 'moto', id: b.alvos.moto }), PIX_NAO_ENCONTRADO)
+  assert.deepEqual(await custoDe(pix), SEM_CUSTO)
+  assert.deepEqual(await vinculoDe(pix), LIVRE)
+})
+
+// ─── Custo do PIX por conta (#634, PR8b): a busca do PIX do alvo procura pelo esperado de cada conta ───────────────
+
+const idsDe = (l: { id: string }[]) => l.map(p => p.id).sort()
+const ALVO_DA_BUSCA = (a: { alvos: Record<'moto' | 'os' | 'peca', string> }) => ({ tipo: 'moto' as const, id: a.alvos.moto })
+
+test('busca no fluxo: cada PIX é procurado pelo esperado da sua conta, não pelo do grupo', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.002)
+  await noFluxo(a)
+  const [x, y] = [await contaComCusto(a, '0.002'), await contaComCusto(a, '0')]
+  usuario = await sessao(a, 'aux_adm')
+  const deX = await pixDaConta(a.grupoId, x, 9980)
+  const deY = await pixDaConta(a.grupoId, y, 10000)
+  const yComOEsperadoDeX = await pixDaConta(a.grupoId, y, 9980)
+  const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
+  assert.deepEqual(idsDe(r.pix), [deX, deY].sort(), 'o 9.980 da conta com custo e o 10.000 da conta sem custo; não o 9.980 da conta sem custo')
+  assert.ok(!idsDe(r.pix).includes(yComOEsperadoDeX))
+})
+
+test('busca no fluxo: TED e linha sem tipo pelo valor cheio; conta sem linha pelo custo do grupo; conta com "Não" e conta que sumiu pelo custo guardado', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  const nao = await contaComCusto(a, '0.003', { pix: false })
+  const sumida = await contaComCusto(a, '0.001', { ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  const semLinha = novaContaDoMcpai()
+  usuario = await sessao(a, 'aux_adm')
+  const achados = [
+    await pixDaConta(a.grupoId, x, 9980), await pixDaConta(a.grupoId, nao, 9970), await pixDaConta(a.grupoId, sumida, 9990), await pixDaConta(a.grupoId, semLinha, 9950),
+    await pixDaConta(a.grupoId, x, 10000, 'TED'), await pixDaConta(a.grupoId, x, 10000, null),
+  ]
+  // O esperado de uma conta não serve às outras, e a TED e a linha sem tipo não têm custo.
+  for (const [conta, valor, tipo] of [[x, 9970], [nao, 9980], [sumida, 9980], [semLinha, 9980], [x, 9980, 'TED'], [x, 9980, null]] as [string, number, (string | null)?][]) {
+    await pixDaConta(a.grupoId, conta, valor, tipo)
+  }
+  const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
+  assert.deepEqual(idsDe(r.pix), achados.sort())
+})
+
+test('busca no fluxo: o que volta à tela é o de hoje quando as contas com PIX têm o mesmo custo, e custos diferentes tiram o esperado', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  usuario = await sessao(a, 'aux_adm')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas] }
+  assert.deepEqual(await resumo(), [9950, 0.005, false, false], 'nenhuma conta com PIX: o custo do grupo, como hoje')
+  await contaComCusto(a, '0.002')
+  await contaComCusto(a, '0.003', { pix: false })
+  await contaComCusto(a, '0', { pix: false })
+  assert.deepEqual(await resumo(), [9980, 0.002, false, true], 'o custo da única conta com PIX (0,2%, não o 0,5% do grupo); as contas com "Não" não contam')
+  await contaComCusto(a, '0.004', { ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  assert.deepEqual(await resumo(), [9980, 0.002, false, true], 'a conta sumida ainda com "Sim" não decide: nem tira o esperado único nem entra no maior custo')
+  await contaComCusto(a, '0.001')
+  assert.deepEqual(await resumo(), [null, 0.002, true, true], 'contas com PIX de custo diferente: sem esperado único, e o maior custo')
+})
+
+// C1 da r1 do PR9: a Conciliação e o Simulador decidem "custos diferentes" pela regra do sync (`contaEntraNoPix`): poupança e cartão com "Sim" guardado não recebem PIX.
+test('busca no fluxo: conta com "Sim" que deixou de ser corrente (poupança, cartão) não decide "custos diferentes"', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  usuario = await sessao(a, 'aux_adm')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes] }
+  await contaComCusto(a, '0.002')
+  await contaComCusto(a, '0.003', { tipo: 'poupanca' })
+  await contaComCusto(a, '0.001', { tipo: 'cartao' })
+  assert.deepEqual(await resumo(), [9980, 0.002, false], 'só a corrente decide: o custo único é o dela')
+  await contaComCusto(a, '0.004')
+  assert.deepEqual(await resumo(), [null, 0.004, true], 'duas correntes com custo diferente: aí sim')
+})
+
+// T4 do PR9: a conta com "Sim" cujo titular é loja de outra Rede não recebe PIX (o sync a tira), e então não decide "custos diferentes".
+test('busca no fluxo: conta com "Sim" de titular de loja de outra Rede não conta; titular de loja da própria Rede ou sem titular conta', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  usuario = await sessao(a, 'aux_adm')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes] }
+  await contaComCusto(a, '0.002')
+  const b = await contaComAlvos()
+  const cnpjDeOutraRede = await cnpjDoId(db, await cnpjIdDoGrupo(db, b.grupoId))
+  await contaComCusto(a, '0.001', { titularDocumento: cnpjDeOutraRede })
+  assert.deepEqual(await resumo(), [9980, 0.002, false], 'a conta de titular de outra Rede fica de fora: o custo único é o da outra conta')
+  await contaComCusto(a, '0.003', { titularDocumento: await cnpjDoId(db, await cnpjIdDoGrupo(db, a.grupoId)) })
+  assert.deepEqual(await resumo(), [null, 0.003, true], 'titular de loja da própria Rede entra, e os custos passam a ser diferentes')
+})
+
+test('busca no fluxo: a mesma conta do mcp.ai na Conta B não muda o esperado, e o alvo de fora do grupo ativo não lista PIX', async () => {
+  const a = await contaComAlvos()
+  await noFluxo(a)
+  const x = await contaComCusto(a, '0.002')
+  const b = await contaComAlvos()
+  await noFluxo(b)
+  await semearLinha(db, b, x, { pix: false, pixCustoTaxa: '0.020' })
+  const deB = await pixDaConta(b.grupoId, x, 9800)
+  const deA = await pixDaConta(a.grupoId, x, 9980)
+  usuario = await sessao(a, 'aux_adm')
+  const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
+  assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas, idsDe(r.pix)], [9980, 0.002, false, true, [deA]])
+  assert.ok(!idsDe(r.pix).includes(deB))
+  for (const alvo of [{ tipo: 'moto', id: b.alvos.moto }, { tipo: 'os', id: randomUUID() }] as AlvoConciliacao[]) {
+    const fora = await actions.buscarPixParaOAlvo(alvo, 10000)
+    assert.deepEqual([fora.noGrupoAtivo, fora.pix], [false, []], JSON.stringify(alvo))
+  }
+})
+
+test('busca fora do fluxo (chave desligada, grupo não convertido ou sem URL própria): o esperado do grupo, como hoje, mesmo com linha de custo diferente', async () => {
+  for (const tira of ['chave', 'conversao', 'url'] as const) {
+    const a = await contaComAlvos()
+    await custoDoGrupo(a.grupoId, 0.005)
+    await noFluxo(a, tira)
+    const x = await contaComCusto(a, '0.002')
+    await contaComCusto(a, '0')
+    usuario = await sessao(a, 'aux_adm')
+    const doGrupo = await pixDaConta(a.grupoId, x, 9950)
+    await pixDaConta(a.grupoId, x, 9980)
+    const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
+    assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas, idsDe(r.pix)], [9950, 0.005, false, false, [doGrupo]], `sem ${tira}`)
   }
 })

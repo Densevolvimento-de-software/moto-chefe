@@ -1,10 +1,10 @@
 import type { ContaBancaria, ContaDeOutroCnpj } from '@/lib/mcpai'
 import { moeda } from '@/lib/moeda'
 import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
-import { formatarCpfCnpj } from '@/lib/documento'
+import { titularParaTela } from '@/lib/documento'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
-// Um card por conta. Na conta de outro CNPJ (#577), o CNPJ do titular (o mcp.ai não devolve o nome); sem ele, a frase (#918).
+// Um card por conta. Na conta de outro titular (#577), o documento dele (o mcp.ai não devolve o nome): CNPJ, CPF escondido nas pontas, ou a frase (#918).
 export function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
   return (
     <Card>
@@ -12,9 +12,7 @@ export function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
         <CardTitle className="text-base">{c.banco}</CardTitle>
         <p className="text-xs text-muted-foreground">Conta Corrente — {c.numero}</p>
         {'cnpj' in c && (
-          <p className="text-xs text-muted-foreground">
-            {c.cnpj ? `CNPJ ${formatarCpfCnpj(c.cnpj)}` : 'Titular não informado pelo banco'}
-          </p>
+          <p className="text-xs text-muted-foreground">{titularParaTela(c.cnpj)}</p>
         )}
       </CardHeader>
       <CardContent>
