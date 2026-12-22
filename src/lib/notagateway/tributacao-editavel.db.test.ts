@@ -886,6 +886,35 @@ test('#847 chave ligada: "Editar CEST" numa moto sem venda também recusa, pelo 
   assert.deepEqual(await rows(sql`select cest from motos_fiscal where moto_id = ${desligada.motoId}`), [{ cest: CINCO.cest }])
 })
 
+/** Moto sem venda, comprada por `entrada` (outro grupo da Conta, #552) e guardada na loja de `daLoja`: quem emite é o grupo que comprou. */
+async function motoSemVendaComprada(f: Cenario, entrada: { grupoId: string }, daLoja: { lojaId: string }) {
+  await semVenda(f)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set loja_id = ${daLoja.lojaId}, grupo_entrada_id = ${entrada.grupoId},
+    cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+  user = { ...f.user, lojaId: daLoja.lojaId }
+}
+
+test('#847, #552: moto sem venda comprada por grupo com a chave e guardada em loja de grupo sem ela: "Editar CEST" e "Salvar ficha" recusam, a ficha fica como estava (cenário 8b)', async () => {
+  const f = await fixture()
+  const compradora = await outroGrupo(f.contaId, { chave: true })
+  await motoSemVendaComprada(f, compradora, f)
+  const antes = await fichaERegra(f)
+  assert.deepEqual(await actions.salvarCestMotoAction(f.motoId, CINCO.cest), { ok: false, error: CEST_SO_NA_NOTA })
+  assert.deepEqual(await actions.salvarFichaMotoAction(f.motoId, FICHA_NOVA), { ok: false, error: FICHA_JA_EXISTE })
+  assert.deepEqual(await fichaERegra(f), antes)
+})
+
+test('#847, #552, o inverso: moto sem venda comprada por grupo sem a chave e guardada em loja de grupo com ela: "Editar CEST" e "Salvar ficha" gravam como hoje (cenário 8b)', async () => {
+  const f = await fixture()
+  const guardadora = await outroGrupo(f.contaId, { chave: true })
+  await motoSemVendaComprada(f, f, guardadora)
+  assert.deepEqual(await actions.salvarCestMotoAction(f.motoId, CINCO.cest), { ok: true })
+  assert.deepEqual(await rows(sql`select cest from motos_fiscal where moto_id = ${f.motoId}`), [{ cest: CINCO.cest }])
+  assert.deepEqual(await actions.salvarFichaMotoAction(f.motoId, FICHA_NOVA), { ok: true })
+  assert.deepEqual(await rows(sql`select ncm from motos_fiscal where moto_id = ${f.motoId}`), [{ ncm: '87119000' }])
+})
+
 test('#847 chave ligada: "Salvar ficha" numa moto que já tem ficha recusa e a ficha fica como estava, com ou sem venda (cenário 9)', async () => {
   const comVenda = await fixture({ chave: true })
   const sem = await fixture({ chave: true })
