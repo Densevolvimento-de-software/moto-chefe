@@ -1658,7 +1658,7 @@ test('CFOP 5 numa venda para outro estado: avisa no campo e no cartão e deixa e
   })
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => interestadual }
   const { container, click } = await abrirPainel()
-  const aviso = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./
+  const aviso = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\. A nota sai como operação interna e o DIFAL não entra nela\. Confira com o contador\./
   await irPara(container, 'Moto e tributação')
   assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', aviso, 'o padrão da regra combina com o destino')
   await editarTrib(container, 'cfop', '5102')
@@ -1822,7 +1822,7 @@ test('CFOP com aviso: o aviso entra no aria-describedby do campo, junto com a di
   await irPara(container, 'Moto e tributação')
   assert.doesNotMatch(descricaoDe('cfop'), /CFOP 5 é de operação/, 'o padrão da regra combina com o destino: nada a avisar')
   await editarTrib(container, 'cfop', '5102')
-  assert.match(descricaoDe('cfop'), /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./, 'quem edita o CFOP ouve o aviso no campo')
+  assert.match(descricaoDe('cfop'), /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\. A nota sai como operação interna e o DIFAL não entra nela\. Confira com o contador\./, 'quem edita o CFOP ouve o aviso no campo')
   assert.match(descricaoDe('cfop'), /Na regra: 6108/, 'a dica do padrão também descreve o campo')
   assert.doesNotMatch(descricaoDe('cfop'), /Voltar/, 'o texto do botão "Voltar", que mora ao lado da dica, não entra na descrição do campo')
   assert.doesNotMatch(descricaoDe('ncm'), /CFOP 5/, 'o aviso é só do campo CFOP')
@@ -2592,7 +2592,7 @@ test('recusa de código de imposto (GW3331): abre a Tributação e o foco vai ao
 
 const interestadualDoGrupo = { ...PADRAO_DO_GRUPO, cfop: '6102', cstIcms: '00', aliquotaIcms: '12' }
 const tributacaoDeDoisDestinos = () => ({ ...tributacaoDoGrupo(), padraoPorDestino: { interno: PADRAO_DO_GRUPO, interestadual: interestadualDoGrupo } })
-const AVISO_CFOP_5_FORA_DO_ESTADO = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./
+const AVISO_CFOP_5_FORA_DO_ESTADO = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\. A nota sai como operação interna e o DIFAL não entra nela\. Confira com o contador\./
 
 test('recusa 237 com a UF trocada: o CFOP, o CST e o aviso seguem o destino do comprador em correção, e o reenvio leva a edição contra esse padrão (cenário 14)', async () => {
   const chamadas = registrarReenvios()

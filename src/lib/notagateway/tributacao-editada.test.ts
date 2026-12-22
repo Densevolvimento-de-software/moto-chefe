@@ -292,9 +292,13 @@ const CONTEXTO = { interestadual: false, regime: null, icmsEditado: false } as c
 const todosOsAvisos = (t: Parameters<typeof avisosDaTributacao>[0], ctx: Parameters<typeof avisosDaTributacao>[1]) =>
   CAMPOS_EDITAVEIS.flatMap(campo => avisosDaTributacao(t, ctx)[campo] ?? [])
 
-test('avisosDaTributacao avisa CFOP 5 com comprador de outro estado e CFOP 6 com comprador do mesmo estado', () => {
-  assert.equal(todosOsAvisos({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: true }).length, 1)
-  assert.equal(todosOsAvisos({ ...SEM_AVISO, cfop: '6102' }, { ...CONTEXTO, interestadual: false }).length, 1)
+test('avisosDaTributacao avisa CFOP 5 com comprador de outro estado e CFOP 6 com comprador do mesmo estado, com o que a #850 mostrou', () => {
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cfop: '5102' }, { ...CONTEXTO, interestadual: true }), [
+    'CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado. A nota sai como operação interna e o DIFAL não entra nela. Confira com o contador.',
+  ])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cfop: '6102' }, { ...CONTEXTO, interestadual: false }), [
+    'CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado. A SEFAZ recusa a nota.',
+  ])
 })
 
 test('avisosDaTributacao não avisa quando o CFOP combina com o destino', () => {

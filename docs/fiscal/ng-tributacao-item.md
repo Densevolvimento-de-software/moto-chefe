@@ -37,6 +37,7 @@ Cada item tem fonte escrita. Doc e item divergem? Vale o que foi testado; na dú
 - **Totais e cálculo.** Nenhum campo de total, e a página não diz se a NG calcula base, imposto ou total.
 - **Validação de coerência (CST ou CSOSN contra o regime, CST contra o comprador).** A página não diz se a NG confere antes da SEFAZ. A nota recusada pelo órgão volta como `Negada` (`ng-consulta-status.md`).
 - **DIFAL e FCP.** Não estão na página de Emitir (nenhuma ocorrência em 16/12/2026). Ver `ng-difal.md`.
+- **Como a NG define `idDest` (interna ou interestadual).** Testado em homologação (PR e MG) em 22/12/2026, #850: `idDest` só sai 2 com CFOP 6 e UF do comprador diferente da do emitente; em qualquer outra combinação sai 1. CFOP 5 com comprador de outro estado autoriza como interna e a NG descarta o DIFAL enviado (XML sem `ICMSUFDest`); CFOP 6 com o mesmo estado a SEFAZ recusa (732). Inferido dessas combinações, não do código da NG; é o que o aviso do CFOP diz (`avisosDoCfop`).
 - **O texto do IBPT.** Com `percentualAproximadoTributos`, a NG escreve o total aproximado nas informações complementares. Ver `ng-informacoes-adicionais.md`.
 - **Corrigir tributo depois de autorizada.** A carta de correção não corrige valor de imposto. Ver `ng-carta-correcao.md`.
 - **O que a NG faz com um campo que não conhece.** A página não diz se ignora ou rejeita.
