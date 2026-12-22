@@ -13,8 +13,8 @@ import { grupoNoFluxoPorConta } from './open-finance-sync-por-conta'
  * As linhas são só deste grupo E desta Conta (a mesma conta do mcp.ai pode ter linha em outro grupo); `taxaDoPix` escolhe a do PIX.
  */
 export async function custosDoPixDoGrupo(grupo: GrupoComConta): Promise<CustosDoPix> {
-  const doGrupo = await custoPixTaxaDoGrupo(grupo.id)
-  if (!await grupoNoFluxoPorConta(grupo.id)) return { doGrupo, porConta: null, comPix: [] }
+  const [doGrupo, noFluxo] = await Promise.all([custoPixTaxaDoGrupo(grupo.id), grupoNoFluxoPorConta(grupo.id)])
+  if (!noFluxo) return { doGrupo, porConta: null, comPix: [] }
   const linhas = await db.select({ contaMcpai: openFinanceContas.contaMcpai, taxa: openFinanceContas.pixCustoTaxa, pix: openFinanceContas.pix, ausenteDesde: openFinanceContas.ausenteDesde }).from(openFinanceContas)
     .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
   return { doGrupo, porConta: new Map(linhas.map(l => [l.contaMcpai, Number(l.taxa)])), comPix: linhas.filter(l => l.pix && l.ausenteDesde === null).map(l => Number(l.taxa)) }
