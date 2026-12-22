@@ -3,6 +3,8 @@ import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { certificadosDigitais, cnpjsGrupo, contas, grupos, lojas, motos, motosFiscal, notagatewayConfig, regrasFiscaisSaida, usuarios } from '@/lib/db/schema'
 import { listarGruposVisiveis } from '@/lib/grupo'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { caminhosDaLogo } from '@/lib/logo-danfe'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { ADMINS } from '@/lib/navegacao'
@@ -138,6 +140,9 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
   const estados = await estadosDosCnpjsParaEmitir(doCnpj.map(r => ({ grupoId: r.grupoId, cnpjGrupoId: r.cnpjGrupoId })), exec)
   const regras = await regrasDosCnpjs(cnpjIds, contaDoEscopo, exec)
   const fichas = await fichasDosCnpjs(cnpjIds, contaDoEscopo, exec)
+  // A chave decide pelo grupo do CNPJ, o que emite a NF (ADR-0022); a leitura vem da memória das liberações, não do banco a cada grupo.
+  const comChave = new Map<string, boolean>()
+  for (const grupoId of new Set(doCnpj.map(r => r.grupoId))) comChave.set(grupoId, await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoId))
 
   const porGrupo = new Map<string, GrupoDaTela>()
   for (const r of rows) {
@@ -155,7 +160,7 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       ambienteGravado: r.ambiente === null ? null : ambienteDaNg(r.ambiente),
       regra: e.regra,
       classificacaoIbsCbs: e.classificacaoIbsCbs,
-      tributacaoEditavel: false,
+      tributacaoEditavel: comChave.get(r.grupoId) ?? false,
       valoresDaRegra: regras.get(r.cnpjGrupoId) ?? null,
       siteDanfe: r.siteDanfe,
       logoEnviadaEm: r.logoEnviadaEm?.toISOString() ?? null,

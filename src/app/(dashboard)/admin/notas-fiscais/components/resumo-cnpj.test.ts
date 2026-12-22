@@ -24,11 +24,12 @@ test('o que falta, depois de "Falta:", sai sem o "sem" das frases da emissão e 
 
 test('o detalhe do painel diz o que acontece sem a regra só com a chave da tributação editável, e só quando a regra é a que falta (#848)', () => {
   const PREENCHE = 'a tributação é preenchida a cada nota e o vendedor não emite.'
-  assert.equal(detalheDasFaltas([SEM_REGRA_FISCAL], true), `Falta: regra fiscal. Sem ela, ${PREENCHE}`)
-  assert.equal(detalheDasFaltas([SEM_CERTIFICADO_A1, SEM_REGRA_FISCAL], true), `Falta: certificado A1 válido e regra fiscal. Sem a regra fiscal, ${PREENCHE}`)
-  assert.equal(detalheDasFaltas([SEM_REGRA_FISCAL], false), 'Falta: regra fiscal.')
-  assert.equal(detalheDasFaltas([SEM_CERTIFICADO_A1], true), 'Falta: certificado A1 válido.')
-  assert.equal(detalheDasFaltas([SEM_CLASSIFICACAO_IBSCBS], true), 'Falta: classificação tributária do IBS/CBS na regra fiscal.')
+  const semRegra = linha({ regra: false, tributacaoEditavel: true })
+  assert.equal(detalheDasFaltas(semRegra, [SEM_REGRA_FISCAL]), `Falta: regra fiscal. Sem ela, ${PREENCHE}`)
+  assert.equal(detalheDasFaltas(semRegra, [SEM_CERTIFICADO_A1, SEM_REGRA_FISCAL]), `Falta: certificado A1 válido e regra fiscal. Sem a regra fiscal, ${PREENCHE}`)
+  assert.equal(detalheDasFaltas({ ...semRegra, tributacaoEditavel: false }, [SEM_REGRA_FISCAL]), 'Falta: regra fiscal.')
+  assert.equal(detalheDasFaltas(linha({ regra: true, tributacaoEditavel: true }), [SEM_CERTIFICADO_A1]), 'Falta: certificado A1 válido.')
+  assert.equal(detalheDasFaltas(linha({ regra: true, classificacaoIbsCbs: false, tributacaoEditavel: true }), [SEM_CLASSIFICACAO_IBSCBS]), 'Falta: classificação tributária do IBS/CBS na regra fiscal.')
 })
 
 test('A1: sem A1 é "Não cadastrado"; valendo mostra o mês e o ano; vencido diz que venceu', () => {

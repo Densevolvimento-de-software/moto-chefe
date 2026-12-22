@@ -433,7 +433,7 @@ _Evitar_: nota, nota fiscal (sozinhos), quando houver dúvida entre entrada e sa
 
 **Pronto para emitir**:
 O CNPJ emissor tem o que a NF de saída exige, tudo do próprio CNPJ: certificado A1 válido, empresa na Nota Gateway e regra fiscal de saída. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
-Com a Liberação gradual da tributação da nota ligada para o grupo do CNPJ (ADR-0031, a construir), só o A1 e a empresa na Nota Gateway impedem a nota: sem a regra fiscal, a tributação é preenchida a cada nota, e o vendedor não emite.
+Com a Liberação gradual da tributação da nota ligada para o grupo do CNPJ (ADR-0031), só o A1 e a empresa na Nota Gateway impedem a nota: sem a regra fiscal, a tributação é preenchida a cada nota, e o vendedor não emite.
 _Evitar_: configurado, habilitado (para o CNPJ)
 
 **Cancelamento da NF de saída**:
