@@ -92,6 +92,26 @@ test('Conta B não altera peça da Conta A: mesma resposta de peça inexistente 
   })
 })
 
+test('fiscalDaPeca lê NCM e CEST no escopo do alterarPeca: outra Conta e id inexistente dão null; com donos, só peça com saldo nessas lojas (#992)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const b = await semearConta(tx, 'B', '22222222000191')
+    await tx.execute(sql`update pecas_catalogo set ncm = '87141000', cest = '0107600' where id = ${a.pecaId}`)
+    const quemA = { papel: 'admin_socio', contaId: a.contaId }
+    const quemB = { papel: 'admin_socio', contaId: b.contaId }
+
+    assert.deepEqual(await mod.fiscalDaPeca(tx, quemA, a.pecaId), { ncm: '87141000', cest: '0107600' })
+    const semFiscal = await mod.inserirPeca(tx, a.contaId, { nome: 'Peça sem fiscal', valor: 10 })
+    assert.deepEqual(await mod.fiscalDaPeca(tx, quemA, semFiscal.id), { ncm: null, cest: null }, 'peça sem fiscal devolve nulos, não null')
+    assert.equal(await mod.fiscalDaPeca(tx, quemB, a.pecaId), null)
+    assert.equal(await mod.fiscalDaPeca(tx, quemB, '00000000-0000-0000-0000-000000000000'), null)
+    assert.deepEqual(await mod.fiscalDaPeca(tx, { papel: 'admin_geral', contaId: b.contaId }, a.pecaId), { ncm: '87141000', cest: '0107600' })
+
+    assert.deepEqual(await mod.fiscalDaPeca(tx, quemA, a.pecaId, [a.lojaId]), { ncm: '87141000', cest: '0107600' })
+    assert.equal(await mod.fiscalDaPeca(tx, quemA, a.pecaId, [b.lojaId]), null, 'sem saldo nas lojas dadas, a peça não é daquele dono')
+  })
+})
+
 test('venda numa loja da Conta B recusa peça da Conta A e não mexe no estoque dela (#195)', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')

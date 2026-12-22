@@ -269,6 +269,9 @@ export function lerItensDaNfe(xml: string): { prod: string; imposto: string }[] 
   }))
 }
 
+/** `orig` do ICMS do item, seja qual for a variante (ICMS00, ICMS60, ICMSSN102…). */
+export const origemDoItem = (imposto: string): string => tagNfe(grupoNfe(imposto, 'ICMS'), 'orig')
+
 /** NCM 8711 = motocicletas. Só ele: o 8714 é peça de moto. */
 export const ehNcmDeMoto = (ncm: string): boolean => ncm.startsWith('8711')
 
@@ -303,13 +306,17 @@ export type ItemPecaNfe = {
   quantidadeInteira: boolean
   custoUnitario: number
   ncm: string
+  /** `<CEST>` do item; vazio quando a nota não traz (Simples sem ST). */
+  cest: string
+  /** `orig` do ICMS do item (0 a 8); vazio quando a nota não traz. */
+  origem: string
 }
 
 /** Linhas `<det>` da nota que entram no catálogo de peças (#341). */
 export function extrairItensDePeca(xml: string): ItemPecaNfe[] {
   return lerItensDaNfe(xml)
     .filter(({ prod }) => !ehNcmDeMoto(tagNfe(prod, 'NCM')))
-    .map(({ prod }) => {
+    .map(({ prod, imposto }) => {
       const quantidade = parseFloat(tagNfe(prod, 'qCom')) || 0
       const nomeXml = tagNfe(prod, 'xProd')
       return {
@@ -321,6 +328,8 @@ export function extrairItensDePeca(xml: string): ItemPecaNfe[] {
         quantidadeInteira: Number.isInteger(quantidade) && quantidade > 0,
         custoUnitario: parseFloat(tagNfe(prod, 'vUnCom')) || 0,
         ncm: tagNfe(prod, 'NCM'),
+        cest: tagNfe(prod, 'CEST'),
+        origem: origemDoItem(imposto),
       }
     })
 }

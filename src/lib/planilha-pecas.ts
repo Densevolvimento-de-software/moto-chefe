@@ -91,6 +91,8 @@ export function linhaDaPlanilha(item: ItemPlanilhaPecas, sugestao: string | null
     quantidadeInteira: true,
     custoUnitario: item.custoUnitario,
     ncm: '',
+    cest: '',
+    origem: '',
   }, sugestao)
   return { ...linha, preco: item.precoVenda ? String(item.precoVenda) : '' }
 }

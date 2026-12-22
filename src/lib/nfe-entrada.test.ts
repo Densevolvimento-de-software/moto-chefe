@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseMotosInfCpl, mapearModelo, extrairDaNfe, extrairItensDePeca } from './nfe-entrada'
 import { extrairFiscalDaNfe, ligarFichasAosChassis } from './nfe-fiscal'
+import { NOTA_PECAS_COM_CEST, NOTA_PECAS_REMESSA, NOTA_PECAS_SEM_CEST } from '../test/nfe-pecas-sintetica'
 
 // infCpl reais das notas de amostra (FSist).
 const NF_1 = 'JETMAX 1000W LYDAE3936T1205576 JYX1000W260580054 VERMELHO;Valor de ICMS credito presumido: R$ 85,03'
@@ -225,7 +226,7 @@ test('itens de peça: nota de capacetes (forma da 43837) devolve as 5 linhas e 1
     det(5, { cProd: '26302', xProd: `${CAPACETE}, AZUL`, ncm: '65069900', qCom: '1.0000', vUnCom: '32.6100000000' }),
   )
   const itens = extrairItensDePeca(xml)
-  assert.deepEqual(itens[0], { codigo: '26102A', nomeXml: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', nomeLegivel: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', unidade: 'PECAS', quantidade: 1, quantidadeInteira: true, custoUnitario: 32.61, ncm: '65069900' })
+  assert.deepEqual(itens[0], { codigo: '26102A', nomeXml: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', nomeLegivel: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', unidade: 'PECAS', quantidade: 1, quantidadeInteira: true, custoUnitario: 32.61, ncm: '65069900', cest: '', origem: '1' })
   assert.deepEqual(itens.map(i => [i.codigo, i.quantidade]), [['26102A', 1], ['26102A', 2], ['26302', 4], ['26302', 4], ['26302', 1]])
   assert.equal(itens.reduce((s, i) => s + i.quantidade, 0), 12)
 })
@@ -594,5 +595,29 @@ test('nota com rótulos e duas motos: cada "Chassi:" abre uma moto', () => {
 test('nota com rótulos sem Motor: a moto sai com motor vazio', () => {
   assert.deepEqual(parseMotosInfCpl('Modelo: ALFA;Chassi: TSTR0000000000001;Cor: AZUL'), [
     { modelo: 'ALFA', chassi: 'TSTR0000000000001', motor: '', cor: 'AZUL' },
+  ])
+})
+
+// --- NCM, CEST e origem por item (#992) ---
+const fiscalDosItens = (xml: string) => extrairItensDePeca(xml).map(i => ({ codigo: i.codigo, ncm: i.ncm, cest: i.cest, origem: i.origem }))
+
+test('itens de peça: nota com ST (ICMSSN202) traz NCM, CEST e origem de cada item', () => {
+  assert.deepEqual(fiscalDosItens(NOTA_PECAS_COM_CEST), [
+    { codigo: 'P-100', ncm: '87141000', cest: '0107600', origem: '2' },
+    { codigo: 'P-200', ncm: '87149900', cest: '0107700', origem: '2' },
+  ])
+})
+
+test('itens de peça: nota sem ST (ICMSSN102) não tem CEST, e a origem vem de cada item', () => {
+  assert.deepEqual(fiscalDosItens(NOTA_PECAS_SEM_CEST), [
+    { codigo: 'P-300', ncm: '87141000', cest: '', origem: '2' },
+    { codigo: 'P-400', ncm: '87141000', cest: '', origem: '1' },
+  ])
+})
+
+test('itens de peça: remessa (CFOP 6910 e 6949) lê os mesmos campos que a venda', () => {
+  assert.deepEqual(fiscalDosItens(NOTA_PECAS_REMESSA), [
+    { codigo: 'P-500', ncm: '87141000', cest: '0107600', origem: '2' },
+    { codigo: 'P-600', ncm: '87141000', cest: '', origem: '2' },
   ])
 })

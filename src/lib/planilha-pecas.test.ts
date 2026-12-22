@@ -60,10 +60,12 @@ test('item da planilha vira linha da conferência; o preço de venda já vem na 
   const { linhaDaPlanilha } = await import('@/lib/planilha-pecas')
   const { paraGravacao, problemaDaLinha } = await import('@/lib/conferencia-pecas')
   const item = { linha: 2, codigo: 'L1', descricao: 'Luva', quantidade: 2, custoUnitario: 10, precoVenda: 25 }
+  // A planilha não tem NCM, CEST nem origem (#992): a linha de gravação sai com os três vazios.
+  const SEM_FISCAL = { ncm: '', cest: '', origem: '' }
   const nova = linhaDaPlanilha(item, null)
   assert.equal(problemaDaLinha(nova), null)
-  assert.deepEqual(paraGravacao([nova]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, nova: { nome: 'Luva', valor: 25 } }])
-  assert.deepEqual(paraGravacao([linhaDaPlanilha(item, 'p1')]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, pecaId: 'p1' }])
+  assert.deepEqual(paraGravacao([nova]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, fiscal: SEM_FISCAL, nova: { nome: 'Luva', valor: 25 } }])
+  assert.deepEqual(paraGravacao([linhaDaPlanilha(item, 'p1')]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, fiscal: SEM_FISCAL, pecaId: 'p1' }])
   assert.match(problemaDaLinha(linhaDaPlanilha({ ...item, precoVenda: null }, null)) ?? '', /preço de venda/)
 })
 
