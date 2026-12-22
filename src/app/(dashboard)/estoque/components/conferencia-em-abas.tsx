@@ -567,7 +567,12 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         {ano && <Linha rotulo="Ano fabricação/modelo">{ano.anoFabricacao}/{ano.anoModelo}</Linha>}
       </dl>
       <h3 className="flex items-center gap-2 pt-3 font-medium">Tributação{edita && recusa?.tributacao?.apontada && <SeloCorrigirAqui />}</h3>
-      {edita && <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>}
+      {edita && (tributacao.semRegra ? (
+        <>
+          <Nota>Vale só para esta nota. A ficha da moto não muda, e o CNPJ continua sem regra fiscal.</Nota>
+          <Nota><span aria-hidden="true" className="font-semibold text-destructive">*</span> obrigatório para emitir</Nota>
+        </>
+      ) : <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>)}
       <Tabs value={subAba} onValueChange={v => onSubAba(v as SubAbaId)} className="gap-0 pt-1">
         {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
         <div className="overflow-x-auto overflow-y-hidden border-b border-border pb-[5px]">

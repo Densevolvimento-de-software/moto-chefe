@@ -1501,7 +1501,8 @@ test('quem administra vê os campos do Produto e do ICMS preenchidos com o padr�
     ['Venda de moto elétrica', '5102', '87116000', ''],
   )
   assert.equal(container.querySelector<HTMLSelectElement>('select#tributacao-origem')?.value, '0')
-  assert.match(painelDaAba(container)?.textContent ?? '', /Vale só para esta nota/)
+  assert.match(painelDaAba(container)?.textContent ?? '', /Vale só para esta nota\. A regra e a ficha da moto não mudam\./)
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /obrigatório para emitir/, 'a legenda do asterisco é só da nota sem regra')
   await irPara(container, 'ICMS')
   assert.equal(codigoIcms(container)?.value, '60')
   assert.equal(entradaDe(container, 'aliquotaIcms'), null, 'o CST 60 não leva alíquota: o campo não aparece')
@@ -3673,6 +3674,16 @@ test('nota em branco: com campo faltando e outro com erro, a faixa diz as duas c
   await irSub(container, 'Produto')
   await digitar(entradaDe(container, 'cfop')!, 'abc')
   assert.match(textoDa(faixaSemRegra(container)), /Faltam 5 campos\. Corrija o campo marcado\./)
+})
+
+test('nota em branco: a nota da tributação diz que o CNPJ segue sem regra e traz a legenda do asterisco (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await irSub(container, 'Produto')
+  const painel = textoDa(painelDaAba(container))
+  assert.match(painel, /Vale só para esta nota\. A ficha da moto não muda, e o CNPJ continua sem regra fiscal\./)
+  assert.doesNotMatch(painel, /A regra e a ficha da moto não mudam/)
+  assert.match(painel, /\* obrigatório para emitir/)
 })
 
 test('nota em branco, os seis preenchidos: o cartão separa "Preenchido nesta nota" (sem "de") de "Da ficha da moto" (de → para), e o Emitir liga com o Conferi (cenário 20)', async () => {
