@@ -1376,6 +1376,29 @@ for (const via of ['"Salvar e reenviar"', '"Tentar de novo"']) {
   })
 }
 
+// #851: a classificação do IBS/CBS trocada leva o CST que o pedido trouxe (igual ao da regra ou não) à recusa, e dela ao reenvio do vendedor.
+for (const [pedido, nota] of [
+  [{ classTribIbsCbs: '200001', cstIbsCbs: '000' }, { situacaoTributaria: '000', classificacaoTributaria: '200001' }],
+  [{ classTribIbsCbs: '200001', cstIbsCbs: '200' }, { situacaoTributaria: '200', classificacaoTributaria: '200001' }],
+  [{ classTribIbsCbs: '200001' }, { classificacaoTributaria: '200001' }],
+] as const) {
+  test(`#851: o vendedor reenvia a recusa editada pela administração com ${JSON.stringify(pedido)}: a nota leva ${JSON.stringify(nota)}, como no 1º envio`, async () => {
+    const f = await fixture({ chave: true, cstIbsCbs: '000' })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, pedido)).ok, false)
+    const guardada = (await colunasDaEdicao(f))[0]
+    const previa = await previaOk(f)
+    assert.deepEqual(previa.tributacaoAnterior, guardada)
+    user = await entrar(f, 'vendedor')
+    aceitarNaNg(net)
+    const r = await transmitir(f)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(ibsCbsDaNota(net.payloads[net.payloads.length - 1]), nota)
+  })
+}
+
 test('#846: o vendedor com a recusa editada: a forjada e o "igual ao padrão" num campo editado recusam; o igual à guardada passa (cenário 7)', async () => {
   const f = await fixture({ chave: true })
   user = f.user
