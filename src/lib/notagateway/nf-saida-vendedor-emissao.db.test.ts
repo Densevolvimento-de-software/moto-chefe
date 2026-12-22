@@ -301,7 +301,7 @@ test('lista do vendedor: a venda da moto de outro CNPJ ganha o botão', async ()
   assert.deepEqual(lista.vendasComNfDoUsuario(await lerUsuario(f.vendedorId), [venda]), [f.saleId])
 })
 
-test('venda sem CNPJ emissor: o vendedor com a permissão vê as notas e o botão como o admin; emitir segue recusado para os dois, e nada sai', async () => {
+test('venda sem CNPJ emissor: o vendedor com a permissão vê as notas como o admin e tem o botão; emitir segue recusado para os dois, e nada sai', async () => {
   const f = await cenario()
   // Só o CD não tem CNPJ (lojas_cnpj_por_tipo_check). A moto parada nele, comprada pelo CNPJ de um grupo que não é o de entrada
   // (a Conta não liga a transferência entre grupos), fica sem quem emita.

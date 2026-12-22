@@ -180,7 +180,7 @@ test('mecânico e outro sócio recebem "Só vendedor recebe a permissão de NF d
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('sócio da Conta B concede e revoga ao vendedor da Conta B, grupo que nunca teve liberação: grava e registra no log', async () => {
+test('sócio da Conta B concede e revoga ao vendedor da Conta B: grava e registra no log', async () => {
   const socioB = await socioDe(contaB)
   const vendB = await vendedorDe(contaB)
   logado(socioB)
