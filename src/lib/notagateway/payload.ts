@@ -163,6 +163,14 @@ export function porAliquota(cst: string, aliquota: string | null): TributoPorAli
 }
 
 /**
+ * O IPI vai sempre com `porAliquota`, 0 quando a alíquota está vazia. Em homologação (22/12/2026, #844) o IPI editado para 53 saiu sem
+ * `porAliquota` e a NG não montou o grupo <IPI> no XML; com 0, o XML das NFs de novembro levava <IPI><IPINT><CST>53. PIS e COFINS seguem
+ * em `porAliquota`, que só manda a alíquota quando há número.
+ */
+const ipiPorAliquota = (cst: string, aliquota: string | null): TributoPorAliquota =>
+  porAliquota(cst, num(aliquota) === undefined ? '0' : aliquota)
+
+/**
  * O DIFAL que a venda leva, conferido no servidor: só a interestadual a não contribuinte exige,
  * e nela a alíquota interna digitada é obrigatória. Os outros casos seguem sem DIFAL.
  * `aliquotaIcms` é a alíquota do ICMS que a NOTA leva (`TributacaoNota.aliquotaIcms`, a da regra ou a editada): é ela a interestadual do DIFAL.
@@ -218,7 +226,7 @@ export function montarNfeVendaMoto(venda: VendaParaMontar, tributacao: Tributaca
     pis: porAliquota(tributacao.cstPis, tributacao.aliquotaPis),
     cofins: porAliquota(tributacao.cstCofins, tributacao.aliquotaCofins),
   }
-  if (tributacao.cstIpi) impostos.ipi = porAliquota(tributacao.cstIpi, tributacao.aliquotaIpi)
+  if (tributacao.cstIpi) impostos.ipi = ipiPorAliquota(tributacao.cstIpi, tributacao.aliquotaIpi)
   const detalhado = tributosAproximados(venda.valor, num(tributacao.ibptFederal), num(tributacao.ibptEstadual))
   if (detalhado) impostos.percentualAproximadoTributos = { detalhado, fonte: 'IBPT' }
   if (tributacao.classTribIbsCbs) {

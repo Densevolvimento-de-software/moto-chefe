@@ -406,7 +406,7 @@ const rotuloEmFrase = (campo: CampoEditavel) => ROTULO_DO_CAMPO[campo].replace(/
 /**
  * O mesmo que `conferirIcms` faz com o ICMS, para PIS, COFINS e IPI: o código que a nota leva (o editado, senão o do padrão) diz se há
  * alíquota. Se não há (07, "Sem IPI", 53...), a edição passa a levar a alíquota vazia, para o cartão "de → para", a recusa do vendedor e o
- * log da nota a verem sem regra à parte, e para a nota não mandar `porAliquota` num código que não a usa.
+ * log da nota a verem sem regra à parte, e para a nota de PIS e COFINS não mandar `porAliquota` num código que não a usa (o IPI manda sempre, 0 quando vazia: `payload.ts`).
  * Código que pede alíquota (PIS e COFINS 01 e 02, IPI 50), trocado sem a alíquota no pedido, recusa: a do padrão era do código antigo (no IPI,
  * o '0' fixo da regra, `tributacao.ts`) e não pode passar por uma escolha. Alíquota vazia digitada é escolha: a nota sai e a tela avisa.
  * Só mexe no tributo que a edição tocou (código ou alíquota): sem edição ali, a nota sai como a regra manda, inclusive IPI 53 com alíquota 0.

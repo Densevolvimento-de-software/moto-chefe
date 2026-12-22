@@ -102,6 +102,17 @@ test('devolução de venda com PIS, COFINS e IPI editados leva os códigos e as 
   assert.equal('percentualAproximadoTributos' in impostos, false)
 })
 
+// D1 da Etapa 6 (#844): a venda com IPI 53 sai com porAliquota 0, e a devolução, que parte do payload gravado, leva o grupo do IPI do mesmo jeito.
+test('devolução de venda com IPI editado para 53 traz a alíquota 0 da nota e leva o IPI com porAliquota 0', () => {
+  const v = venda()
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIpi: '53', aliquotaIpi: '' })) }
+  const c = camposIniciais(o.payload)
+  assert.deepEqual([c.cstIpi, c.aliquotaIpi], ['53', '0'])
+  const lidos = validarCampos({ ...c, cfop: '1411' })
+  assert.ok(lidos.ok)
+  assert.deepEqual(devolucao(lidos.campos, o).itens[0].impostos.ipi, { situacaoTributaria: '53', porAliquota: { aliquota: 0 } })
+})
+
 test('devolução de venda editada para "Sem IPI" sai sem o bloco do IPI', () => {
   const v = venda()
   const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIpi: '', aliquotaIpi: '' })) }

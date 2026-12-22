@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { difalDaVenda, type DadosVendaMoto, type RegraSaida } from './payload'
+import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
 import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
+import { aplicarEdicao, conferirTributosComCodigo, padraoEditavel } from './tributacao-editada'
+import { tributacaoDaNota } from './tributacao'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 // Regra do Sul de Minas, extraída das 198 notas que ele já emitiu pelo Bling.
@@ -158,6 +160,26 @@ test('PIS, COFINS e IPI levam a alíquota dentro de porAliquota', () => {
   assert.deepEqual(pis, { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } })
   assert.deepEqual(cofins, { situacaoTributaria: '01', porAliquota: { aliquota: 3 } })
   assert.deepEqual(ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } })
+})
+
+// Homologação de 22/12/2026 (#844): o IPI editado para 53 saiu sem `porAliquota` (a edição conferida zera a alíquota do código que não a usa) e
+// o XML da NF não teve o grupo <IPI>; as NFs de novembro, com `porAliquota: { aliquota: 0 }`, levavam <IPI><IPINT><CST>53</CST>.
+for (const cst of ['53', '51']) {
+  test(`IPI editado para o CST ${cst}, que não usa alíquota, sai com porAliquota 0`, () => {
+    const padrao = tributacaoDaNota(VENDA, REGRA)
+    const conferida = conferirTributosComCodigo(padraoEditavel(padrao), { cstIpi: cst })
+    assert.ok(conferida.ok)
+    assert.equal(conferida.edicao.aliquotaIpi, '', 'a edição conferida zera a alíquota do código que não a usa')
+    const { ipi } = montarNfeVendaMoto(VENDA, aplicarEdicao(padrao, conferida.edicao)).itens[0].impostos
+    assert.deepEqual(ipi, { situacaoTributaria: cst, porAliquota: { aliquota: 0 } })
+  })
+}
+
+test('IPI com CST e alíquota vazia na tributação leva porAliquota 0; o PIS sem alíquota segue sem porAliquota', () => {
+  const nota = { ...tributacaoDaNota(VENDA, REGRA), cstIpi: '99', aliquotaIpi: '', cstPis: '07', aliquotaPis: '' }
+  const { ipi, pis } = montarNfeVendaMoto(VENDA, nota).itens[0].impostos
+  assert.deepEqual(ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } })
+  assert.deepEqual(pis, { situacaoTributaria: '07' })
 })
 
 test('sem CST de IPI na regra, o bloco de IPI não vai', () => {
