@@ -848,6 +848,21 @@ test('#847 chave ligada: "Salvar e reenviar" com NCM ou CEST na correção recus
   assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
 })
 
+test('#847 chave ligada: "Salvar e reenviar" do vendedor com `moto` igual à ficha recebe a frase da administração; quem edita segue com "corrija na Tributação" (cenário 5)', async () => {
+  const f = await fixture({ chave: true })
+  const net = network<Payload>()
+  await recusar(f, M806)
+  const antes = await fichaERegra(f)
+  // Igual ao que a ficha guarda: a recusa de NCM/CEST do vendedor não pega, e a da chave é a que responde.
+  const moto = { ncm: '87116000', cest: '' }
+  user = f.user
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, { moto })), FICHA_SO_NA_NOTA)
+  user = await entrar(f, 'vendedor')
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, { moto })), NEGOU_AO_VENDEDOR)
+  assert.deepEqual(await fichaERegra(f), antes)
+  assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
+})
+
 test('#847 recusa de CEST: sem `moto` na correção e com o CEST na edição, a nota leva o CEST e a ficha fica como estava (cenário 6)', async () => {
   const f = await fixture({ chave: true })
   user = f.user
