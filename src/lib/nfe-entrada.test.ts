@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMotosInfCpl, mapearModelo, extrairDaNfe, extrairItensDePeca } from './nfe-entrada'
+import { parseMotosInfCpl, mapearModelo, extrairDaNfe, extrairItensDePeca, ehCfopDeRemessa } from './nfe-entrada'
 import { extrairFiscalDaNfe, ligarFichasAosChassis } from './nfe-fiscal'
-import { NOTA_PECAS_COM_CEST, NOTA_PECAS_REMESSA, NOTA_PECAS_SEM_CEST } from '../test/nfe-pecas-sintetica'
+import { NOTA_PECAS_COM_CEST, NOTA_PECAS_MISTA, NOTA_PECAS_REMESSA, NOTA_PECAS_SEM_CEST } from '../test/nfe-pecas-sintetica'
 
 // infCpl reais das notas de amostra (FSist).
 const NF_1 = 'JETMAX 1000W LYDAE3936T1205576 JYX1000W260580054 VERMELHO;Valor de ICMS credito presumido: R$ 85,03'
@@ -226,7 +226,7 @@ test('itens de peça: nota de capacetes (forma da 43837) devolve as 5 linhas e 1
     det(5, { cProd: '26302', xProd: `${CAPACETE}, AZUL`, ncm: '65069900', qCom: '1.0000', vUnCom: '32.6100000000' }),
   )
   const itens = extrairItensDePeca(xml)
-  assert.deepEqual(itens[0], { codigo: '26102A', nomeXml: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', nomeLegivel: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', unidade: 'PECAS', quantidade: 1, quantidadeInteira: true, custoUnitario: 32.61, ncm: '65069900', cest: '', origem: '1' })
+  assert.deepEqual(itens[0], { codigo: '26102A', nomeXml: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', nomeLegivel: 'CAPACETE ABS SEM PROTETOR AURICULAR, PRETO', unidade: 'PECAS', quantidade: 1, quantidadeInteira: true, custoUnitario: 32.61, ncm: '65069900', cest: '', origem: '1', cfop: '6102' })
   assert.deepEqual(itens.map(i => [i.codigo, i.quantidade]), [['26102A', 1], ['26102A', 2], ['26302', 4], ['26302', 4], ['26302', 1]])
   assert.equal(itens.reduce((s, i) => s + i.quantidade, 0), 12)
 })
@@ -620,4 +620,23 @@ test('itens de peça: remessa (CFOP 6910 e 6949) lê os mesmos campos que a vend
     { codigo: 'P-500', ncm: '87141000', cest: '0107600', origem: '2' },
     { codigo: 'P-600', ncm: '87141000', cest: '', origem: '2' },
   ])
+})
+
+// --- CFOP por item e nota de remessa (#993) ---
+test('itens de peça: cada item traz o próprio CFOP (venda, venda com ST, remessa e nota mista)', () => {
+  const cfops = (xml: string) => extrairItensDePeca(xml).map(i => [i.codigo, i.cfop])
+  assert.deepEqual(cfops(NOTA_PECAS_COM_CEST), [['P-100', '6404'], ['P-200', '6404']])
+  assert.deepEqual(cfops(NOTA_PECAS_SEM_CEST), [['P-300', '6102'], ['P-400', '6102']])
+  assert.deepEqual(cfops(NOTA_PECAS_REMESSA), [['P-500', '6910'], ['P-600', '6949']])
+  assert.deepEqual(cfops(NOTA_PECAS_MISTA), [['P-700', '6102'], ['P-800', '6910']])
+})
+
+test('remessa é só CFOP de saída terminado em 910 (bonificação) ou 949 (outra saída), com ou sem ponto', () => {
+  for (const cfop of ['5910', '6910', '7910', '5949', '6949', '7949', '5.949', '6.910', ' 6949 ']) {
+    assert.equal(ehCfopDeRemessa(cfop), true, cfop)
+  }
+  // Venda (inclusive com ST), outras saídas fora da lista (x.922 é venda para entrega futura), vazio e lixo atualizam o custo como sempre.
+  for (const cfop of ['5102', '6102', '6404', '5405', '6922', '6900', '6911', '1910', '2949', '', '69', '69100', 'abcd', '6.9.10']) {
+    assert.equal(ehCfopDeRemessa(cfop), false, `"${cfop}"`)
+  }
 })

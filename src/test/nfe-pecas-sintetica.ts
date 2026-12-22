@@ -64,3 +64,9 @@ export const NOTA_PECAS_REMESSA = nota('1003', [
   { codigo: 'P-500', nome: 'PECA SINTETICA E', ncm: '87141000', cest: '0107600', cfop: '6910', origem: '2', valor: '188.40' },
   { codigo: 'P-600', nome: 'PECA SINTETICA F', ncm: '87141000', cfop: '6949', origem: '2', valor: '77.00' },
 ])
+
+/** Compra (6102) e bonificação (6910) na mesma nota: o custo só se aplica ao item da compra. */
+export const NOTA_PECAS_MISTA = nota('1004', [
+  { codigo: 'P-700', nome: 'PECA SINTETICA G', ncm: '87141000', cfop: '6102', origem: '2', valor: '120.00' },
+  { codigo: 'P-800', nome: 'PECA SINTETICA H', ncm: '87141000', cfop: '6910', origem: '2', valor: '60.00' },
+])

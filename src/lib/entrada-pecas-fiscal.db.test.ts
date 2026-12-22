@@ -57,7 +57,7 @@ const nota = () => ({ chaveAcesso: String(++proximaChave).padStart(44, '7'), num
 
 /** Como a tela monta: item do XML → linha da conferência (peça nova de R$ 50, ou a existente) → linha de gravação. */
 function linhasDoXml(xml: string, pecaId?: string) {
-  return paraGravacao(extrairItensDePeca(xml).map(item => ({ ...linhaInicial(item, pecaId ?? null), preco: '50' })))
+  return paraGravacao(extrairItensDePeca(xml).map(item => ({ ...linhaInicial(item, pecaId ?? null, []), preco: '50' })))
 }
 
 const fiscalDa = async (tx: Tx, contaId: string, nome: string) =>

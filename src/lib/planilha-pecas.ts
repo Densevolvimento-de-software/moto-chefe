@@ -3,6 +3,7 @@
  * o xlsx devolve (`sheet_to_json` com `header: 1`) e serve à tela e ao servidor.
  */
 import { linhaInicial, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import type { Conferencia } from '@/lib/entrada-pecas'
 
 export type ItemPlanilhaPecas = {
   /** Linha na planilha, contando o cabeçalho, para a mensagem de erro bater com o Excel. */
@@ -79,9 +80,9 @@ export function lerPlanilhaPecas(rows: unknown[][]): { itens: ItemPlanilhaPecas[
 
 /**
  * Linha da mesma conferência do XML. A descrição faz o papel do nome da nota (chave do
- * vínculo) e o preço de venda da planilha já entra na peça nova.
+ * vínculo) e o preço de venda da planilha já entra na peça nova; a peça existente começa com o preço atual dela.
  */
-export function linhaDaPlanilha(item: ItemPlanilhaPecas, sugestao: string | null): LinhaConferencia {
+export function linhaDaPlanilha(item: ItemPlanilhaPecas, sugestao: string | null, pecas: Conferencia['pecas']): LinhaConferencia {
   const linha = linhaInicial({
     codigo: item.codigo,
     nomeXml: item.descricao,
@@ -93,6 +94,7 @@ export function linhaDaPlanilha(item: ItemPlanilhaPecas, sugestao: string | null
     ncm: '',
     cest: '',
     origem: '',
-  }, sugestao)
+    cfop: '',
+  }, sugestao, pecas)
   return { ...linha, preco: item.precoVenda ? String(item.precoVenda) : '' }
 }
