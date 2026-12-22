@@ -269,6 +269,29 @@ test('a reserva não abre a porta para um terceiro de outra loja', async () => {
   assert.deepEqual(await aprovacoesDaMoto(motoId), [])
 })
 
+test('reserva no nome de vendedor desativado depois: o aux_adm efetiva a venda mantendo o nome', async () => {
+  const m = await novoMundo()
+  const motoId = await motoReservadaPara(m, m.vendL1)
+  await db.execute(sql`update usuarios set ativo = false where id = ${m.vendL1}`)
+  comoAux(m)
+  const r = await vender(m, motoId, m.vendL1)
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  assert.deepEqual(await vendasDaMoto(motoId), [m.vendL1])
+})
+
+test('reserva ativa no nome de vendedor de outra Conta: venda e pedido de aprovação são recusados, e nada grava', async () => {
+  const a = await novoMundo()
+  const b = await novoMundo()
+  const motoId = await motoReservadaPara(a, a.vendL1)
+  // A action não reserva no nome de outra Conta: a linha é forçada no banco.
+  await db.execute(sql`update reservas set vendedor_id = ${b.vendL1} where moto_id = ${motoId}`)
+  comoAux(a)
+  const antes = await estado(a, motoId)
+  assert.deepEqual(await vender(a, motoId, b.vendL1), RECUSA)
+  assert.deepEqual(await pedirAprovacao(a, motoId, b.vendL1), RECUSA)
+  assert.deepEqual(await estado(a, motoId), antes)
+})
+
 test('reserva cancelada não vale: o nome dela volta a ser recusado', async () => {
   const m = await novoMundo()
   const motoId = await motoReservadaPara(m, m.vendL2)
