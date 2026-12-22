@@ -9,6 +9,7 @@ import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, digitarTexto, escolher } from '@/test/eventos-dom'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { conferirEdicaoDaNota, edicaoParaGuardar, lerEdicao } from '@/lib/notagateway/tributacao-editada'
 import { ehRecusada } from '@/lib/notagateway/status'
 
 const { dom, desmontar } = montarDom()
@@ -3179,4 +3180,40 @@ test('recusa reaberta com a classificação trocada, quem administra: o campo do
   assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
   await click(/^Salvar e reenviar/)
   assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+// Achado do bot na #1036: a recusa reabre com o que a NF guardou, e toda chave guardada vira "digitada" na tela. O CST que a troca da
+// classificação esvazia é derivado (`conferirIbsCbs`): guardado, ganharia um "Voltar" que só some e não muda campo, cartão nem reenvio.
+// A edição guardada sai das funções do servidor (envio conferido e `edicaoParaGuardar`), não de um literal à mão.
+const guardadaPeloServidor = (pedido: Record<string, string>) => {
+  const lida = lerEdicao(pedido)
+  if (!lida.ok) assert.fail(lida.erro)
+  const conferida = conferirEdicaoDaNota(PADRAO_DO_GRUPO, lida.edicao, { exigeDifal: false })
+  if (!conferida.ok) assert.fail(conferida.erro)
+  return edicaoParaGuardar(PADRAO_DO_GRUPO, conferida.edicao)
+}
+
+test('recusa reaberta com a classificação trocada guardada pelo servidor: o CST que ela esvazia não ganha um "Voltar" que não desfaz nada', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ classTribIbsCbs: '200001' }) }) }
+  const { container, click } = await abrirPainel()
+  const cartao = textoDa(cartaoDaRecusa(container))
+  assert.match(cartao, /CST do IBS\/CBS:\s*000\s*→\s*mudou para\s*vazio/)
+  assert.match(cartao, new RegExp(`${ROTULO_CLASSIFICACAO}:\\s*000001\\s*→\\s*mudou para\\s*200001`))
+  await irParaIbsCbs(container)
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
+  assert.ok(botao(container, /^Voltar Classificação tributária do IBS\/CBS$/), 'a classificação foi escolhida: o "Voltar" dela a desfaz')
+  assert.ok(!botao(container, /^Voltar CST do IBS\/CBS$/), 'o CST é derivado da classificação: um "Voltar" nele não mudaria nada')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('recusa reaberta com o CST esvaziado e a classificação da regra: o "Voltar" do CST fica, porque desfaz de fato', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardadaPeloServidor({ cstIbsCbs: '' }) }) }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
+  assert.ok(botao(container, /^Voltar CST do IBS\/CBS$/), 'a classificação é a da regra: o CST vazio foi escolha, e voltar o leva ao da regra')
+  await click(/^Voltar CST do IBS\/CBS$/)
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '000')
 })
