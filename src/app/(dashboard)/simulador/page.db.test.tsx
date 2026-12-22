@@ -9,13 +9,9 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cifrar } from '@/lib/cripto'
-import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { paginaPorConta } from '@/test/pagina-por-conta'
-import { converterGrupoNaBase, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
+import { colocarNoFluxo, comChaveDoOpenFinance, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
 import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearCd, semearGrupo, semearLoja, type Base } from '@/test/semear-conta'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
-import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const pagina = paginaPorConta('SI091')
 // Chave de teste para cifrar a URL do mcp.ai gravada no grupo (`grupoNoFluxoPorConta` só olha se ela existe).
@@ -165,31 +161,16 @@ test('vendedor com a loja do cadastro desativada ou CD vê a lista vazia, sem o 
 
 // ─── Custo do PIX por conta (#634, PR9): no grupo no fluxo por conta, o Simulador usa o custo da conta do PIX ──────────────────
 
-const CHAVE = CHAVE_OPEN_FINANCE_POR_CONTA
 const contasDoPix = (html: string) => {
   const texto = saida(html, 'contas-do-pix')
   return texto ? (JSON.parse(texto.replaceAll('&quot;', '"')) as { rotulo: string; taxa: number }[]) : null
 }
-// Os três cantos do fluxo (`grupoNoFluxoPorConta`): chave ligada, conversão feita e URL própria gravada; cada um se tira para provar o "como hoje".
-async function noFluxo(g: Pick<Base, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) {
-  if (tira !== 'chave') await ligarLiberacao(pagina.db(), CHAVE, 'todos')
-  if (tira !== 'conversao') await converterGrupoNaBase(pagina.db(), g)
-  if (tira !== 'url') await pagina.db().execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`)} where id = ${g.grupoId}`)
-}
+const noFluxo = (g: Pick<Base, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) => colocarNoFluxo(pagina.db(), g, tira)
 const idDoMcpai = () => `cx-${randomUUID()}`
 const comSim = (g: Pick<Base, 'grupoId' | 'contaId'>, banco: string, final: string | null, custo: string, o: SementeDaConta = {}) =>
   semearLinha(pagina.db(), g, idDoMcpai(), { banco, final, pix: true, pixCustoTaxa: custo, ...o })
 // A trava segura cada teste e é solta antes do `after` do paginaPorConta: o pool só fecha quando não há cliente emprestado.
-async function comChaveDesligada(corpo: () => Promise<void>) {
-  const soltar = await travarChaveDeTeste()
-  try {
-    await desligarLiberacao(pagina.db(), CHAVE)
-    await corpo()
-  } finally {
-    await desligarLiberacao(pagina.db(), CHAVE)
-    await soltar()
-  }
-}
+const comChaveDesligada = (corpo: () => Promise<void>) => comChaveDoOpenFinance(pagina.db(), corpo)
 const abrir = (base: Base, papel: 'admin_socio' | 'admin_geral' | 'aux_adm' | 'vendedor') =>
   pagina.renderizarComo(comLoja(), base, papel, unico(`${papel}-pix`))
 const PERGUNTA_DAS_DUAS = [
