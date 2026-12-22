@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
   aliquotaAoTrocarCodigo, aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
+  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, percentualParaDigitar, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 
@@ -855,6 +855,15 @@ test('valorParaTela dá nome ao CST de PIS, COFINS e IPI e o "Sem IPI" ao vazio;
   assert.equal(valorParaTela('aliquotaCofins', ''), 'sem alíquota')
   assert.equal(valorParaTela('ibptFederal', '31.60'), '31,6%')
   assert.equal(valorParaTela('ibptEstadual', ''), 'sem percentual')
+})
+
+test('percentualParaDigitar mostra o percentual do banco como se digita, com vírgula, e o vazio segue vazio', () => {
+  assert.equal(percentualParaDigitar('0.6500'), '0,65')
+  assert.equal(percentualParaDigitar('4.00'), '4')
+  assert.equal(percentualParaDigitar('12.5'), '12,5')
+  assert.equal(percentualParaDigitar('0'), '0')
+  assert.equal(percentualParaDigitar(''), '')
+  assert.deepEqual(lerPercentual(percentualParaDigitar('0.6500')), { ok: true, valor: '0.65' }, 'o que o campo mostra, relido, é o mesmo valor')
 })
 
 test('aliquotaAoTrocarCodigo: o código que cobra não herda o 0 de quem não cobrava; fora disso a alíquota fica como está', () => {

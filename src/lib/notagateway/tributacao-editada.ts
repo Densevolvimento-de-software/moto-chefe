@@ -170,6 +170,13 @@ export const ORIGENS: readonly (readonly [string, string])[] = [
 
 export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor === v)
 
+/** O percentual no formato de digitar, como `lerPercentual` o normaliza, com vírgula: o banco guarda "0.6500" e "4.00", e a tela diz "0,65" e "4". Vazio segue vazio. */
+export function percentualParaDigitar(valor: string): string {
+  if (!valor.trim()) return ''
+  const n = Number(valor)
+  return (Number.isFinite(n) ? String(n) : valor).replace('.', ',')
+}
+
 /**
  * O valor como a tela o mostra: a origem e os códigos com o nome ("Sem IPI" para o IPI vazio), o percentual normalizado com o % e o campo
  * vazio dito por extenso (`null` também é vazio). O cartão, a recusa e o log da NF usam esta; o log chama com o nome gravado, por isso
@@ -188,9 +195,7 @@ export function valorParaTela(campo: string, valor: string | null): string {
   }
   if (ehPercentual(campo as CampoEditavel)) {
     if (!valor) return campo.startsWith('ibpt') ? 'sem percentual' : 'sem alíquota'
-    // O banco guarda "0.6500": a tela diz "0,65%".
-    const n = Number(valor)
-    return `${(Number.isFinite(n) ? String(n) : valor).replace('.', ',')}%`
+    return `${percentualParaDigitar(valor)}%`
   }
   return valor || 'vazio'
 }

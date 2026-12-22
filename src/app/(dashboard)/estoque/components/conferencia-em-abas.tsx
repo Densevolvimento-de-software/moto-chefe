@@ -11,7 +11,7 @@ import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/d
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
 import {
   aliquotaAoTrocarCodigo, avisosDaTributacao, CAMPOS_DO_IBS_CBS, CAMPOS_DO_ICMS, CAMPOS_DO_IPI_IBPT, CAMPOS_DO_PIS_COFINS, CAMPOS_DO_PRODUTO, ehPercentual,
-  ORIGENS, PARES_DE_CODIGO, ROTULO_DO_CAMPO, type CampoEditavel,
+  ORIGENS, PARES_DE_CODIGO, percentualParaDigitar, ROTULO_DO_CAMPO, type CampoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 import { num } from '@/lib/notagateway/payload'
 import { tributosAproximados } from '@/lib/notagateway/tributacao'
@@ -223,7 +223,11 @@ type Props = {
 export function ConferenciaEmAbas(p: Props) {
   const [aba, setAba] = useState<AbaId>(p.recusa?.abaInicial ?? 'venda')
   // A sub-aba da Tributação mora aqui e não na aba Moto: o "Corrigir em ..." da recusa a troca antes de pôr o foco no campo apontado.
-  const [subAba, setSubAba] = useState<SubAbaId>('produto')
+  // A recusa que já abre em Moto e tributação começa na sub-aba do campo que a SEFAZ apontou, e não na primeira.
+  const [subAba, setSubAba] = useState<SubAbaId>(() => {
+    const campo = p.recusa?.abaInicial === 'moto' ? p.recusa.tributacao?.campo : null
+    return (campo && subAbaDoCampo(campo)) || 'produto'
+  })
   const raiz = useRef<HTMLDivElement>(null)
   const lista = useRef<HTMLDivElement>(null)
   const levarFoco = useRef(false)
@@ -594,7 +598,9 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emB
   const digitado = edicao.digitado[campo]
   // O que a nota leva quando a pessoa não digitou: o da conferência (`lerRascunho`), que pode diferir do padrão, como o CST do IBS/CBS
   // que a troca da classificação esvaziou. Vale para todo campo, não só o CST.
-  const valor = digitado ?? edicao.leitura.edicao?.[campo] ?? padrao
+  const daNota = edicao.leitura.edicao?.[campo] ?? padrao
+  // O percentual que veio do banco ("0.6500", "4.00") aparece como se digita ("0,65", "4"); o que a pessoa digitou fica como foi.
+  const valor = digitado ?? (ehPercentual(campo) ? percentualParaDigitar(daNota) : daNota)
   const erro = edicao.leitura.erros[campo]
   const mudou = edicao.leitura.mudados.some(m => m.campo === campo)
   const id = `tributacao-${campo}`
