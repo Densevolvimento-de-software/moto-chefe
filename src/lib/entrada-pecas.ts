@@ -92,6 +92,12 @@ function fiscalParaGravar(fiscal: LinhaEntradaPeca['fiscal']) {
   return campos
 }
 
+async function pecaTemNcm(exec: Executor, contaId: string, pecaId: string): Promise<boolean> {
+  const [peca] = await exec.select({ ncm: pecasCatalogo.ncm }).from(pecasCatalogo)
+    .where(and(eq(pecasCatalogo.id, pecaId), eq(pecasCatalogo.contaId, contaId)))
+  return Boolean(peca?.ncm)
+}
+
 /**
  * Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes.
  * `comFiscal`: só a entrada por XML grava NCM, CEST e origem; a planilha não tem de onde tirá-los.
@@ -107,9 +113,12 @@ async function gravarLinhas(
       ? linha.pecaId
       : (await inserirPeca(exec, contaId, linha.nova)).id
 
+    const fiscal = comFiscal ? fiscalParaGravar(linha.fiscal) : {}
+    // CEST sem NCM não fica na peça: com o NCM desta nota fora do formato, só vale se a peça já tinha um.
+    if (fiscal.cest && !fiscal.ncm && !(await pecaTemNcm(exec, contaId, pecaId))) delete fiscal.cest
     const campos = {
       ...(linha.custoUnitario !== null ? { custo: String(linha.custoUnitario) } : {}),
-      ...(comFiscal ? fiscalParaGravar(linha.fiscal) : {}),
+      ...fiscal,
     }
     if (Object.keys(campos).length) {
       await exec.update(pecasCatalogo)

@@ -142,6 +142,35 @@ test('NCM e origem fora do formato não recusam a nota: a peça nova fica sem el
   })
 })
 
+test('CEST só entra com NCM: item sem NCM válido não grava CEST na peça nova nem na existente sem NCM; com NCM já gravado na peça, grava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const [existente] = linhasDoXml(NOTA_PECAS_COM_CEST, a.pecaId)
+    const [daNota] = linhasDoXml(NOTA_PECAS_COM_CEST) // peça nova, sem pecaId
+
+    for (const ncmRuim of ['', '00', '8714.10']) {
+      const chave = nota()
+      const fiscal = { ncm: ncmRuim, cest: '0107600', origem: '2' }
+      await entrada.gravarEntradaPecas(tx, {
+        lojaId: a.lojaId, usuario: a.usuario, nota: chave,
+        linhas: [{ ...existente, fiscal }, { ...daNota, nova: { nome: `Nova ${chave.numero}`, valor: 10 }, fiscal }],
+      })
+      assert.equal((await linhas(tx, sql`select 1 from notas_entrada where chave_acesso = ${chave.chaveAcesso}`)).length, 1, 'a nota entrou')
+      assert.deepEqual(await fiscalDa(tx, a.contaId, `Nova ${chave.numero}`), { ncm: null, cest: null, origem: '2' }, `nova, NCM "${ncmRuim}"`)
+      const [peca] = await linhas(tx, sql`select ncm, cest, origem from pecas_catalogo where id = ${a.pecaId}`)
+      assert.deepEqual(peca, { ncm: null, cest: null, origem: '2' }, `existente sem NCM, NCM "${ncmRuim}"`)
+    }
+
+    // A peça já tem NCM (de outra nota ou do Editar): o NCM ruim desta nota o mantém e o CEST bom entra.
+    await tx.execute(sql`update pecas_catalogo set ncm = '87149900' where id = ${a.pecaId}`)
+    await entrada.gravarEntradaPecas(tx, {
+      lojaId: a.lojaId, usuario: a.usuario, nota: nota(), linhas: [{ ...existente, fiscal: { ncm: '00', cest: '0107600', origem: '2' } }],
+    })
+    const [comNcm] = await linhas(tx, sql`select ncm, cest, origem from pecas_catalogo where id = ${a.pecaId}`)
+    assert.deepEqual(comNcm, { ncm: '87149900', cest: '0107600', origem: '2' })
+  })
+})
+
 test('remessa (6910 e 6949) grava NCM, CEST e origem na peça nova, e sobrescreve os da compra anterior', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
