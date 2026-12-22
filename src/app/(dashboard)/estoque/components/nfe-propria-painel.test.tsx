@@ -2774,7 +2774,7 @@ test('venda com DIFAL: a alíquota aparece em qualquer código, e apagá-la trav
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comDifal }
   const { container } = await abrirPainel()
   await irParaIcms(container)
-  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4.00', 'o CST 60 leva a alíquota da regra quando a venda tem DIFAL')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4', 'o CST 60 leva a alíquota da regra quando a venda tem DIFAL')
   await escolher(codigoIcms(container)!, '40')
   assert.ok(entradaDe(container, 'aliquotaIcms'), 'com DIFAL o campo segue na tela')
   await digitar(entradaDe(container, 'aliquotaIcms')!, '')
@@ -2822,7 +2822,7 @@ test('trocar o código e manter a alíquota da regra: o pedido leva a alíquota 
   const { container, click } = await abrirPainel()
   await irParaIcms(container)
   await escolher(codigoIcms(container)!, '00')
-  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4.00', 'o CST 00 mostra a alíquota da regra, sem pedir nada')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4', 'o CST 00 mostra a alíquota da regra, sem pedir nada')
   const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
   assert.match(cartao, /1 campo/)
   assert.doesNotMatch(cartao, /Alíquota do ICMS/, 'a alíquota é igual à da regra: não mudou')
@@ -3254,7 +3254,7 @@ test('PIS/COFINS: os 10 códigos da lista, o da regra que está fora dela primei
   assert.equal(existe(entradaDe(container, 'aliquotaPis')), false, 'o 07 não usa alíquota')
   assert.ok(entradaDe(container, 'aliquotaCofins'), 'a COFINS segue com a dela')
   await escolher(codigoDe(container, 'cstPis')!, '01')
-  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.6500', 'o 01 mostra a alíquota da regra')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'o 01 mostra a alíquota da regra')
 })
 
 test('PIS 01 sem alíquota na regra: o campo diz que a nota sai sem a alíquota, e o Emitir liga depois do Conferi (P11)', async () => {
@@ -3288,7 +3288,7 @@ test('PIS 01 com 0,65 para 02 mantendo a alíquota, e IPI 99 com 0 para 50 digit
   const { container, click } = await abrirPainel()
   await irParaSub(container, 'PIS/COFINS')
   await escolher(codigoDe(container, 'cstPis')!, '02')
-  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.6500', 'a alíquota que a regra dava segue na tela')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'a alíquota que a regra dava segue na tela')
   await irPara(container, 'Outros')
   await escolher(codigoDe(container, 'cstIpi')!, '50')
   await digitar(entradaDe(container, 'aliquotaIpi')!, '0')
@@ -3439,6 +3439,16 @@ for (const [nota, campoApontado, sub] of [[recusaGw3331, 'cstIcms', 'ICMS'], [re
   })
 }
 
+// A recusa que já abre em Moto e tributação (o vendedor ou a administração chegam nela sem clicar): a sub-aba aberta é a do campo apontado.
+for (const [nota, sub] of [[recusaGw3331, 'ICMS'], [recusaGw3332, 'PIS/COFINS'], [recusaGw3333, 'PIS/COFINS'], [recusa678, 'Produto']] as const) {
+  test(`recusa ${nota.motivoStatus?.match(/GW\d+|^\d+/)?.[0]} que já abre em Moto e tributação: começa na sub-aba ${sub}, sem clicar`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, SO_O_ADMIN) }
+    const { container } = await abrirPainel()
+    assert.equal(abaAberta(container), 'Moto e tributação')
+    assert.equal(subAbaAberta(container), sub)
+  })
+}
+
 test('"Desfazer" o código do IPI no cartão leva a alíquota que a troca pôs junto, e o foco vai ao Conferi (cartão vazio)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
   const { container } = await abrirPainel()
@@ -3461,10 +3471,10 @@ test('"Voltar" no código do PIS e escolher o código da regra desfazem as duas 
   await clicar(botao(container, /^Voltar CST do PIS$/))
   assert.equal(existe(cartaoDoQueMudou(container)), false)
   assert.equal(codigoDe(container, 'cstPis')?.value, '01')
-  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.6500')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
   await escolher(codigoDe(container, 'cstPis')!, '02')
   await digitar(entradaDe(container, 'aliquotaPis')!, '1,65')
   await escolher(codigoDe(container, 'cstPis')!, '01')
   assert.equal(existe(cartaoDoQueMudou(container)), false)
-  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.6500')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
 })
