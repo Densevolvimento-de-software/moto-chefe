@@ -63,7 +63,7 @@ export function ordenarCodigosIcms(regime: RegimeDoIcms | null): readonly Codigo
   return [...CODIGOS_ICMS.filter(doRegime), ...CODIGOS_ICMS.filter(c => !doRegime(c))]
 }
 
-/** O que o código diz da alíquota: `pede` (a nota avisa se faltar), `nao` (a nota não leva) ou `opcional`. */
+/** O que o código diz da alíquota: `pede` (a tela avisa se faltar; o servidor recusa o código trocado sem ela), `nao` (a nota não leva) ou `opcional`. */
 export type UsoDaAliquota = 'pede' | 'nao' | 'opcional'
 export type CodigoDoTributo = { codigo: string; nome: string; aliquota: UsoDaAliquota }
 
@@ -261,20 +261,43 @@ export function conferirIcms(
   return { ok: true, edicao }
 }
 
+/** O rótulo do campo no meio da frase: "Alíquota do IPI" vira "alíquota do IPI". */
+const rotuloEmFrase = (campo: CampoEditavel) => ROTULO_DO_CAMPO[campo].replace(/^A/, 'a')
+
 /**
  * O mesmo que `conferirIcms` faz com o ICMS, para PIS, COFINS e IPI: o código que a nota leva (o editado, senão o do padrão) diz se há
  * alíquota. Se não há (07, "Sem IPI", 53...), a edição passa a levar a alíquota vazia, para o cartão "de → para", a recusa do vendedor e o
- * log da nota a verem sem regra à parte, e para a nota não mandar `porAliquota` num código que não a usa. Nunca recusa.
+ * log da nota a verem sem regra à parte, e para a nota não mandar `porAliquota` num código que não a usa.
+ * Código que pede alíquota (PIS e COFINS 01 e 02, IPI 50), trocado sem a alíquota no pedido, recusa: a do padrão era do código antigo (no IPI,
+ * o '0' fixo da regra, `tributacao.ts`) e não pode passar por uma escolha. Alíquota vazia digitada é escolha: a nota sai e a tela avisa.
  * Só mexe no tributo que a edição tocou (código ou alíquota): sem edição ali, a nota sai como a regra manda, inclusive IPI 53 com alíquota 0.
  */
-export function alinharAliquotasAoCodigo(padrao: Pick<PadraoEditavel, 'cstPis' | 'cstCofins' | 'cstIpi'>, edicao: EdicaoTributacao): EdicaoTributacao {
-  const alinhada = { ...edicao }
+export function conferirTributosComCodigo(
+  padrao: Pick<PadraoEditavel, CampoDoTributoComCodigo>, edicao: EdicaoTributacao,
+): { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo: CampoDoTributoComCodigo } {
+  const conferida = { ...edicao }
   for (const tributo of TRIBUTOS) {
     const { cst, aliquota } = TRIBUTOS_COM_CODIGO[tributo]
     if (edicao[cst] === undefined && edicao[aliquota] === undefined) continue
-    if (usoDaAliquota(tributo, edicao[cst] ?? padrao[cst]) === 'nao') alinhada[aliquota] = ''
+    const codigo = edicao[cst] ?? padrao[cst]
+    const uso = usoDaAliquota(tributo, codigo)
+    if (uso === 'nao') conferida[aliquota] = ''
+    else if (uso === 'pede' && codigo !== padrao[cst] && edicao[aliquota] === undefined) {
+      return { ok: false, erro: `Informe a ${rotuloEmFrase(aliquota)}: o CST ${codigo} pede.`, campo: aliquota }
+    }
   }
-  return alinhada
+  return { ok: true, edicao: conferida }
+}
+
+/**
+ * A edição que a nota leva, conferida na ordem que vale: o ICMS primeiro (`conferirIcms`), depois o código de PIS, COFINS e IPI
+ * (`conferirTributosComCodigo`), sobre a edição já conferida. É a edição que vai para `aplicarEdicao` e para o registro do que mudou (#845).
+ */
+export function conferirEdicaoDaNota(
+  padrao: PadraoEditavel, edicao: EdicaoTributacao, ctx: { exigeDifal: boolean },
+): { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo: CampoEditavel } {
+  const icms = conferirIcms(padrao, edicao, ctx)
+  return icms.ok ? conferirTributosComCodigo(padrao, icms.edicao) : icms
 }
 
 /**
@@ -326,7 +349,7 @@ export function avisosDaTributacao(
   if (!ctx.icmsEditado && t.cstIcms === '00' && !t.aliquotaIcms) avisos.push(FRASE_CST_00_SEM_ALIQUOTA)
   for (const tributo of TRIBUTOS) {
     const { cst, aliquota } = TRIBUTOS_COM_CODIGO[tributo]
-    if (usoDaAliquota(tributo, t[cst] ?? '') === 'pede' && !t[aliquota]) avisos.push(`A nota sai sem a ${ROTULO_DO_CAMPO[aliquota].replace(/^A/, 'a')}.`)
+    if (usoDaAliquota(tributo, t[cst] ?? '') === 'pede' && !t[aliquota]) avisos.push(`A nota sai sem a ${rotuloEmFrase(aliquota)}.`)
   }
   return avisos
 }

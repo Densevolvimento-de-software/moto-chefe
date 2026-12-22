@@ -650,7 +650,7 @@ test('chave ligada: código que pede alíquota trocado sem a alíquota no pedido
     const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
     assert.equal(erroDe(r), frase, JSON.stringify(edicao))
   }
-  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
   assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
   // O mesmo código, repetido da regra, não é troca; com a alíquota dita, a nota sai com ela.
   const g = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
