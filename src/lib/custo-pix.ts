@@ -27,6 +27,9 @@ export function creditoDoPix(valor: number, taxa: number): { custo: number; entr
 /** Recusa da tela e do servidor quando o custo do PIX sai da faixa de lerCustoPixTaxa. */
 export const CUSTO_PIX_FORA_DA_FAIXA = 'O custo do PIX precisa ser de 0 até menos de 100%'
 
+/** No grupo que lê o Open Finance por conta o custo é de cada conta (#634, PR10a): a aba PIX da Precificação mostra esta frase, e o servidor a devolve se o pedido ainda traz o custo do grupo. */
+export const CUSTO_PIX_POR_CONTA = 'O custo do PIX agora é por conta, na página do Open Finance do grupo, em Admin > Grupos.'
+
 /**
  * Custo do PIX vindo da tela, em fração (0.002 = 0,20%), já nas 6 casas da coluna: de 0 até menos
  * de 1. Fora disso, null. Arredonda antes de conferir porque o banco arredonda ao gravar.
