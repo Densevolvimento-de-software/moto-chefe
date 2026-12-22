@@ -322,7 +322,7 @@ export function ConferenciaEmAbas(p: Props) {
   const { mudados, aPreencher } = p.edicao.leitura
   const semRegra = p.tributacao.semRegra
   const avisos = avisosDaNota(p)
-  const mudancas: Mudanca[] = [
+  const linhas: Mudanca[] = [
     ...mudados.map(m => {
       // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar) ou porque a classificação
       // do IBS/CBS mudou (o CST que ela esvazia): o "Desfazer" do código, ou da classificação, o leva junto.
@@ -337,6 +337,9 @@ export function ConferenciaEmAbas(p: Props) {
     }),
     ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
   ]
+  // Na ordem em que o cartão mostra as linhas (seção por seção), e não na dos campos: o cartão e o foco do "Desfazer" leem esta lista só,
+  // então o índice de uma linha aqui é a posição do botão dela no cartão. Com regra, só há uma seção e a ordem é a dos campos.
+  const mudancas = SECOES_DO_CARTAO.flatMap(secao => linhas.filter(m => secaoDoCartao(m, semRegra) === secao))
 
   // O "Desfazer" some junto com a linha dele: sem isto o foco cairia na página e quem usa o teclado perderia o lugar. Vai ao "Desfazer" que
   // ocupou o lugar da linha; se era a última, ao anterior; se o cartão sumiu, ao Conferi.

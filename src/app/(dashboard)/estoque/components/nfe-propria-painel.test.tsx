@@ -3733,6 +3733,43 @@ test('nota em branco: "Desfazer" no cartão esvazia o campo de volta, e ele volt
   assert.equal(entradaDe(container, 'cfop')?.value, '')
 })
 
+// A nota sem regra tem duas seções no cartão, e o NCM (da ficha) vem antes dos códigos na ordem dos campos, mas depois deles no cartão.
+// O foco do "Desfazer" tem de seguir a ordem em que os botões aparecem, não a dos campos.
+const botoesDoCartao = (container: Element) => [...cartaoDoQueMudou(container)!.querySelectorAll('button')].map(b => b.textContent)
+
+test('nota em branco: "Desfazer" uma linha leva o foco ao "Desfazer" que ocupou o lugar dela no cartão, com as duas seções (cenário 20)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container, click } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'ncm')!, '87116010')
+  assert.deepEqual(botoesDoCartao(container).slice(-2), ['Desfazer Classificação tributária do IBS/CBS', 'Desfazer NCM'], 'a ficha vem depois do que foi preenchido')
+  await click(/^Desfazer Código do ICMS$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'CST do PIS'), 'o "Desfazer" do CST do PIS ocupou o lugar do ICMS, logo abaixo dele no cartão')
+})
+
+test('nota em branco: "Desfazer" a última linha do cartão, da seção da ficha, leva o foco ao "Desfazer" de cima dela (cenário 20)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container, click } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'ncm')!, '87116010')
+  await click(/^Desfazer NCM$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'Classificação tributária do IBS/CBS'), 'era a última do cartão: o foco volta à de cima')
+})
+
+test('nota em branco: "Desfazer" uma linha da seção da ficha, com outra depois dela, leva o foco ao "Desfazer" que ocupou o lugar (cenário 20)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container, click } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'ncm')!, '87116010')
+  await escolher(container.querySelector<HTMLSelectElement>('select#tributacao-origem')!, '4')
+  assert.deepEqual(botoesDoCartao(container).slice(-2), ['Desfazer NCM', 'Desfazer Origem fiscal'])
+  await click(/^Desfazer NCM$/)
+  assert.ok(document.activeElement === desfazerDe(container, 'Origem fiscal'), 'a origem ocupou o lugar do NCM na seção da ficha')
+})
+
 test('nota em branco: a sub-aba IBS/CBS pede a classificação (obrigatória) e deixa o CST em branco com a dica da Nota Gateway (cenário 21)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
   const { container } = await abrirPainel()
