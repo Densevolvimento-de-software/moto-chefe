@@ -270,6 +270,7 @@ export function acharFichaDoModelo(
 }
 
 const FRASE_CEST = 'CEST precisa ter 7 dígitos (ou ficar vazio)'
+const FRASE_CEST_SEM_NCM = 'CEST sem NCM: preencha o NCM ou deixe o CEST vazio'
 
 /**
  * CEST digitado na emissão: 7 dígitos ou vazio. Vazio grava nulo; o payload
@@ -291,22 +292,38 @@ export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: 
   return { ok: true, ncm }
 }
 
+/** NCM e CEST do Editar da peça (#992). Campo omitido = manter o da peça; texto vazio = limpar. */
+export type FiscalDigitado = { ncm?: string; cest?: string }
+
 /**
- * NCM e CEST digitados no Editar da peça (#992), na tela e no servidor. Vazio limpa o campo (peça antiga não tem fiscal);
- * preenchido tem que estar no formato da NF-e, e texto sem nenhum dígito não conta como vazio.
+ * Confere o que o Editar digitou, na tela e no servidor (#992). Só os campos presentes entram em `campos`; os omitidos
+ * ficam como a peça os tem (`atual`), para quem mudou um só não desfazer o outro gravado por uma entrada no meio.
+ * Vazio limpa o campo; preenchido tem que estar no formato da NF-e, e texto sem dígito no CEST não conta como vazio.
+ * CEST sem NCM é recusado pelo valor que a peça terá depois de gravar (o novo, ou o que ela já tem).
  */
-export function normalizarFiscalDoCadastro(ncmDigitado: string, cestDigitado: string):
-  { ok: true; ncm: string | null; cest: string | null } | { ok: false; error: string } {
-  let ncm: string | null = null
-  if (ncmDigitado.trim()) {
-    const n = normalizarNcm(ncmDigitado)
-    if (!n.ok) return n
-    ncm = n.ncm
+export function normalizarFiscalDoCadastro(digitado: FiscalDigitado, atual: { ncm: string | null; cest: string | null }):
+  { ok: true; campos: { ncm?: string | null; cest?: string | null } } | { ok: false; error: string } {
+  const campos: { ncm?: string | null; cest?: string | null } = {}
+  if (digitado.ncm !== undefined) {
+    if (digitado.ncm.trim()) {
+      const n = normalizarNcm(digitado.ncm)
+      if (!n.ok) return n
+      campos.ncm = n.ncm
+    } else {
+      campos.ncm = null
+    }
   }
-  const cest = normalizarCest(cestDigitado)
-  if (!cest.ok) return cest
-  if (!cest.cest && cestDigitado.trim()) return { ok: false, error: FRASE_CEST }
-  return { ok: true, ncm, cest: cest.cest }
+  if (digitado.cest !== undefined) {
+    const c = normalizarCest(digitado.cest)
+    if (!c.ok) return c
+    if (!c.cest && digitado.cest.trim()) return { ok: false, error: FRASE_CEST }
+    campos.cest = c.cest
+  }
+  if (Object.keys(campos).length === 0) return { ok: true, campos }
+  const ncmDepois = 'ncm' in campos ? campos.ncm : atual.ncm
+  const cestDepois = 'cest' in campos ? campos.cest : atual.cest
+  if (cestDepois && !ncmDepois) return { ok: false, error: FRASE_CEST_SEM_NCM }
+  return { ok: true, campos }
 }
 
 /** Origem da mercadoria (`orig`): um dígito de 0 a 8. */

@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CurrencyInput } from '@/components/ui/currency-input'
-import { normalizarFiscalDoCadastro } from '@/lib/nfe-fiscal'
+import { normalizarFiscalDoCadastro, type FiscalDigitado } from '@/lib/nfe-fiscal'
 import { criarPecaAction, atualizarPecaAction, type PecaInput } from '../actions'
 
 /** `ncm` e `cest` só existem na peça lida do catálogo (Editar); a recém-criada não os traz. */
@@ -99,18 +99,24 @@ export function PecaForm({
     // número lido na abertura apagaria uma venda feita nesse meio-tempo.
     const quantidadeEstoque = estoqueInicial && lojaEstoque && form.quantidadeEstoque ? Number(form.quantidadeEstoque) : 0
     const estoqueMudou = !pecaInicial || quantidadeEstoque !== pecaInicial.quantidadeEstoque
-    // NCM e CEST: só no Editar e só se mudaram, pelo mesmo motivo do estoque (uma nota de entrada pode tê-los gravado desde a abertura).
-    const fiscalMudou = !!pecaInicial && (form.ncm !== (pecaInicial.ncm ?? '') || form.cest !== (pecaInicial.cest ?? ''))
+    // NCM e CEST: só no Editar e só o campo que mudou, pelo mesmo motivo do estoque (uma nota de entrada pode ter gravado o outro
+    // desde a abertura; campo omitido o servidor mantém).
+    const fiscal: FiscalDigitado = {}
+    if (pecaInicial) {
+      if (form.ncm !== (pecaInicial.ncm ?? '')) fiscal.ncm = form.ncm
+      if (form.cest !== (pecaInicial.cest ?? '')) fiscal.cest = form.cest
+    }
+    const fiscalMudou = Object.keys(fiscal).length > 0
     if (fiscalMudou) {
-      const fiscal = normalizarFiscalDoCadastro(form.ncm, form.cest)
-      if (!fiscal.ok) { toast.error(fiscal.error); return }
+      const conferido = normalizarFiscalDoCadastro(fiscal, { ncm: pecaInicial?.ncm ?? null, cest: pecaInicial?.cest ?? null })
+      if (!conferido.ok) { toast.error(conferido.error); return }
     }
     const input: PecaInput = {
       nome: form.nome,
       valor: form.valor ? parseFloat(form.valor) : 0,
       quantidadeEstoque,
       lojaId: estoqueMudou ? lojaEstoque?.id ?? null : null,
-      ...(fiscalMudou ? { fiscal: { ncm: form.ncm, cest: form.cest } } : {}),
+      ...(fiscalMudou ? { fiscal } : {}),
     }
     setLoading(true)
     try {

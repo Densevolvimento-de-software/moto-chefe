@@ -228,4 +228,61 @@ describe('atualizarPecaAction: NCM e CEST no Editar (#992)', () => {
     const daA = await lerFiscal(A.peca)
     assert.deepEqual({ conta: daA.conta_id, ativo: daA.ativo, origem: daA.origem, ncm: daA.ncm }, { conta: A.contaId, ativo: true, origem: '2', ncm: '87149900' })
   })
+
+  // Pedido só com os campos que a tela mudou (peca-form.tsx): omitido mantém, texto vazio limpa.
+  const soFiscal = (nome: string, fiscal: unknown) => ({ ...entrada(nome), fiscal }) as Parameters<typeof atualizarPecaAction>[1]
+  const CEST_SEM_NCM = 'CEST sem NCM: preencha o NCM ou deixe o CEST vazio'
+
+  test('CEST sem NCM é recusado com frase clara: peça sem NCM e CEST novo, ou limpar o NCM com o CEST gravado; nada é gravado', async () => {
+    como(A, 'admin_socio')
+    await definirFiscal(A.peca, null, null)
+    const antes = await lerPeca(A.peca)
+    assert.deepEqual(await atualizarPecaAction(A.peca, comFiscal('Nome que não pode gravar', '', '2800100')), { ok: false, erro: CEST_SEM_NCM })
+    assert.deepEqual(await atualizarPecaAction(A.peca, soFiscal('Nome que não pode gravar', { cest: '2800100' })), { ok: false, erro: CEST_SEM_NCM })
+
+    await definirFiscal(A.peca, '87141000', '2800100')
+    assert.deepEqual(await atualizarPecaAction(A.peca, soFiscal('Nome que não pode gravar', { ncm: '' })), { ok: false, erro: CEST_SEM_NCM })
+    assert.deepEqual(await lerPeca(A.peca), antes)
+    const { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+
+    // Limpar os dois juntos, ou o NCM de uma peça sem CEST, é permitido.
+    assert.equal((await atualizarPecaAction(A.peca, comFiscal('Retrovisor sem fiscal', '', ''))).ok, true)
+    await definirFiscal(A.peca, '87141000', null)
+    assert.equal((await atualizarPecaAction(A.peca, soFiscal('Retrovisor sem NCM', { ncm: '' }))).ok, true)
+    const limpo = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm: limpo.ncm, cest: limpo.cest }, { ncm: null, cest: null })
+  })
+
+  test('campo omitido mantém o da peça: mandar só o CEST não desfaz o NCM que uma entrada gravou no meio, e só o NCM não desfaz o CEST', async () => {
+    como(A, 'admin_socio')
+    // A tela abriu com a peça sem fiscal; uma nota de entrada gravou o NCM antes do Salvar. A pessoa mexeu só no CEST.
+    await definirFiscal(A.peca, '87141000', null)
+    assert.equal((await atualizarPecaAction(A.peca, soFiscal('Só o CEST', { cest: '28.001.00' }))).ok, true)
+    let { ncm, cest } = await lerFiscal(A.peca)
+    assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' })
+
+    // O contrário: a entrada gravou o CEST; a pessoa mexeu só no NCM.
+    await definirFiscal(A.peca, '87141000', '0107600')
+    assert.equal((await atualizarPecaAction(A.peca, soFiscal('Só o NCM', { ncm: '8714.99.00' }))).ok, true)
+    ;({ ncm, cest } = await lerFiscal(A.peca))
+    assert.deepEqual({ ncm, cest }, { ncm: '87149900', cest: '0107600' })
+
+    // Só o CEST vazio limpa o CEST e deixa o NCM.
+    assert.equal((await atualizarPecaAction(A.peca, soFiscal('CEST limpo', { cest: '' }))).ok, true)
+    ;({ ncm, cest } = await lerFiscal(A.peca))
+    assert.deepEqual({ ncm, cest }, { ncm: '87149900', cest: null })
+  })
+
+  test('fiscal forjado (não é objeto, campo que não é texto, objeto vazio) não mexe no fiscal da peça; o nome e o valor gravam', async () => {
+    como(A, 'admin_socio')
+    await definirFiscal(A.peca, '87141000', '2800100')
+    const forjados: unknown[] = [1, 'texto', null, [], {}, { ncm: null, cest: 7 }, { ncm: 87149900 }]
+    for (const [i, fiscal] of forjados.entries()) {
+      assert.equal((await atualizarPecaAction(A.peca, soFiscal(`Forjado ${i}`, fiscal))).ok, true, JSON.stringify(fiscal))
+      assert.equal((await lerPeca(A.peca)).nome, `Forjado ${i}`)
+      const { ncm, cest } = await lerFiscal(A.peca)
+      assert.deepEqual({ ncm, cest }, { ncm: '87141000', cest: '2800100' }, JSON.stringify(fiscal))
+    }
+  })
 })

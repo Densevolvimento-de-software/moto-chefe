@@ -67,7 +67,7 @@ test('CEST fora do formato: a tela recusa e não chama a ação; vazio é aceito
   await t.preencher('peca-cest', '')
   await salvar(t)
   assert.equal(atualizar.mock.calls.length, 1)
-  assert.deepEqual((atualizar.mock.calls[0].arguments[1] as { fiscal: unknown }).fiscal, { ncm: '87141000', cest: '' })
+  assert.deepEqual((atualizar.mock.calls[0].arguments[1] as { fiscal: unknown }).fiscal, { cest: '' }, 'só o campo mudado')
 })
 
 test('NCM e CEST mudados vão no pedido como digitados; sem mudança, o pedido não leva o fiscal', async () => {
@@ -80,6 +80,33 @@ test('NCM e CEST mudados vão no pedido como digitados; sem mudança, o pedido n
   await salvar(t)
   assert.equal(atualizar.mock.calls[1].arguments[0], 'p-1')
   assert.deepEqual((atualizar.mock.calls[1].arguments[1] as { fiscal: unknown }).fiscal, { ncm: '8714.99.00', cest: '28.002.00' })
+})
+
+test('mudou só um dos dois: o pedido leva só esse campo, para não desfazer o outro que uma entrada gravou no meio', async () => {
+  const t = await montar({ pecaInicial: PECA })
+  await t.preencher('peca-ncm', '8714.99.00')
+  await salvar(t)
+  assert.deepEqual((atualizar.mock.calls[0].arguments[1] as { fiscal: unknown }).fiscal, { ncm: '8714.99.00' })
+
+  await t.preencher('peca-ncm', '87141000')
+  await t.preencher('peca-cest', '28.002.00')
+  await salvar(t)
+  assert.deepEqual((atualizar.mock.calls[1].arguments[1] as { fiscal: unknown }).fiscal, { cest: '28.002.00' })
+})
+
+test('CEST sem NCM: a tela recusa com a frase clara e não chama a ação (peça sem fiscal com só o CEST, ou NCM apagado com o CEST ainda lá)', async () => {
+  const frase = 'CEST sem NCM: preencha o NCM ou deixe o CEST vazio'
+  const semFiscal = await montar({ pecaInicial: { ...PECA, ncm: null, cest: null } })
+  await semFiscal.preencher('peca-cest', '2800100')
+  await salvar(semFiscal)
+  assert.deepEqual(erro.mock.calls.map(c => c.arguments[0]), [frase])
+  assert.equal(atualizar.mock.calls.length, 0)
+
+  const comFiscal = await montar({ pecaInicial: PECA })
+  await comFiscal.preencher('peca-ncm', '')
+  await salvar(comFiscal)
+  assert.deepEqual(erro.mock.calls.map(c => c.arguments[0]), [frase, frase])
+  assert.equal(atualizar.mock.calls.length, 0)
 })
 
 test('cadastrar peça nova não mostra os campos e não manda o fiscal', async () => {
