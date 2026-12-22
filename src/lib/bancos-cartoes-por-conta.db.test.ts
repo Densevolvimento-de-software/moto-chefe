@@ -32,7 +32,7 @@ const PREFIXO = 'BCPC634'
 const CHAVE = 'open_finance_por_conta'
 const CHAVE_ANTIGA = 'bancos_conta_outro_cnpj'
 const FRASE_DO_BANCO = 'Erro ao ler as contas do grupo'
-// Um erro de banco como o Drizzle o monta: traz o SQL e os parâmetros (titular). Nada disto pode chegar à tela nem ao log.
+// O erro do Drizzle traz o SQL e os parâmetros (titular). Nada disto pode chegar à tela nem ao log.
 const ERRO_COM_SQL = 'select "id" from "cnpjs_grupo" where "cnpj" = $1 -- params: 99887766000155'
 
 type Schema = typeof import('@/lib/db/schema')
@@ -42,7 +42,7 @@ let schema: Schema
 let saldosDaTelaBancos: typeof import('./bancos-saldos')['saldosDaTelaBancos']
 let faturasDaTelaCartoes: typeof import('./cartoes-da-tela')['faturasDaTelaCartoes']
 let soltarTrava: () => Promise<void>
-// Liga a falha do banco na conferência do titular de outra Rede, como um erro real de consulta (a leitura é a de verdade fora deste caso).
+// Faz a conferência do titular de outra Rede lançar um erro com SQL na mensagem, como o do Drizzle; fora deste caso a leitura é a de verdade.
 let falharTitular = false
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -163,7 +163,6 @@ test('E8 Bancos: corrente de titular fora do MOVA, sem titular e de CPF aparecem
   assert.deepEqual(saldosPedidos(), [propria, fora, semTitular, cpf].sort())
   // R2: a URL global (definida no teste) nunca é aberta; só a própria do grupo.
   assert.deepEqual(urlsAbertas(), [g.url])
-  // A página usa isto para chamar o bloco de "outro titular" (CPF pode estar nele) e não "outro CNPJ".
   assert.equal(r.porConta, true)
 })
 
@@ -174,7 +173,7 @@ test('conta com "Não" nas duas respostas e conta nova sem linha guardada aparec
   await linha(g, naoNao, { pix: false, despesa: false })
   await linha(g, sumida, { ausenteDesde: new Date('2026-12-05T12:00:00Z') })
   await linha(g, comSim, { pix: true, despesa: true })
-  // O "Sim" de outro grupo na mesma conta trava a pergunta dela aqui, mas a conta continua aparecendo em Bancos.
+  // Com "Sim" no PIX em outro grupo da mesma Rede (a pergunta dela fica travada aqui), a conta aparece em Bancos do mesmo jeito.
   await linha(g, travada)
   await linha(outro, travada, { pix: true })
   const antes = await dasLinhas(g)
@@ -396,6 +395,18 @@ for (const { rotulo, cenario, bancos: fraseBancos, cartoes: fraseCartoes } of FA
   })
 }
 
+test('URL própria gravada que não abre: a frase de hoje, sem cair na URL global', async () => {
+  const g = await convertida('g')
+  await db.execute(sql`update grupos set mcpai_endpoint_url = 'texto-que-nao-e-cifra' where id = ${g.grupoId}`)
+  instalar({ contas: { BANK: [] } })
+
+  for (const r of [await bancos(g), await cartoes(g)]) {
+    assert.equal(r.ok, false)
+    if (!r.ok) assert.match(r.erro, /não pôde ser aberta/)
+  }
+  assert.deepEqual(urlsAbertas(), [])
+})
+
 test('erro: o mcp.ai que não responde a tempo dá a frase de hoje, e a lista guardada não muda', async () => {
   const g = await convertida('g')
   await linha(g, novoId('guardada'))
@@ -426,7 +437,7 @@ test('Conta B não vê dado de A: cada grupo lê só a própria URL e as própri
   const b = await convertida('b')
   const c = await rede('c')
   const x = novoId('x')
-  // A mesma conta do mcp.ai guardada nos dois grupos. Só a linha de B diz que o titular é de outra Rede (a C); A não tem linha dela.
+  // A conta x aparece na URL dos dois grupos, mas só B a guardou, com titular de outra Rede (a C); A não tem linha dela.
   await linha(b, x, { titularDocumento: c.cnpj })
   const conexao: CenarioMcpai = { contas: { BANK: [conta(x)] }, saldos: [saldo(x)] }
 
