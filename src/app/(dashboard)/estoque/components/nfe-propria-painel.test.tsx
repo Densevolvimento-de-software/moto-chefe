@@ -2239,7 +2239,7 @@ test('reabrir a recusa editada, quem administra: a aba Moto mostra o valor edita
   assert.match(cartaoDaRecusa(container)?.textContent ?? '', /vai junto no reenvio/)
   assert.match(cartaoDaRecusa(container)?.textContent ?? '', /CFOP:\s*5102\s*→\s*mudou para\s*6102/)
   await irPara(container, 'Moto e tributação')
-  assert.equal(valorDa(container, 'CFOP'), '6102')
+  assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'o campo do CFOP, que quem administra edita na recusa (#847), vem com o editado')
   await click(/^Salvar e reenviar/)
   assert.equal(reenvios[0].length, 8)
   assert.deepEqual(reenvios[0][7], EDITADA_ANTES)
