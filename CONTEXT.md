@@ -424,7 +424,8 @@ _Evitar_: tributação (sozinha), configuração fiscal
 **Tributação da nota**:
 Os dados fiscais com que uma NF de saída é emitida. Começa com a regra fiscal do CNPJ emissor e a ficha
 fiscal da moto, e quem emite pode mudar para aquela nota, sem alterar nenhuma das duas (ADR-0031). Sem
-regra fiscal no CNPJ, quem emite preenche a tributação toda na própria nota. A NF de devolução parte dela.
+regra fiscal no CNPJ, e só com a Liberação gradual da tributação da nota ligada, quem administra (`admin_geral`,
+`admin_socio`, `aux_adm`) preenche a tributação toda na própria nota; o vendedor não emite. A NF de devolução parte dela.
 _Evitar_: regra fiscal (é o padrão do CNPJ), ficha fiscal (é da moto)
 
 **NF de saída**:
