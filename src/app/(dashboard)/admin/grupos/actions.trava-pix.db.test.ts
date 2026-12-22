@@ -11,6 +11,7 @@ import { apagarContasSemeadas, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearConta
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { instalarMcpaiFalso } from '@/test/mcpai-falso'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { converterGrupoNaBase } from '@/test/open-finance-sync-semente'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { cifrar } from '@/lib/cripto'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
@@ -471,7 +472,6 @@ test('a conversão só pede a tranca quando vai gravar "Sim" no PIX: sem nenhum,
 
 const FRASE_NA_PAGINA = 'A URL e os IDs deste grupo ficam na página do Open Finance.'
 const urlGuardada = async (grupoId: string) => (await execRows(sql`select mcpai_endpoint_url as url from grupos where id = ${grupoId}`))[0].url as string
-const converterNaBase = (g: { grupoId: string }) => db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
 /** Um grupo com URL própria e dois IDs do PIX guardados. */
 async function comUrlEIds(rotulo: string) {
   const h = await semearRede(rotulo)
@@ -490,7 +490,7 @@ const PEDIDOS_DE_URL_E_IDS = [
 
 test('grupo convertido com a chave: pedido com URL, remoção ou IDs (até vazio) é recusado e nada grava, nem o nome; a recusa vem antes do Mercado Pago', async () => {
   const h = await comUrlEIds('h')
-  await converterNaBase(h)
+  await converterGrupoNaBase(db, h)
   const urlAntes = await urlGuardada(h.grupoId)
   comoAdmin(h)
 
@@ -508,7 +508,7 @@ test('grupo convertido com a chave: pedido com URL, remoção ou IDs (até vazio
 
 test('grupo convertido com a chave: o pedido do diálogo novo (sem URL, remoção nem IDs, ou com a URL em branco) grava o resto e deixa a URL e os IDs como estavam', async () => {
   const h = await comUrlEIds('h')
-  await converterNaBase(h)
+  await converterGrupoNaBase(db, h)
   const urlAntes = await urlGuardada(h.grupoId)
   comoAdmin(h)
 
@@ -523,7 +523,7 @@ test('grupo convertido com a chave: o pedido do diálogo novo (sem URL, remoçã
 
 test('grupo convertido sem URL própria (a chave ligada): a mesma recusa, e a URL só entra pela página', async () => {
   const h = await comUrlEIds('h')
-  await converterNaBase(h)
+  await converterGrupoNaBase(db, h)
   await db.execute(sql`update grupos set mcpai_endpoint_url = null where id = ${h.grupoId}`)
   comoAdmin(h)
 
@@ -536,7 +536,7 @@ test('grupo convertido sem URL própria (a chave ligada): a mesma recusa, e a UR
 test('fora da página do Open Finance (grupo ainda não convertido, ou chave desligada): URL, remoção e IDs gravam como sempre', async () => {
   const antes = await comUrlEIds('antes')
   const desligada = await comUrlEIds('desligada')
-  await converterNaBase(desligada)
+  await converterGrupoNaBase(db, desligada)
   const nova = `https://api.mcp.ai/ficticia/${randomUUID()}`
 
   comoAdmin(antes)
@@ -555,8 +555,8 @@ test('fora da página do Open Finance (grupo ainda não convertido, ou chave des
 
 test('a lista de grupos marca "na página do Open Finance" só com a chave ligada E a conversão feita; um dos dois sozinho não basta', async () => {
   const [convertido, naoConvertido, semChave] = [await comUrlEIds('c'), await comUrlEIds('n'), await comUrlEIds('s')]
-  await converterNaBase(convertido)
-  await converterNaBase(semChave)
+  await converterGrupoNaBase(db, convertido)
+  await converterGrupoNaBase(db, semChave)
   comoAdmin(convertido)
   const marcas = async () => {
     const lista = await acoes.listarGruposAction()
