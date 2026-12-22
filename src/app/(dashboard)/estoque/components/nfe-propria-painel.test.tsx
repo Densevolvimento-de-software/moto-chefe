@@ -2658,6 +2658,48 @@ test('muda o código e a alíquota e emite: o cartão mostra os dois "de → par
   assert.deepEqual(chamadas[0][6], { cstIcms: '00', aliquotaIcms: '12.5' })
 })
 
+// A alíquota do padrão era do código antigo: quando o código muda, o pedido a leva junto, mesmo igual ao padrão (o servidor da #844 a exige
+// para o código que pede alíquota). O cartão "de → para" segue só com o que mudou.
+test('trocar o código e manter a alíquota da regra: o pedido leva a alíquota junto, e o cartão só o código (cenário 27)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }) }
+  const { container, click } = await abrirPainel()
+  await irParaIcms(container)
+  await escolher(codigoIcms(container)!, '00')
+  assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '4.00', 'o CST 00 mostra a alíquota da regra, sem pedir nada')
+  const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
+  assert.match(cartao, /1 campo/)
+  assert.doesNotMatch(cartao, /Alíquota do ICMS/, 'a alíquota é igual à da regra: não mudou')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstIcms: '00', aliquotaIcms: '4.00' })
+})
+
+test('venda com DIFAL: trocar o código mantendo a alíquota da regra também manda a alíquota (cenário 27)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const comDifal = comIcms({ cstIcms: '60', aliquotaIcms: '4.00' }, {}, { exigeDifal: true, resumo: { ...previaSemRenave.resumo!, interestadual: true } })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comDifal }
+  const { container, click } = await abrirPainel()
+  await irParaIcms(container)
+  await escolher(codigoIcms(container)!, '40')
+  await irPara(container, 'DIFAL')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '4.00' })
+})
+
+test('a regra sem alíquota e o código trocado para um que não a leva: o pedido leva a alíquota vazia (cenário 27)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '60', aliquotaIcms: '' }) }
+  const { container, click } = await abrirPainel()
+  await irParaIcms(container)
+  await escolher(codigoIcms(container)!, '40')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
+})
+
 test('trocar para um código que não leva alíquota mostra a alíquota que sai e manda a edição já sem ela (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
