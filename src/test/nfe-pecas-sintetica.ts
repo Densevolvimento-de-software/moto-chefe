@@ -61,6 +61,6 @@ export const NOTA_PECAS_SEM_CEST = nota('1002', [
 
 /** Remessa (bonificação 6910 e garantia 6949): mesmos campos fiscais da venda. */
 export const NOTA_PECAS_REMESSA = nota('1003', [
-  { codigo: 'P-500', nome: 'PECA SINTETICA E', ncm: '87141000', cest: '0107600', cfop: '6910', origem: '2', valor: '215.00' },
+  { codigo: 'P-500', nome: 'PECA SINTETICA E', ncm: '87141000', cest: '0107600', cfop: '6910', origem: '2', valor: '188.40' },
   { codigo: 'P-600', nome: 'PECA SINTETICA F', ncm: '87141000', cfop: '6949', origem: '2', valor: '77.00' },
 ])
