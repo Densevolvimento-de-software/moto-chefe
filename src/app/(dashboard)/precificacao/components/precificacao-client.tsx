@@ -113,7 +113,8 @@ export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSim
       <PadraoSimuladorCard lojaId={lojaId} padrao={padraoSimulador} sem12x={sem12x.length} />
 
       {/* Taxas da loja escolhida no topo */}
-      <TaxasForm lojaId={lojaId} taxas={taxas} recolhida={com12x} />
+      {/* `key` pelo modo do custo do PIX: o campo nasce vazio no fluxo por conta; se o `revalidatePath` trouxer o custo do grupo, remonta e lê o valor novo (o Salvar não grava 0). */}
+      <TaxasForm key={taxas.custoPixTaxa === null ? 'por-conta' : 'grupo'} lojaId={lojaId} taxas={taxas} recolhida={com12x} />
 
       <EntradaMinimaCard lojas={lojasEntradaMinima} />
 
