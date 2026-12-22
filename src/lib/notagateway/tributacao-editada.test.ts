@@ -643,7 +643,7 @@ test('lerEdicao lê a classificação do IBS/CBS aparada; vazio e o que não tem
   assert.deepEqual({ erro: numero.erro, campo: numero.campo }, { erro: 'Classificação tributária do IBS/CBS: valor inválido, preencha com texto', campo: 'classTribIbsCbs' })
 })
 
-test('lerEdicao lê o CST do IBS/CBS de 3 números ou vazio (a Nota Gateway preenche); o resto recusa (cenário 2)', () => {
+test('lerEdicao lê o CST do IBS/CBS de 3 números ou vazio; o resto recusa, com a frase e o campo (cenário 2)', () => {
   assert.deepEqual(aceita({ cstIbsCbs: '011' }), { cstIbsCbs: '011' })
   assert.deepEqual(aceita({ cstIbsCbs: ' 000 ' }), { cstIbsCbs: '000' })
   assert.deepEqual(aceita({ cstIbsCbs: '' }), { cstIbsCbs: '' })

@@ -83,7 +83,7 @@ type RegraTributos = {
 }
 type Opcoes = {
   chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean; regra?: RegraTributos
-  /** O CST do IBS/CBS da regra; sem dizer, a regra guarda só a classificação (000001), como as regras de hoje que não têm o CST. */
+  /** O CST do IBS/CBS da regra; sem dizer, a regra guarda só a classificação (000001) e o CST fica nulo. */
   cstIbsCbs?: string
 }
 
