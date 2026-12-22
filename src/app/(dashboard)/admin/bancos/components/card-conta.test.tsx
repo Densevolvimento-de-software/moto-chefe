@@ -31,3 +31,9 @@ test('conta de outro CNPJ sem titular (cnpj null): diz que o banco não informou
   assert.ok(t.includes('Titular não informado pelo banco'))
   assert.ok(!t.includes('CNPJ'))
 })
+
+test('conta de titular CPF (sócio): mostra o CPF com as pontas escondidas e não diz "CNPJ"', () => {
+  const t = texto({ ...propria, cnpj: '52998224725' })
+  assert.ok(t.includes('CPF •••.982.247-••'))
+  assert.ok(!t.includes('529.982.247-25') && !t.includes('CNPJ'))
+})
