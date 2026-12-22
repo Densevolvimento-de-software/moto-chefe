@@ -14,7 +14,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
-import { decifrar } from '@/lib/cripto'
+import { cifrar, decifrar, lerSegredo, pacoteCifrado } from '@/lib/cripto'
 import { formatarCpfCnpj } from '@/lib/documento'
 
 const CNPJ_VALIDO = '11111111000111'
@@ -1447,7 +1447,9 @@ test('duas criações ao mesmo tempo com o mesmo CNPJ: só uma grava; a outra vo
 // valor novo troca, "Remover" apaga o ID e o Secret juntos (sem o par o Bling não funciona). Valores fictícios.
 const ID_BLING = 'cliente-bling-1035'
 const SEGREDO_BLING = 'segredo-bling-ficticio-1035'
-const credencialBling = async (grupoId: string) => (await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where id = ${grupoId}`))[0] as { id: string | null; segredo: string | null }
+const colunaDoBling = async (grupoId: string) => (await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where id = ${grupoId}`))[0] as { id: string | null; segredo: string | null }
+// O Secret como o Bling o usa: aberto se a coluna guarda pacote (#1041), como está se ainda é texto puro antigo.
+const credencialBling = async (grupoId: string) => { const c = await colunaDoBling(grupoId); return { id: c.id, segredo: lerSegredo(c.segredo) } }
 const gravarBling = (grupoId: string, id: string | null = ID_BLING, segredo: string | null = SEGREDO_BLING) =>
   execRows(sql`update grupos set bling_client_id = ${id}, bling_client_secret = ${segredo} where id = ${grupoId}`)
 const linhaDaLista = async (grupoId: string) => (await acoes.listarGruposAction()).find(g => g.id === grupoId)!
@@ -1488,12 +1490,26 @@ test('Bling: Secret em branco, só com espaços ou ausente mantém o Secret salv
   assert.deepEqual(await credencialBling(a.grupoId), { id: 'outro-cliente', segredo: SEGREDO_BLING })
 })
 
-test('Bling: Secret novo troca o salvo, aparado', async () => {
+test('Bling: Secret em branco mantém o pacote cifrado salvo, sem regravar a coluna', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const pacote = cifrar(SEGREDO_BLING)
+  await gravarBling(a.grupoId, ID_BLING, pacote)
+  for (const extra of [{ blingClientSecret: '' }, { blingClientSecret: '   ' }, {}]) {
+    assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, ...extra }), SEM_AVISO)
+    assert.deepEqual(await colunaDoBling(a.grupoId), { id: ID_BLING, segredo: pacote }, JSON.stringify(extra))
+  }
+})
+
+test('Bling: Secret novo troca o salvo, aparado, e a coluna guarda o pacote cifrado, não o texto', async () => {
   const a = await conta('A')
   comoAdmin(a)
   await gravarBling(a.grupoId)
   assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, blingClientSecret: ' segredo-novo ' }), SEM_AVISO)
   assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: 'segredo-novo' })
+  const coluna = String((await colunaDoBling(a.grupoId)).segredo)
+  assert.equal(coluna.includes('segredo-novo'), false)
+  assert.equal(pacoteCifrado(coluna), true)
   assert.equal((await linhaDaLista(a.grupoId)).blingSecretConfigurado, true)
 })
 
@@ -1561,12 +1577,15 @@ test('Bling: quem não é admin_geral não troca nem remove a credencial, e a li
   assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
 })
 
-test('Bling: o Novo Grupo grava o Client ID e o Secret digitados, aparados; em branco grava nulo; "remover" no pedido não muda nada', async () => {
+test('Bling: o Novo Grupo grava o Client ID e o Secret digitados, aparados, o Secret cifrado; em branco grava nulo; "remover" no pedido não muda nada', async () => {
   comoAdmin(await conta('A'))
   const comBling = novoGrupo({ blingClientId: ' cliente-novo ', blingClientSecret: ' segredo-do-novo ' })
   assert.equal((await acoes.criarGrupoAction({ ...comBling, blingRemover: true } as NovoGrupo)).ok, true)
   const [gravado] = await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where nome = ${comBling.nome}`)
-  assert.deepEqual(gravado, { id: 'cliente-novo', segredo: 'segredo-do-novo' })
+  assert.equal(gravado.id, 'cliente-novo')
+  assert.equal(String(gravado.segredo).includes('segredo-do-novo'), false)
+  assert.equal(pacoteCifrado(String(gravado.segredo)), true)
+  assert.equal(lerSegredo(String(gravado.segredo)), 'segredo-do-novo')
 
   const semBling = novoGrupo({ blingClientId: '', blingClientSecret: '  ' })
   assert.equal((await acoes.criarGrupoAction(semBling)).ok, true)

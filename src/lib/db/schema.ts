@@ -78,6 +78,7 @@ export const grupos = pgTable('grupos', {
   cnpj:               text('cnpj'),
   ativo:              boolean('ativo').notNull().default(true),
   blingClientId:      text('bling_client_id'),
+  // CIFRADO (cripto.ts, #1041); texto puro antigo ainda é lido até a conversão. Abra só onde o valor é usado (`lerSegredo`).
   blingClientSecret:  text('bling_client_secret'),
   // Endpoint do mcp.ai desta empresa (Open Finance: extrato, PIX e cartão).
   // CIFRADO (AES-256-GCM/CERT_MASTER_KEY) porque a URL já carrega o segredo de
@@ -1748,6 +1749,7 @@ export const comunicados = pgTable('comunicados', {
 // ─── bling_config (uma linha por grupo) ──────────────────────────────────────
 export const blingConfig = pgTable('bling_config', {
   grupoId: uuid('grupo_id').primaryKey().references(() => grupos.id),
+  // Os dois tokens são CIFRADOS (cripto.ts, #1041); texto puro antigo ainda é lido até a conversão. Abra só onde o valor é usado (`lerSegredo`).
   accessToken: text('access_token'),
   refreshToken: text('refresh_token'),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
