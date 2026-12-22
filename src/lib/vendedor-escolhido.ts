@@ -33,7 +33,7 @@ export function vendedoresQuePodeEscolher<P extends { lojaId: string | null }>(
 export type ResponsavelOpcao = { id: string; nome: string; lojaNome: string | null }
 
 /**
- * A lista do campo Responsável: as pessoas do grupo da loja da venda mais quem registra (que pode
+ * A lista do campo Responsável: quem a pessoa pode escolher (vendedoresParaLancar) mais ela mesma (que pode
  * deixar a venda no próprio nome mesmo sem ser do grupo), em ordem alfabética, cada uma com a sua loja.
  */
 export function opcoesDeResponsavel(
