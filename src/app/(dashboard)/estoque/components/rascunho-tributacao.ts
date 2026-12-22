@@ -58,8 +58,11 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
   const mudados = camposMudados(padrao, edicaoConferida).map(m => ({
     campo: m.campo, rotulo: ROTULO_DO_CAMPO[m.campo], de: valorParaTela(m.campo, m.de), para: valorParaTela(m.campo, m.para),
   }))
-  // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS que veio com a classificação trocada: o cartão ("mudados") continua só com o que mudou.
-  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida) : undefined, aliquotasEscondidas }
+  // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS digitado junto da classificação trocada: o cartão ("mudados") continua só com o que mudou.
+  // O CST vazio que a conferência põe numa regra sem CST não foi digitado e é igual ao padrão: o servidor o põe de novo, o pedido leva só a classificação.
+  const { cstIbsCbs: cstPosto, ...semCstPosto } = edicaoConferida
+  const doPedido = lidos.cstIbsCbs === undefined && cstPosto === padrao.cstIbsCbs ? semCstPosto : edicaoConferida
+  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, doPedido) : undefined, aliquotasEscondidas }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */

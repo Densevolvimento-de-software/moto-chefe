@@ -66,3 +66,10 @@ test('alíquota digitada num código que a nota deixa de usar não vale e não t
   assert.deepEqual(tela.erros, {})
   assert.deepEqual(tela.edicao, { cstCofins: '09', aliquotaCofins: '' })
 })
+
+test('código de PIS e classificação do IBS/CBS trocados juntos: a alíquota do padrão vai com o código, e o CST do IBS/CBS vem vazio ou como foi digitado', () => {
+  const regra = { ...COM_TRIBUTOS, cstIbsCbs: '000', classTribIbsCbs: '000001' }
+  const trocados = { cstPis: '02', classTribIbsCbs: '200001' }
+  assert.deepEqual(lerRascunho(trocados, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500', cstIbsCbs: '' })
+  assert.deepEqual(lerRascunho({ ...trocados, cstIbsCbs: '000' }, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500', cstIbsCbs: '000' }, 'igual ao da regra, mas digitado: vai')
+})
