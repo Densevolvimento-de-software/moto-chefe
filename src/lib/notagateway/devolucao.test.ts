@@ -78,6 +78,36 @@ test('devolução de venda com NCM, CEST e origem editados na nota leva os mesmo
   assert.deepEqual([p.naturezaOperacao, p.itens[0].cfop], ['Devolução de venda', '1411'])
 })
 
+// Cenário 18 e P10: a devolução parte do payload gravado da venda, então herda o que a nota levou; o IBPT não vai na devolução.
+test('devolução de venda com PIS, COFINS e IPI editados leva os códigos e as alíquotas da nota editada', () => {
+  const v = venda()
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), {
+    cstPis: '07', aliquotaPis: '', cstCofins: '02', aliquotaCofins: '7.6', cstIpi: '50', aliquotaIpi: '5', ibptFederal: '20', ibptEstadual: '10',
+  })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const c = camposIniciais(o.payload)
+  assert.deepEqual(
+    [c.cstPis, c.aliquotaPis, c.cstCofins, c.aliquotaCofins, c.cstIpi, c.aliquotaIpi],
+    ['07', '', '02', '7,6', '50', '5'],
+  )
+  // A tela traz as alíquotas com vírgula; `validarCampos` as devolve com ponto para a nota.
+  const lidos = validarCampos({ ...c, cfop: '1411' })
+  assert.ok(lidos.ok)
+  const impostos = devolucao(lidos.campos, o).itens[0].impostos
+  assert.deepEqual([impostos.pis, impostos.cofins, impostos.ipi], [
+    { situacaoTributaria: '07' },
+    { situacaoTributaria: '02', porAliquota: { aliquota: 7.6 } },
+    { situacaoTributaria: '50', porAliquota: { aliquota: 5 } },
+  ])
+  assert.equal('percentualAproximadoTributos' in impostos, false)
+})
+
+test('devolução de venda editada para "Sem IPI" sai sem o bloco do IPI', () => {
+  const v = venda()
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIpi: '', aliquotaIpi: '' })) }
+  assert.equal('ipi' in devolucao({ ...camposIniciais(o.payload), cfop: '1411' }, o).itens[0].impostos, false)
+})
+
 test('camposIniciais: CFOP vazio e os CST da venda', () => {
   const c = camposIniciais(original.payload)
   assert.equal(c.cfop, '')

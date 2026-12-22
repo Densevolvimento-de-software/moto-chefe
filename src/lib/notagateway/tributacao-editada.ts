@@ -6,14 +6,19 @@ import { percentual } from './difal'
 import type { TributacaoNota } from './tributacao'
 
 /**
- * Os campos da tributação que quem emite pode mudar só naquela nota (#842, #843, ADR-0031), em grupos: a tela mostra um grupo por aba. Os outros
- * (PIS, COFINS, IPI, IBPT) continuam vindo da regra do CNPJ. Puro: a tela confere com a mesma função que o servidor, antes de enviar.
+ * Os campos da tributação que quem emite pode mudar só naquela nota (#842, #843, #844, ADR-0031), em grupos: a tela mostra um grupo por aba. Os outros
+ * (IBS e CBS) continuam vindo da regra do CNPJ. Puro: a tela confere com a mesma função que o servidor, antes de enviar.
  */
 export const CAMPOS_DO_PRODUTO = ['naturezaOperacao', 'cfop', 'ncm', 'cest', 'origem'] as const satisfies readonly (keyof TributacaoNota)[]
 export const CAMPOS_DO_ICMS = ['cstIcms', 'aliquotaIcms'] as const satisfies readonly (keyof TributacaoNota)[]
-export const CAMPOS_EDITAVEIS = [...CAMPOS_DO_PRODUTO, ...CAMPOS_DO_ICMS] as const
+export const CAMPOS_DO_PIS_COFINS = ['cstPis', 'aliquotaPis', 'cstCofins', 'aliquotaCofins'] as const satisfies readonly (keyof TributacaoNota)[]
+export const CAMPOS_DO_IPI_IBPT = ['cstIpi', 'aliquotaIpi', 'ibptFederal', 'ibptEstadual'] as const satisfies readonly (keyof TributacaoNota)[]
+export const CAMPOS_EDITAVEIS = [...CAMPOS_DO_PRODUTO, ...CAMPOS_DO_ICMS, ...CAMPOS_DO_PIS_COFINS, ...CAMPOS_DO_IPI_IBPT] as const
 export type CampoEditavel = (typeof CAMPOS_EDITAVEIS)[number]
-/** Só o que mudou. Campo ausente = a nota leva o padrão; `cest: ''` = a nota sai sem CEST; `aliquotaIcms: ''` = sem alíquota. */
+/**
+ * Só o que mudou. Campo ausente = a nota leva o padrão; `cest: ''` = a nota sai sem CEST; `aliquotaIcms: ''` (e o mesmo nas outras alíquotas
+ * e no IBPT) = sem alíquota; `cstIpi: ''` = "Sem IPI", a nota sai sem o bloco do IPI.
+ */
 export type EdicaoTributacao = Partial<Record<CampoEditavel, string>>
 
 /** O padrão da nota nos campos editáveis, em texto: o que a regra e a ficha dão, sem campo nulo. A tela compara o rascunho com ele. */
@@ -22,6 +27,8 @@ export type PadraoEditavel = Record<CampoEditavel, string>
 export const ROTULO_DO_CAMPO: Record<CampoEditavel, string> = {
   naturezaOperacao: 'Natureza da operação', cfop: 'CFOP', ncm: 'NCM', cest: 'CEST', origem: 'Origem fiscal',
   cstIcms: 'Código do ICMS', aliquotaIcms: 'Alíquota do ICMS',
+  cstPis: 'CST do PIS', aliquotaPis: 'Alíquota do PIS', cstCofins: 'CST da COFINS', aliquotaCofins: 'Alíquota da COFINS',
+  cstIpi: 'CST do IPI', aliquotaIpi: 'Alíquota do IPI', ibptFederal: 'IBPT federal', ibptEstadual: 'IBPT estadual',
 }
 
 export type CodigoIcms = { codigo: string; nome: string; pedeAliquota: boolean }
@@ -55,6 +62,54 @@ export function ordenarCodigosIcms(regime: RegimeDoIcms | null): readonly Codigo
   const doRegime = (c: CodigoIcms) => regimeDoCodigo(c.codigo) === regime
   return [...CODIGOS_ICMS.filter(doRegime), ...CODIGOS_ICMS.filter(c => !doRegime(c))]
 }
+
+/** O que o código diz da alíquota: `pede` (a tela avisa se faltar; o servidor recusa o código trocado sem ela), `nao` (a nota não leva) ou `opcional`. */
+export type UsoDaAliquota = 'pede' | 'nao' | 'opcional'
+export type CodigoDoTributo = { codigo: string; nome: string; aliquota: UsoDaAliquota }
+
+/**
+ * Os códigos de PIS e de COFINS que a nota de saída aceita (Q10 do grilling da #840), com o nome da doc da NG
+ * (https://docs.notagateway.com.br/v2/docs/cst-pis-e-cofins). Entrada (50 a 75, 98) e o 03 (por unidade de medida, Q4) ficam fora.
+ * A mesma lista vale para os dois tributos.
+ */
+export const CODIGOS_PIS_COFINS: readonly CodigoDoTributo[] = [
+  { codigo: '01', nome: 'Operação tributável com alíquota básica', aliquota: 'pede' },
+  { codigo: '02', nome: 'Operação tributável com alíquota diferenciada', aliquota: 'pede' },
+  { codigo: '04', nome: 'Operação tributável monofásica, revenda a alíquota zero', aliquota: 'nao' },
+  { codigo: '05', nome: 'Operação tributável por substituição tributária', aliquota: 'nao' },
+  { codigo: '06', nome: 'Operação tributável a alíquota zero', aliquota: 'nao' },
+  { codigo: '07', nome: 'Operação isenta da contribuição', aliquota: 'nao' },
+  { codigo: '08', nome: 'Operação sem incidência da contribuição', aliquota: 'nao' },
+  { codigo: '09', nome: 'Operação com suspensão da contribuição', aliquota: 'nao' },
+  { codigo: '49', nome: 'Outras operações de saída', aliquota: 'opcional' },
+  { codigo: '99', nome: 'Outras operações', aliquota: 'opcional' },
+]
+
+/**
+ * Os códigos de IPI de saída que a nota aceita (Q10), com o nome da doc da NG (https://docs.notagateway.com.br/v2/docs/cst-ipi). O 52, o 54 e
+ * o 55 ficam fora (pedem enquadramento próprio, rejeição 388). O vazio é "Sem IPI": a nota sai sem o bloco, como a doc diz do Simples Nacional.
+ */
+export const CODIGOS_IPI: readonly CodigoDoTributo[] = [
+  { codigo: '', nome: 'Sem IPI', aliquota: 'nao' },
+  { codigo: '50', nome: 'Saída tributada', aliquota: 'pede' },
+  { codigo: '51', nome: 'Saída tributável com alíquota zero', aliquota: 'nao' },
+  { codigo: '53', nome: 'Saída não tributada', aliquota: 'nao' },
+  { codigo: '99', nome: 'Outras saídas', aliquota: 'opcional' },
+]
+
+/** Um mapa só de tributo para o campo do código, o da alíquota e a lista: a leitura, o alinhamento e o aviso leem daqui. */
+export const TRIBUTOS_COM_CODIGO = {
+  pis: { cst: 'cstPis', aliquota: 'aliquotaPis', codigos: CODIGOS_PIS_COFINS },
+  cofins: { cst: 'cstCofins', aliquota: 'aliquotaCofins', codigos: CODIGOS_PIS_COFINS },
+  ipi: { cst: 'cstIpi', aliquota: 'aliquotaIpi', codigos: CODIGOS_IPI },
+} as const satisfies Record<string, { cst: CampoEditavel; aliquota: CampoEditavel; codigos: readonly CodigoDoTributo[] }>
+export type TributoComCodigo = keyof typeof TRIBUTOS_COM_CODIGO
+type CampoDoTributoComCodigo = (typeof TRIBUTOS_COM_CODIGO)[TributoComCodigo]['cst' | 'aliquota']
+const TRIBUTOS = Object.keys(TRIBUTOS_COM_CODIGO) as TributoComCodigo[]
+
+/** O que o código do tributo diz da alíquota. Código fora da lista (o da regra do CNPJ, quando não é um destes) a deixa livre. */
+export const usoDaAliquota = (tributo: TributoComCodigo, cst: string): UsoDaAliquota =>
+  TRIBUTOS_COM_CODIGO[tributo].codigos.find(c => c.codigo === cst)?.aliquota ?? 'opcional'
 
 /** Origem da mercadoria (tabela da NF-e): a ficha da moto e a edição da nota usam esta lista. */
 export const ORIGENS: readonly (readonly [string, string])[] = [
@@ -92,6 +147,13 @@ export function lerPercentual(texto: string, nome = 'O percentual'): Campo {
   return valor !== null && DECIMAL_COM_PONTO.test(valor) ? { ok: true, valor } : { ok: false, erro: `${nome} precisa ser um número de 0 a 100` }
 }
 
+/** CST de PIS, COFINS ou IPI: só um código da lista do tributo. O vazio é "Sem IPI" no IPI; no PIS e na COFINS a nota exige o CST. */
+const lerCodigo = (tributo: TributoComCodigo) => (texto: string): Campo => {
+  const { cst, codigos } = TRIBUTOS_COM_CODIGO[tributo]
+  if (codigos.some(c => c.codigo === texto)) return { ok: true, valor: texto }
+  return { ok: false, erro: texto ? `${ROTULO_DO_CAMPO[cst]} fora da lista` : `Informe o ${ROTULO_DO_CAMPO[cst]}` }
+}
+
 const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   naturezaOperacao: t => (t ? { ok: true, valor: t } : { ok: false, erro: 'Informe a natureza da operação' }),
   cfop: t => {
@@ -106,6 +168,14 @@ const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
   origem: t => (ehOrigem(t) ? { ok: true, valor: t } : { ok: false, erro: 'Origem fiscal inválida' }),
   cstIcms: t => (ehCodigoIcms(t) ? { ok: true, valor: t } : { ok: false, erro: 'Código do ICMS inválido: escolha um da lista' }),
   aliquotaIcms: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaIcms),
+  cstPis: lerCodigo('pis'),
+  aliquotaPis: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaPis),
+  cstCofins: lerCodigo('cofins'),
+  aliquotaCofins: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaCofins),
+  cstIpi: lerCodigo('ipi'),
+  aliquotaIpi: t => lerPercentual(t, ROTULO_DO_CAMPO.aliquotaIpi),
+  ibptFederal: t => lerPercentual(t, ROTULO_DO_CAMPO.ibptFederal),
+  ibptEstadual: t => lerPercentual(t, ROTULO_DO_CAMPO.ibptEstadual),
 }
 
 /**
@@ -115,6 +185,8 @@ const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
  */
 const TIPO_DO_CAMPO: Record<CampoEditavel, 'texto' | 'percentual'> = {
   naturezaOperacao: 'texto', cfop: 'texto', ncm: 'texto', cest: 'texto', origem: 'texto', cstIcms: 'texto', aliquotaIcms: 'percentual',
+  cstPis: 'texto', aliquotaPis: 'percentual', cstCofins: 'texto', aliquotaCofins: 'percentual',
+  cstIpi: 'texto', aliquotaIpi: 'percentual', ibptFederal: 'percentual', ibptEstadual: 'percentual',
 }
 const ehPercentual = (campo: CampoEditavel) => TIPO_DO_CAMPO[campo] === 'percentual'
 
@@ -189,6 +261,45 @@ export function conferirIcms(
   return { ok: true, edicao }
 }
 
+/** O rótulo do campo no meio da frase: "Alíquota do IPI" vira "alíquota do IPI". */
+const rotuloEmFrase = (campo: CampoEditavel) => ROTULO_DO_CAMPO[campo].replace(/^A/, 'a')
+
+/**
+ * O mesmo que `conferirIcms` faz com o ICMS, para PIS, COFINS e IPI: o código que a nota leva (o editado, senão o do padrão) diz se há
+ * alíquota. Se não há (07, "Sem IPI", 53...), a edição passa a levar a alíquota vazia, para o cartão "de → para", a recusa do vendedor e o
+ * log da nota a verem sem regra à parte, e para a nota não mandar `porAliquota` num código que não a usa.
+ * Código que pede alíquota (PIS e COFINS 01 e 02, IPI 50), trocado sem a alíquota no pedido, recusa: a do padrão era do código antigo (no IPI,
+ * o '0' fixo da regra, `tributacao.ts`) e não pode passar por uma escolha. Alíquota vazia digitada é escolha: a nota sai e a tela avisa.
+ * Só mexe no tributo que a edição tocou (código ou alíquota): sem edição ali, a nota sai como a regra manda, inclusive IPI 53 com alíquota 0.
+ */
+export function conferirTributosComCodigo(
+  padrao: Pick<PadraoEditavel, CampoDoTributoComCodigo>, edicao: EdicaoTributacao,
+): { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo: CampoDoTributoComCodigo } {
+  const conferida = { ...edicao }
+  for (const tributo of TRIBUTOS) {
+    const { cst, aliquota } = TRIBUTOS_COM_CODIGO[tributo]
+    if (edicao[cst] === undefined && edicao[aliquota] === undefined) continue
+    const codigo = edicao[cst] ?? padrao[cst]
+    const uso = usoDaAliquota(tributo, codigo)
+    if (uso === 'nao') conferida[aliquota] = ''
+    else if (uso === 'pede' && codigo !== padrao[cst] && edicao[aliquota] === undefined) {
+      return { ok: false, erro: `Informe a ${rotuloEmFrase(aliquota)}: o CST ${codigo} pede.`, campo: aliquota }
+    }
+  }
+  return { ok: true, edicao: conferida }
+}
+
+/**
+ * A edição que a nota leva, conferida na ordem que vale: o ICMS primeiro (`conferirIcms`), depois o código de PIS, COFINS e IPI
+ * (`conferirTributosComCodigo`), sobre a edição já conferida. É a edição que vai para `aplicarEdicao` e para o registro do que mudou (#845).
+ */
+export function conferirEdicaoDaNota(
+  padrao: PadraoEditavel, edicao: EdicaoTributacao, ctx: { exigeDifal: boolean },
+): { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo: CampoEditavel } {
+  const icms = conferirIcms(padrao, edicao, ctx)
+  return icms.ok ? conferirTributosComCodigo(padrao, icms.edicao) : icms
+}
+
 /**
  * CFOP que não combina com o destino da venda: só avisa, não bloqueia. Texto provisório até a #850 conferir o `idDest`.
  * `interestadual` vem da prévia, do mesmo cálculo da nota (`ehInterestadual`).
@@ -219,10 +330,13 @@ export type ContextoDosAvisos = {
 }
 
 /**
- * Os avisos da tributação da nota, só da tela, que nenhum bloqueia. `t` é o que a nota vai levar (o padrão com a edição por cima).
+ * Os avisos da tributação da nota, só da tela, que nenhum bloqueia: CFOP, regime, teto de 4%, ICMS sem alíquota e a alíquota que faltou ao
+ * código que a pede (PIS, COFINS, IPI). `t` é o que a nota vai levar (o padrão com a edição por cima).
  * O servidor não confere regime nem teto de 4%: a nota sai (Q5, Q9, ADR-0011).
  */
-export function avisosDaTributacao(t: Pick<TributacaoNota, 'cfop' | 'cstIcms' | 'aliquotaIcms' | 'origem'>, ctx: ContextoDosAvisos): string[] {
+export function avisosDaTributacao(
+  t: Pick<TributacaoNota, 'cfop' | 'cstIcms' | 'aliquotaIcms' | 'origem' | CampoDoTributoComCodigo>, ctx: ContextoDosAvisos,
+): string[] {
   const avisos = avisosDoCfop(t.cfop, ctx.interestadual)
   const regimeDoCst = regimeDoCodigo(t.cstIcms)
   if (ctx.regime && regimeDoCst && regimeDoCst !== ctx.regime) {
@@ -233,5 +347,9 @@ export function avisosDaTributacao(t: Pick<TributacaoNota, 'cfop' | 'cstIcms' | 
     avisos.push(FRASE_ACIMA_DE_4)
   }
   if (!ctx.icmsEditado && t.cstIcms === '00' && !t.aliquotaIcms) avisos.push(FRASE_CST_00_SEM_ALIQUOTA)
+  for (const tributo of TRIBUTOS) {
+    const { cst, aliquota } = TRIBUTOS_COM_CODIGO[tributo]
+    if (usoDaAliquota(tributo, t[cst] ?? '') === 'pede' && !t[aliquota]) avisos.push(`A nota sai sem a ${rotuloEmFrase(aliquota)}.`)
+  }
   return avisos
 }

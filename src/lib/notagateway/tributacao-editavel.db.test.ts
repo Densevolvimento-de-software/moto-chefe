@@ -76,7 +76,11 @@ const transporte: DadosTransporte = {
 }
 const DIFAL = { aliquotaInterna: '18', fcp: '2' }
 
-type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean }
+/** O que a regra do CNPJ tem de PIS, COFINS, IPI e IBPT; sem dizer, a regra leva CST 49 e nada mais (a nota de hoje). */
+type RegraTributos = {
+  cstPis?: string; aliquotaPis?: string; cstCofins?: string; aliquotaCofins?: string; cstIpi?: string; ibptFederal?: string; ibptEstadual?: string
+}
+type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean; regra?: RegraTributos }
 
 /** Grupo que emite: credencial, empresa, A1 válido e a regra fiscal (CFOP 5102 e 6102, CST 00); a chave só quando pedida. */
 async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
@@ -85,9 +89,13 @@ async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
     values (${grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+  const t = o.regra ?? {}
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs, origem_fixa)
-    values (${grupoId}, ${o.natureza ?? 'Venda'}, '5102', '00', '6102', '00', '4.00', '49', '49', '000001', ${o.origemFixa ?? null})`)
+    cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, aliquota_pis, cst_cofins, aliquota_cofins,
+    cst_ipi, ibpt_federal, ibpt_estadual, class_trib_ibscbs, origem_fixa)
+    values (${grupoId}, ${o.natureza ?? 'Venda'}, '5102', '00', '6102', '00', '4.00', ${t.cstPis ?? '49'}, ${t.aliquotaPis ?? null},
+    ${t.cstCofins ?? '49'}, ${t.aliquotaCofins ?? null}, ${t.cstIpi ?? null}, ${t.ibptFederal ?? null}, ${t.ibptEstadual ?? null},
+    '000001', ${o.origemFixa ?? null})`)
   if (o.chave) await ligarChave(grupoId)
 }
 
@@ -149,6 +157,11 @@ const fichaERegra = async (f: Cenario) => ({
 const daNota = (p: Payload) => ({
   naturezaOperacao: p.naturezaOperacao, cfop: p.itens[0].cfop, ncm: p.itens[0].ncm, cest: p.itens[0].cest, origem: p.itens[0].impostos.icms.origem,
 })
+/** PIS, COFINS, IPI e IBPT como a nota os carrega (campo ausente fica `undefined`). */
+const tributosDaNota = (p: Payload) => {
+  const i = p.itens[0].impostos
+  return { pis: i.pis, cofins: i.cofins, ipi: i.ipi, ibpt: i.percentualAproximadoTributos?.detalhado }
+}
 /** O payload sem o que muda de uma fixture para outra (o id de envio e o sufixo da moto). */
 const semIdentidade = (p: Payload, f: Cenario) => JSON.parse(JSON.stringify(p).replaceAll(f.suffix, 'SUFIXO').replaceAll(p.id, 'ID'))
 /** Tentativa recusada gravada, a que "Tentar de novo" e "Salvar e reenviar" reaproveitam. */
@@ -267,7 +280,10 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
   assert.equal(semChave.tributacao, null)
 
   const f = await fixture({ chave: true, origemFixa: '4' })
-  const padrao = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '' }
+  const padrao = {
+    naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4', cstIcms: '00', aliquotaIcms: '',
+    cstPis: '49', aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '0', ibptFederal: '', ibptEstadual: '',
+  }
   // A Nota Gateway não disse o regime da empresa: a prévia também não (cenário 20 do #843).
   user = f.user
   const admin = await actions.previsualizarNfePropriaAction(f.motoId)
@@ -554,6 +570,186 @@ test('#843 Conta B com edição de ICMS na moto da Conta A recebe a resposta de 
   assert.equal(erroDe(await transmitir(a, edicao)), SEM_VENDA)
   assert.deepEqual(await transmitir(a, edicao), await transmitir({ ...a, motoId: randomUUID() }, edicao))
   assert.deepEqual([net.payloads.length, (await notas(a)).length], [0, 0])
+})
+
+// ─── #844 PR1: PIS, COFINS, IPI e IBPT editáveis ─────────────────────────────────────────────────────────────────────
+
+const REGRA_COM_TRIBUTOS: RegraTributos = {
+  cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '99', ibptFederal: '13.45', ibptEstadual: '18.00',
+}
+const TRIBUTOS = {
+  cstPis: '01', aliquotaPis: '1,65', cstCofins: '01', aliquotaCofins: '7,6', cstIpi: '50', aliquotaIpi: '5', ibptFederal: '20', ibptEstadual: '10',
+}
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`chave ligada: ${papel} edita PIS, COFINS, IPI e IBPT e a nota leva os valores; regra e ficha ficam como estavam (cenários 8 e P6)`, async () => {
+    const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const antes = await fichaERegra(f)
+    const r = await transmitir(f, TRIBUTOS)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    // O IBPT sai sobre o valor da venda (R$ 1.000): 20% e 10%.
+    assert.deepEqual(tributosDaNota(payloads[0]), {
+      pis: { situacaoTributaria: '01', porAliquota: { aliquota: 1.65 } },
+      cofins: { situacaoTributaria: '01', porAliquota: { aliquota: 7.6 } },
+      ipi: { situacaoTributaria: '50', porAliquota: { aliquota: 5 } },
+      ibpt: {
+        percentualFederal: 20, valorFederal: 200, percentualEstadual: 10, valorEstadual: 100, percentualMunicipal: 0, valorMunicipal: 0, valorTotal: 300,
+      },
+    })
+    assert.deepEqual((await notas(f))[0].payload, payloads[0])
+    assert.deepEqual(await fichaERegra(f), antes)
+  })
+}
+
+test('chave ligada: código de PIS e COFINS sem alíquota sai sem porAliquota, mesmo com a regra tendo alíquota (cenário P7)', async () => {
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { cstPis: '07', cstCofins: '09' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const { pis, cofins, ipi } = tributosDaNota(payloads[0])
+  assert.deepEqual([pis, cofins], [{ situacaoTributaria: '07' }, { situacaoTributaria: '09' }])
+  assert.deepEqual(ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } }, 'o IPI não foi editado: sai como a regra manda')
+})
+
+test('chave ligada: "Sem IPI" tira o bloco do IPI da nota (cenário 9)', async () => {
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const { payloads } = network<Payload>()
+  assert.equal((await transmitir(f, { cstIpi: '' })).ok, true)
+  assert.equal('ipi' in payloads[0].itens[0].impostos, false)
+})
+
+test('chave ligada: IPI 53 com alíquota forjada sai sem alíquota, e IPI 50 com alíquota vazia emite só com o código (cenário 10)', async () => {
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const { payloads } = network<Payload>()
+  assert.equal((await transmitir(f, { cstIpi: '53', aliquotaIpi: '5' })).ok, true)
+  assert.deepEqual(payloads[0].itens[0].impostos.ipi, { situacaoTributaria: '53' })
+  // Uma venda para cada caso.
+  const g = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = g.user
+  const r = await transmitir(g, { cstIpi: '50', aliquotaIpi: '' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(payloads[1].itens[0].impostos.ipi, { situacaoTributaria: '50' })
+})
+
+test('chave ligada: código que pede alíquota trocado sem a alíquota no pedido é recusado, não herda a da regra; com a alíquota a nota sai (cenário 10b)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor', regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const net = network<Payload>()
+  // Só o código, como um cliente do servidor que não é a tela: o '0' fixo do IPI e a alíquota do PIS 01 eram do código antigo.
+  const trocas: [object, string][] = [
+    [{ cstIpi: '50' }, 'Informe a alíquota do IPI: o CST 50 pede.'],
+    [{ cstPis: '02' }, 'Informe a alíquota do PIS: o CST 02 pede.'],
+    [{ cstCofins: '02' }, 'Informe a alíquota da COFINS: o CST 02 pede.'],
+  ]
+  for (const [edicao, frase] of trocas) {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
+    assert.equal(erroDe(r), frase, JSON.stringify(edicao))
+  }
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+  // O mesmo código, repetido da regra, não é troca; com a alíquota dita, a nota sai com ela.
+  const g = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = g.user
+  assert.equal((await transmitir(g, { cstPis: '01', cstIpi: '50', aliquotaIpi: '5', cstCofins: '02', aliquotaCofins: '7,6' })).ok, true)
+  const { pis, cofins, ipi } = tributosDaNota(net.payloads[0])
+  assert.deepEqual([pis, cofins, ipi], [
+    { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } },
+    { situacaoTributaria: '02', porAliquota: { aliquota: 7.6 } },
+    { situacaoTributaria: '50', porAliquota: { aliquota: 5 } },
+  ])
+})
+
+test('chave ligada: o servidor recusa IPI, IBPT, PIS e COFINS inválidos antes de gravar o RENAVE, a nota ou chamar a NG (cenários 11 e P8)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor', regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const net = network<Payload>()
+  const bloqueios: [object, string][] = [
+    [{ aliquotaIpi: '101' }, 'Alíquota do IPI precisa ser um número de 0 a 100'],
+    [{ ibptFederal: '-1' }, 'IBPT federal precisa ser um número de 0 a 100'],
+    [{ ibptEstadual: '100,5' }, 'IBPT estadual precisa ser um número de 0 a 100'],
+    [{ cstIpi: '52' }, 'CST do IPI fora da lista'],
+    [{ cstPis: '' }, 'Informe o CST do PIS'],
+    [{ cstCofins: '50' }, 'CST da COFINS fora da lista'],
+    [{ aliquotaPis: '101' }, 'Alíquota do PIS precisa ser um número de 0 a 100'],
+    [{ aliquotaCofins: 'abc' }, 'Alíquota da COFINS precisa ser um número de 0 a 100'],
+  ]
+  for (const [edicao, frase] of bloqueios) {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
+    assert.equal(erroDe(r), frase, JSON.stringify(edicao))
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+})
+
+test('chave desligada com IPI, PIS ou IBPT no pedido: recusa com a frase única, sem nota, sem chamar a NG (cenário 12)', async () => {
+  const f = await fixture({ regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const net = network<Payload>()
+  for (const edicao of [{ cstIpi: '50' }, { cstPis: '07' }, { ibptFederal: '20' }]) assert.equal(erroDe(await transmitir(f, edicao)), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+})
+
+test('vendedor com IPI, PIS, COFINS ou IBPT forjado é recusado sem nota; o padrão em outro formato não conta e emite (cenários 13 e P9)', async () => {
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  for (const forjada of [{ cstIpi: '50', aliquotaIpi: '5' }, { cstPis: '07' }, { cstCofins: '' }, { ibptFederal: '20' }, { aliquotaPis: '1,65' }]) {
+    assert.equal(erroDe(await transmitir(f, forjada)), 'A tributação da nota é alterada pela administração.', JSON.stringify(forjada))
+  }
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+  // O mesmo valor que a regra dá, digitado de outro jeito: 13,45 = 13.45; 0,65 = 0.6500; IPI 99 e alíquota 0.
+  const r = await transmitir(f, { ibptFederal: '13,45', ibptEstadual: '18', aliquotaPis: '0,65', aliquotaCofins: '3', cstIpi: '99', aliquotaIpi: '0,0' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(tributosDaNota(net.payloads[0]).ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } })
+})
+
+test('a prévia traz os 15 campos do padrão: código, alíquota e IBPT da regra; regra sem IPI vem como "Sem IPI" (cenário 14)', async () => {
+  network<Payload>()
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const comTributos = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(comTributos.ok && comTributos.tributacao)
+  assert.deepEqual(comTributos.tributacao.padrao, {
+    naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '0', cstIcms: '00', aliquotaIcms: '',
+    cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '99', aliquotaIpi: '0', ibptFederal: '13.45', ibptEstadual: '18.00',
+  })
+  const g = await fixture({ chave: true })
+  user = g.user
+  const semIpi = await actions.previsualizarNfePropriaAction(g.motoId)
+  assert.ok(semIpi.ok && semIpi.tributacao)
+  assert.deepEqual([semIpi.tributacao.padrao.cstIpi, semIpi.tributacao.padrao.ibptFederal, semIpi.tributacao.padrao.ibptEstadual], ['', '', ''])
+})
+
+test('chave ligada sem edição: a nota leva o IPI 53 com alíquota 0 e o IBPT da regra, igual à da chave desligada (cenário 15)', async () => {
+  const { payloads } = network<Payload>()
+  const regra = { ...REGRA_COM_TRIBUTOS, cstIpi: '53' }
+  const desligada = await fixture({ regra })
+  const ligada = await fixture({ chave: true, regra })
+  for (const f of [desligada, ligada]) {
+    user = f.user
+    assert.equal((await transmitir(f)).ok, true)
+  }
+  assert.deepEqual(payloads[1].itens[0].impostos.ipi, { situacaoTributaria: '53', porAliquota: { aliquota: 0 } })
+  assert.deepEqual(semIdentidade(payloads[1], ligada), semIdentidade(payloads[0], desligada))
+})
+
+test('"Tentar de novo" na recusa leva o IPI e o IBPT editados no mesmo id e na mesma linha (cenário 16)', async () => {
+  const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const idExterno = await recusar(f)
+  const r = await transmitir(f, { cstIpi: '50', aliquotaIpi: '5', ibptFederal: '20' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const gravadas = await notas(f)
+  assert.deepEqual(gravadas.map(n => n.id_externo), [idExterno])
+  assert.equal(payloads[0].id, idExterno)
+  const { ipi, ibpt } = tributosDaNota(gravadas[0].payload)
+  assert.deepEqual([ipi, ibpt?.percentualFederal, ibpt?.percentualEstadual], [{ situacaoTributaria: '50', porAliquota: { aliquota: 5 } }, 20, 18])
 })
 
 /** O que a janela da NF lê para escolher a forma: a chave do grupo que emite, só quando a emissão pelo MOVA está disponível. */

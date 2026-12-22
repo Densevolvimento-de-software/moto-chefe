@@ -23,9 +23,8 @@ import { ehCartao, type FormaPagamentoNfe } from './venda'
 import type { IndicadorIe } from '../documento'
 import { operacaoExigeEntrega, type VeiculoNovo } from './veiculo'
 import { validarDadosTransporte, type DadosTransporte } from './transporte'
-import { centavos } from '@/lib/centavos'
 import { camposDifalIcms, validarDifalDigitado, vendaExigeDifal, type CamposDifalIcms, type DifalDigitado, type VendaParaDifal } from './difal'
-import type { TributacaoNota } from './tributacao'
+import { tributosAproximados, type TributacaoNota } from './tributacao'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 export type RegraSaida = {
@@ -220,24 +219,8 @@ export function montarNfeVendaMoto(venda: VendaParaMontar, tributacao: Tributaca
     cofins: porAliquota(tributacao.cstCofins, tributacao.aliquotaCofins),
   }
   if (tributacao.cstIpi) impostos.ipi = porAliquota(tributacao.cstIpi, tributacao.aliquotaIpi)
-  const federal = num(tributacao.ibptFederal)
-  const estadual = num(tributacao.ibptEstadual)
-  if (federal !== undefined || estadual !== undefined) {
-    const valorFederal = centavos((venda.valor * (federal ?? 0)) / 100)
-    const valorEstadual = centavos((venda.valor * (estadual ?? 0)) / 100)
-    impostos.percentualAproximadoTributos = {
-      detalhado: {
-        percentualFederal: federal ?? 0,
-        valorFederal,
-        percentualEstadual: estadual ?? 0,
-        valorEstadual,
-        percentualMunicipal: 0,
-        valorMunicipal: 0,
-        valorTotal: centavos(valorFederal + valorEstadual),
-      },
-      fonte: 'IBPT',
-    }
-  }
+  const detalhado = tributosAproximados(venda.valor, num(tributacao.ibptFederal), num(tributacao.ibptEstadual))
+  if (detalhado) impostos.percentualAproximadoTributos = { detalhado, fonte: 'IBPT' }
   if (tributacao.classTribIbsCbs) {
     impostos.ibsCbs = {
       ...(tributacao.cstIbsCbs ? { situacaoTributaria: tributacao.cstIbsCbs } : {}),

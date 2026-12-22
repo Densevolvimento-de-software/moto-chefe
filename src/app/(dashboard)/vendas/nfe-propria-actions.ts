@@ -23,7 +23,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { aplicarEdicao, camposMudados, conferirIcms, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
 import type { RegimeDoIcms } from '@/lib/notagateway/avisos-cadastro'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
@@ -422,18 +422,18 @@ async function edicaoDoPedido(e: Emissao, usuario: Usuario, entrada: unknown): P
 }
 
 /**
- * A tributação que a nota leva e o DIFAL dela, na ordem que vale (#843): o ICMS editado é conferido primeiro (o código que não pede
- * alíquota a zera dentro da edição) e o DIFAL se confere pela alíquota da NOTA, não pela da regra. Quem decide se há DIFAL é a UF
- * (`vendaExigeDifal`), nunca o CFOP. A recusa vem antes de qualquer gravação ou envio. O registro do que mudou (#845) lê `edicao`
- * daqui, a já conferida, e não a que chegou no pedido.
+ * A tributação que a nota leva e o DIFAL dela, na ordem que vale (#843): a edição é conferida primeiro (o código que não pede
+ * alíquota a zera dentro da edição; o que pede e veio sem ela recusa) e o DIFAL se confere pela alíquota da NOTA, não pela da regra.
+ * Quem decide se há DIFAL é a UF (`vendaExigeDifal`), nunca o CFOP. A recusa vem antes de qualquer gravação ou envio. O registro do
+ * que mudou (#845) lê `edicao` daqui, a já conferida, e não a que chegou no pedido.
  */
 function tributacaoEDifalDaVenda(venda: VendaParaTributar, regra: RegraSaida, edicao: EdicaoTributacao, difal: unknown, complemento: string) {
   const padrao = tributacaoDaNota(venda, regra)
-  const icms = conferirIcms(padraoEditavel(padrao), edicao, { exigeDifal: vendaExigeDifal(venda) })
-  if (!icms.ok) return { ok: false as const, erro: icms.erro }
-  const nota = aplicarEdicao(padrao, icms.edicao)
+  const conferida = conferirEdicaoDaNota(padraoEditavel(padrao), edicao, { exigeDifal: vendaExigeDifal(venda) })
+  if (!conferida.ok) return { ok: false as const, erro: conferida.erro }
+  const nota = aplicarEdicao(padrao, conferida.edicao)
   const d = difalDaVenda(venda, nota.aliquotaIcms, difal, complemento)
-  return d.ok ? { ok: true as const, padrao, edicao: icms.edicao, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
+  return d.ok ? { ok: true as const, padrao, edicao: conferida.edicao, nota, difal: d.difal } : { ok: false as const, erro: d.erro }
 }
 
 async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
