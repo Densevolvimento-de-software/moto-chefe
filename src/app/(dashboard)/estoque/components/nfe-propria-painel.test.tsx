@@ -2676,11 +2676,11 @@ const textoDaOpcao = (container: Element, codigo: string) => [...(codigoIcms(con
 const descricaoDoCampo = (container: Element, campo: Element | null) =>
   (campo?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map(id => container.querySelector(`[id="${id}"]`)?.textContent ?? '').join(' | ')
 
-test('a Tributação tem as sub-abas Produto e ICMS, e o que se digita em uma segue lá depois de trocar (cenário 24)', async () => {
+test('a Tributação tem as sub-abas Produto, ICMS e IBS/CBS, e o que se digita em uma segue lá depois de trocar (cenário 24)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
   const { container } = await abrirPainel()
   await irPara(container, 'Moto e tributação')
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS'])
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'])
   assert.ok(entradaDe(container, 'cfop'), 'abre na sub-aba Produto')
   assert.equal(codigoIcms(container), null, 'o ICMS mora na outra sub-aba')
   await digitar(entradaDe(container, 'cfop')!, '5405')
@@ -2975,7 +2975,7 @@ test('vendedor com a chave ligada: a sub-aba ICMS é só leitura e pede à admin
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }, { editavel: false }) }
   const { container } = await abrirPainel(false)
   await irParaIcms(container)
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS'], 'as duas sub-abas aparecem')
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'], 'as três sub-abas aparecem')
   assert.equal(valorDa(container, 'Código do ICMS'), '00 · Tributada integralmente')
   assert.equal(valorDa(container, 'Alíquota do ICMS'), '18%')
   assert.match(valorDa(container, 'Base do ICMS') ?? '', /R\$\s1\.000,00/)
@@ -3002,9 +3002,180 @@ test('recusa depois de emitir com o ICMS editado: quem administra segue editando
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.equal(abaAberta(container), 'Moto e tributação')
-  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS'])
+  assert.deepEqual(subAbasDaTributacao(container), ['Produto', 'ICMS', 'IBS/CBS'])
   await irPara(container, 'ICMS')
   assert.equal(codigoIcms(container)?.value, '00', 'a aba mostra o código que vai, não o da regra')
   assert.equal(codigoIcms(container)?.disabled, false, 'na recusa quem administra edita o ICMS (#847)')
   assert.equal(entradaDe(container, 'aliquotaIcms')?.value, '18')
+})
+
+// ─── #851, PR2: o CST e a classificação do IBS/CBS na sub-aba IBS/CBS ───────────────────────────────────────────────────
+// Fixture: regra com CST 000 e classificação 000001, a da maioria dos grupos. Trocar só a classificação leva o CST vazio, e a Nota Gateway o
+// preenche pela classificação nova (decisão do Luis, 22/12): a tela mostra o campo vazio e o pedido leva `cstIbsCbs: ''`.
+const irParaIbsCbs = async (container: Element) => { await irPara(container, 'Moto e tributação'); await irPara(container, 'IBS/CBS') }
+const DICA_DO_CST_VAZIO = 'Em branco, a Nota Gateway preenche pela classificação.'
+const dicaDe = (container: Element, campo: string) => container.querySelector(`[id="tributacao-${campo}-dica"]`)?.textContent ?? ''
+const ROTULO_CLASSIFICACAO = 'Classificação tributária do IBS/CBS'
+
+test('a sub-aba IBS/CBS traz o CST e a classificação da regra em dois campos, sem alíquota (cenário 15)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irParaIbsCbs(container)
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '000')
+  assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '000001')
+  assert.equal(painelDaAba(container)?.querySelectorAll('input, select, textarea').length, 2, 'só o CST e a classificação: a Nota Gateway calcula a alíquota')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), '', 'com CST na regra a dica do CST vazio não aparece')
+  assert.equal(cartaoDoQueMudou(container), null)
+})
+
+test('trocar a classificação esvazia o CST na tela com a dica, e o cartão e o pedido levam os dois (cenário 15)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '', 'o CST da regra era da classificação antiga: a tela o esvazia')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), DICA_DO_CST_VAZIO)
+  const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
+  assert.match(cartao, /2 campos/)
+  assert.match(cartao, /CST do IBS\/CBS:\s*000\s*→\s*mudou para\s*vazio/)
+  assert.match(cartao, new RegExp(`${ROTULO_CLASSIFICACAO}:\\s*000001\\s*→\\s*mudou para\\s*200001`))
+  assert.ok(marcaDaAba(container, 'IBS/CBS', 'tem mudança'))
+  assert.equal(marcaDaAba(container, 'Produto', 'tem mudança'), null, 'só a sub-aba que mudou leva a marca')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem mudança'))
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0].slice(0, 6), ENVIO_DE_HOJE)
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('digitar o CST depois de trocar a classificação: o pedido leva o CST como foi digitado, também quando igual ao da regra (cenário 15)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
+  await digitar(entradaDe(container, 'cstIbsCbs')!, '000')
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '000')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), '', 'com CST digitado a dica do CST vazio sai')
+  const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
+  assert.match(cartao, /1 campo/)
+  assert.doesNotMatch(cartao, /CST do IBS\/CBS/, 'o CST digitado é o da regra: não mudou')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '000' })
+})
+
+test('digitar outro CST depois de trocar a classificação: o cartão lista o CST com o "de → para" e o pedido leva os dois (cenário 15)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
+  await digitar(entradaDe(container, 'cstIbsCbs')!, '200')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /CST do IBS\/CBS:\s*000\s*→\s*mudou para\s*200/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '200' })
+})
+
+test('só o CST trocado: a classificação da regra fica e o pedido leva só o CST (cenário 15)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'cstIbsCbs')!, '200')
+  assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '000001')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /1 campo/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cstIbsCbs: '200' })
+})
+
+test('"Desfazer" a classificação tira também a linha do CST que ela esvaziou, e o CST volta ao da regra (cenário 15)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
+  assert.ok(!desfazerDe(container, 'CST do IBS/CBS'), 'o CST não foi digitado: sem "Desfazer" próprio')
+  assert.ok(desfazerDe(container, ROTULO_CLASSIFICACAO))
+  await click(new RegExp(`^Desfazer ${ROTULO_CLASSIFICACAO}$`))
+  assert.equal(cartaoDoQueMudou(container), null, 'as duas linhas saíram')
+  assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '000001')
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '000')
+  assert.ok(document.activeElement === container.querySelector('input[type=checkbox]'), 'o cartão sumiu: o foco vai ao Conferi')
+})
+
+test('classificação fora de 6 números ou vazia e CST fora de 3 números: a frase do servidor no campo, a marca de erro e o Emitir espera (cenário 15)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await irParaIbsCbs(container)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '12345')
+  assert.equal(dicaDe(container, 'classTribIbsCbs'), `${ROTULO_CLASSIFICACAO}: use 6 números`)
+  assert.equal(entradaDe(container, 'classTribIbsCbs')?.getAttribute('aria-invalid'), 'true')
+  assert.ok(marcaDaAba(container, 'IBS/CBS', 'tem campo a corrigir'))
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.equal(cartaoDoQueMudou(container), null, 'campo inválido não entra no cartão')
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  assert.equal(container.querySelector('#motivo-emitir')?.textContent, `Corrija antes de emitir: ${ROTULO_CLASSIFICACAO}.`)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '')
+  assert.equal(dicaDe(container, 'classTribIbsCbs'), 'Informe a classificação tributária do IBS/CBS')
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '000001')
+  await digitar(entradaDe(container, 'cstIbsCbs')!, '12')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), 'CST do IBS/CBS: use 3 números ou deixe em branco')
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.getAttribute('aria-invalid'), 'true')
+  assert.equal(container.querySelector('#motivo-emitir')?.textContent, 'Corrija antes de emitir: CST do IBS/CBS.')
+})
+
+test('regra sem CST: o campo nasce vazio com a dica e a nota sai como a regra manda (cenário 15)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const semCst = { ...tributacaoDoGrupo(), padrao: { ...PADRAO_DO_GRUPO, cstIbsCbs: '' } }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: semCst }) }
+  const { container, click } = await abrirPainel()
+  await irParaIbsCbs(container)
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), DICA_DO_CST_VAZIO)
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '200001')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /1 campo/, 'o CST segue vazio: só a classificação mudou')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+})
+
+test('vendedor: a sub-aba IBS/CBS é só leitura, com o CST vazio como "—" e a classificação da regra (cenário 16)', async () => {
+  const semCst = { ...tributacaoDoGrupo(false), padrao: { ...PADRAO_DO_GRUPO, cstIbsCbs: '' } }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: semCst }) }
+  const { container } = await abrirPainel(false)
+  await irParaIbsCbs(container)
+  assert.equal(valorDa(container, 'CST do IBS/CBS'), '—')
+  assert.equal(valorDa(container, ROTULO_CLASSIFICACAO), '000001')
+  assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /Para mudar a tributação, peça à administração\./)
+})
+
+test('vendedor reabre a recusa com a classificação trocada: a sub-aba mostra o CST vazio e a classificação que o servidor vai reaplicar (cenário 16)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { classTribIbsCbs: '200001' } }) }
+  const { container, click } = await abrirPainel(false)
+  await irParaIbsCbs(container)
+  assert.equal(valorDa(container, 'CST do IBS/CBS'), '—')
+  assert.equal(valorDa(container, ROTULO_CLASSIFICACAO), '200001')
+  assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null)
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 2, 'o servidor reaplica a edição: o vendedor não manda tributação')
+})
+
+test('recusa reaberta com a classificação trocada, quem administra: o campo do CST vem vazio, o cartão traz as duas linhas e o reenvio leva as duas (cenário 16)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: { classTribIbsCbs: '200001' } }) }
+  const { container, click } = await abrirPainel()
+  const cartao = textoDa(cartaoDaRecusa(container))
+  assert.match(cartao, /CST do IBS\/CBS:\s*000\s*→\s*mudou para\s*vazio/)
+  assert.match(cartao, new RegExp(`${ROTULO_CLASSIFICACAO}:\\s*000001\\s*→\\s*mudou para\\s*200001`))
+  await irParaIbsCbs(container)
+  assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '200001')
+  assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
 })
