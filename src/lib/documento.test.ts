@@ -137,3 +137,13 @@ test('titular de uma conta na tela: CPF com as pontas escondidas, CNPJ inteiro e
   assert.equal(titularParaTela(null), 'Titular não informado pelo banco')
   assert.equal(titularParaTela(''), 'Titular não informado pelo banco')
 })
+
+test('titular de uma conta na tela: documento de outro tamanho que 11 ou 14 dígitos nunca sai cru, vira a frase de titular não informado', () => {
+  for (const malformado of ['5299822472', '529982247250', '1122233300018', '112223330001811', '1234567']) {
+    assert.equal(titularParaTela(malformado), 'Titular não informado pelo banco', malformado)
+  }
+  // Com pontuação, a conta é pelos dígitos.
+  assert.equal(titularParaTela('529.982.247-2'), 'Titular não informado pelo banco')
+  // Sem dígito nenhum não há o que mostrar.
+  assert.equal(titularParaTela('---'), 'Titular não informado pelo banco')
+})

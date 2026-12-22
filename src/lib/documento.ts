@@ -118,13 +118,16 @@ export function lerDocumentoCliente(
 
 /**
  * O titular de uma conta bancária como a tela o mostra: CNPJ inteiro; CPF com as pontas escondidas (dado de pessoa, e para ver que a conta
- * não é do grupo não precisa do número todo); sem documento, a frase de quando o banco não o informou (#918).
+ * não é do grupo não precisa do número todo); sem documento, a frase de quando o banco não o informou (#918). O banco manda o documento como
+ * veio: de qualquer outro tamanho que 11 ou 14 dígitos não dá para saber se é de pessoa, e o texto cru não vai à tela rotulado de CNPJ.
  */
 export function titularParaTela(documento: string | null): string {
-  if (!documento) return 'Titular não informado pelo banco'
+  const naoInformado = 'Titular não informado pelo banco'
+  if (!documento) return naoInformado
   const d = soDigitosDoc(documento)
   if (d.length === 11) return `CPF •••.${d.slice(3, 6)}.${d.slice(6, 9)}-••`
-  return `CNPJ ${formatarCpfCnpj(documento)}`
+  if (d.length === 14) return `CNPJ ${formatarCpfCnpj(documento)}`
+  return naoInformado
 }
 
 /** Máscara do campo CPF/CNPJ enquanto se digita. */
