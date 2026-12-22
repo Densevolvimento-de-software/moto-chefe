@@ -63,7 +63,7 @@ export type ContaComPix = { banco: string; final: string | null; taxa: number }
 /**
  * Os custos do PIX de um grupo (#634): o do grupo e, no fluxo por conta, o de cada conta do mcp.ai. `porConta` é null fora do fluxo,
  * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda, e `comPix` as
- * contas com "Sim" que ainda vêm na lista do banco e cujo titular não é de outra Rede, as que recebem PIX hoje (vazio fora do fluxo). A busca e o Simulador olham só essas: a conta com "Não" guarda 0
+ * contas que `contaEntraNoPix` aceita (corrente com "Sim", presente na lista do banco, respondida e de titular que não é de outra Rede), as que recebem PIX hoje (vazio fora do fluxo). A busca e o Simulador olham só essas: a conta com "Não" guarda 0
  * por padrão, e a que sumiu da lista não traz mais PIX novo, mesmo que ainda guarde "Sim".
  */
 export type CustosDoPix = { doGrupo: number; porConta: ReadonlyMap<string, number> | null; comPix: readonly ContaComPix[] }

@@ -238,6 +238,22 @@ test('no fluxo, sem conta "Sim" (só "Não", sumida, poupança ou cartão): o cu
   assert.deepEqual([saida(com, 'custo-pix'), contasDoPix(com)], ['0.002', null])
 }))
 
+// A conta que o banco passa a mandar como poupança ou cartão segue com o "Sim" guardado (o upsert da leitura só reescreve o tipo), mas o sync não a lê: não recebe PIX aqui.
+test('conta com "Sim" que deixou de ser corrente (poupança, cartão) não vira opção nem decide o custo', () => comChaveDesligada(async () => {
+  const a = await pagina.conta('S', cnpjDeTeste())
+  await pagina.db().execute(sql`insert into configuracao_taxas (grupo_id, custo_pix_taxa) values (${a.grupoId}, 0.005)`)
+  await noFluxo(a)
+  await comSim(a, 'SI091 Banco X', '1111', '0.002')
+  await comSim(a, 'SI091 Banco P', '5555', '0.004', { tipo: 'poupanca' })
+  await comSim(a, 'SI091 Banco C', '6666', '0.001', { tipo: 'cartao' })
+  const unica = await abrir(a, 'vendedor')
+  assert.deepEqual([saida(unica, 'custo-pix'), contasDoPix(unica)], ['0.002', null], 'sobra uma conta corrente: o custo dela, sem pergunta')
+  await comSim(a, 'SI091 Banco Z', '3333', '0.003')
+  const duas = await abrir(a, 'vendedor')
+  assert.deepEqual(contasDoPix(duas)?.map(c => c.rotulo), ['final 1111 · custo 0,20% · SI091 Banco X', 'final 3333 · custo 0,30% · SI091 Banco Z'])
+  assert.ok(!duas.includes('Banco P') && !duas.includes('Banco C'))
+}))
+
 test('conta "Sim" de titular de loja de outra Rede não vira opção nem decide o custo', () => comChaveDesligada(async () => {
   const a = await pagina.conta('P', '00000000009116')
   const outraRede = await pagina.conta('Q', '00000000009117')
