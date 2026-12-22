@@ -82,11 +82,13 @@ let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
 let acoes: typeof import('./actions')
 let FRASES_MP: typeof import('@/lib/mercadopago/frases')['FRASES_MP']
+let contaDoGrupoUsaBling: typeof import('@/lib/conta')['contaDoGrupoUsaBling']
 let soltarTrava: (() => Promise<void>) | undefined
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   acoes = await import('./actions')
   ;({ FRASES_MP } = await import('@/lib/mercadopago/frases'))
+  ;({ contaDoGrupoUsaBling } = await import('@/lib/conta'))
   // A lista de grupos diz em quais a chave `grupo_varios_cnpjs` vale: o teste que a liga segura a trava das liberações do banco de teste.
   soltarTrava = await travarChaveDeTeste()
 })
@@ -1439,4 +1441,165 @@ test('duas criações ao mesmo tempo com o mesmo CNPJ: só uma grava; a outra vo
   assert.equal((await doPedido(pedidos[feito].nome)).grupos.length, 1)
   assert.deepEqual(await doPedido(pedidos[recusado].nome), NADA)
   assert.equal((await execRows(sql`select id from cnpjs_grupo where cnpj = ${cnpj}`)).length, 1)
+})
+
+// #1035: o Client Secret do Bling não volta para a tela (a lista leva só se existe). O Client ID não é segredo e segue visível. Em branco mantém,
+// valor novo troca, "Remover" apaga o ID e o Secret juntos (sem o par o Bling não funciona). Valores fictícios.
+const ID_BLING = 'cliente-bling-1035'
+const SEGREDO_BLING = 'segredo-bling-ficticio-1035'
+const credencialBling = async (grupoId: string) => (await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where id = ${grupoId}`))[0] as { id: string | null; segredo: string | null }
+const gravarBling = (grupoId: string, id: string | null = ID_BLING, segredo: string | null = SEGREDO_BLING) =>
+  execRows(sql`update grupos set bling_client_id = ${id}, bling_client_secret = ${segredo} where id = ${grupoId}`)
+const linhaDaLista = async (grupoId: string) => (await acoes.listarGruposAction()).find(g => g.id === grupoId)!
+
+test('Bling: a lista leva o Client ID e se há Secret, e o Secret não aparece em nenhum grupo da lista', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  await gravarBling(b.grupoId, 'cliente-bling-1035-b', 'segredo-bling-ficticio-1035-b')
+
+  const lista = await acoes.listarGruposAction()
+  const linha = lista.find(g => g.id === a.grupoId)!
+  assert.deepEqual([linha.blingClientId, linha.blingSecretConfigurado], [ID_BLING, true])
+  assert.equal('blingClientSecret' in linha, false)
+  const serializada = JSON.stringify(lista)
+  assert.equal(serializada.includes(SEGREDO_BLING), false)
+  assert.equal(serializada.includes('segredo-bling-ficticio-1035-b'), false)
+})
+
+test('Bling: grupo sem Secret, ou com Secret vazio, aparece como não configurado', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  assert.equal((await linhaDaLista(a.grupoId)).blingSecretConfigurado, false)
+  await gravarBling(a.grupoId, ID_BLING, '')
+  assert.equal((await linhaDaLista(a.grupoId)).blingSecretConfigurado, false)
+})
+
+test('Bling: Secret em branco, só com espaços ou ausente mantém o Secret salvo; o Client ID segue o pedido', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  for (const extra of [{ blingClientSecret: '' }, { blingClientSecret: '   ' }, {}]) {
+    assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, ...extra }), SEM_AVISO)
+    assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING }, JSON.stringify(extra))
+  }
+  assert.deepEqual(await editar(a.grupoId, { blingClientId: ' outro-cliente ', blingClientSecret: '' }), SEM_AVISO)
+  assert.deepEqual(await credencialBling(a.grupoId), { id: 'outro-cliente', segredo: SEGREDO_BLING })
+})
+
+test('Bling: Secret novo troca o salvo, aparado', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, blingClientSecret: ' segredo-novo ' }), SEM_AVISO)
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: 'segredo-novo' })
+  assert.equal((await linhaDaLista(a.grupoId)).blingSecretConfigurado, true)
+})
+
+test('Bling: Remover apaga o Client ID e o Secret juntos, mesmo com Secret novo no mesmo pedido, e a Conta deixa de usar o Bling', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  for (const extra of [{}, { blingClientSecret: 'segredo-novo' }, { blingClientSecret: '' }]) {
+    await gravarBling(a.grupoId)
+    await gravarBling(b.grupoId)
+    assert.equal(await contaDoGrupoUsaBling(a.grupoId), true)
+    assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, blingRemover: true, ...extra }), SEM_AVISO)
+    assert.deepEqual(await credencialBling(a.grupoId), { id: null, segredo: null }, JSON.stringify(extra))
+    assert.equal(await contaDoGrupoUsaBling(a.grupoId), false)
+    assert.equal((await linhaDaLista(a.grupoId)).blingSecretConfigurado, false)
+    assert.deepEqual(await credencialBling(b.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING }, 'o grupo da Conta B não muda')
+  }
+})
+
+test('Bling: pedido forjado com Secret que não é texto volta como recusa, sem erro cru, e nada grava (nem o resto do pedido)', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  const antes = await fotoDoGrupo(a.grupoId)
+  for (const forjado of [123, true, null, {}, ['segredo-bling']]) {
+    for (const extra of [{}, { blingRemover: true }]) {
+      const r = await valor(editar(a.grupoId, { nome: 'Nome que não grava', blingClientId: ID_BLING, blingClientSecret: forjado, ...extra }))
+      assert.deepEqual(r, recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify([forjado, extra]))
+    }
+  }
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
+})
+
+test('Bling: "remover" que não é verdadeiro de fato (texto, número) não apaga nada', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  for (const forjado of ['true', 'sim', 1, {}, []]) {
+    assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, blingClientSecret: '', blingRemover: forjado }), SEM_AVISO)
+    assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING }, JSON.stringify(forjado))
+  }
+})
+
+test('Bling: recusa de outro campo (nome vazio) devolve a frase do servidor, e o Secret salvo e o novo do pedido não gravam', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  assert.deepEqual(await editar(a.grupoId, { nome: '  ', blingClientId: ID_BLING, blingClientSecret: 'segredo-novo' }), recusaCom('Nome obrigatório'))
+  assert.deepEqual(await editar(a.grupoId, { nome: '  ', blingClientId: ID_BLING, blingRemover: true }), recusaCom('Nome obrigatório'))
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
+})
+
+test('Bling: quem não é admin_geral não troca nem remove a credencial, e a lista é recusada', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  await gravarBling(a.grupoId)
+  for (const [papel, usuario] of [['aux_adm', a.auxId], ['admin_socio', a.auxId], ['admin_rede', b.auxId]] as const) {
+    sessao = { id: usuario, papel }
+    for (const extra of [{ blingClientSecret: 'segredo-novo' }, { blingRemover: true }]) {
+      assert.deepEqual(await editar(a.grupoId, { blingClientId: ID_BLING, ...extra }), recusaCom('Acesso restrito ao Admin Geral'), papel)
+    }
+    assert.deepEqual(await valor(acoes.listarGruposAction()), { lancou: 'Acesso restrito ao Admin Geral' }, papel)
+  }
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
+})
+
+test('Bling: o Novo Grupo grava o Client ID e o Secret digitados, aparados; em branco grava nulo; "remover" no pedido não muda nada', async () => {
+  comoAdmin(await conta('A'))
+  const comBling = novoGrupo({ blingClientId: ' cliente-novo ', blingClientSecret: ' segredo-do-novo ' })
+  assert.equal((await acoes.criarGrupoAction({ ...comBling, blingRemover: true } as NovoGrupo)).ok, true)
+  const [gravado] = await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where nome = ${comBling.nome}`)
+  assert.deepEqual(gravado, { id: 'cliente-novo', segredo: 'segredo-do-novo' })
+
+  const semBling = novoGrupo({ blingClientId: '', blingClientSecret: '  ' })
+  assert.equal((await acoes.criarGrupoAction(semBling)).ok, true)
+  const [vazio] = await execRows(sql`select bling_client_id as id, bling_client_secret as segredo from grupos where nome = ${semBling.nome}`)
+  assert.deepEqual(vazio, { id: null, segredo: null })
+})
+
+// Achado U2 do Unblocked (#1045): o Client ID e o Secret que chegam e não são texto não podem estourar com erro cru, nem no Editar nem no Novo Grupo.
+const NAO_TEXTO = [123, true, null, {}, ['cliente-bling']]
+
+test('Bling: Client ID forjado que não é texto volta como recusa no Editar, sem erro cru, e nada grava (nem o resto do pedido)', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  await gravarBling(a.grupoId)
+  const antes = await fotoDoGrupo(a.grupoId)
+  for (const forjado of NAO_TEXTO) {
+    for (const extra of [{}, { blingRemover: true }, { blingClientSecret: 'segredo-novo' }]) {
+      const r = await valor(editar(a.grupoId, { nome: 'Nome que não grava', blingClientId: forjado, ...extra }))
+      assert.deepEqual(r, recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify([forjado, extra]))
+    }
+  }
+  assert.deepEqual(await credencialBling(a.grupoId), { id: ID_BLING, segredo: SEGREDO_BLING })
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
+})
+
+test('Bling: Client ID e Secret forjados no Novo Grupo voltam como recusa, sem erro cru, e nenhum grupo, conta, CNPJ ou loja nasce', async () => {
+  comoAdmin(await conta('A'))
+  for (const forjado of NAO_TEXTO) {
+    for (const campo of [{ blingClientId: forjado }, { blingClientSecret: forjado }, { blingClientId: forjado, blingClientSecret: forjado }]) {
+      const dados = novoGrupo(campo as Partial<NovoGrupo>)
+      const r = await valor(acoes.criarGrupoAction(dados))
+      assert.deepEqual(r, recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(campo))
+      assert.deepEqual(await doPedido(dados.nome), NADA, JSON.stringify(campo))
+    }
+  }
 })

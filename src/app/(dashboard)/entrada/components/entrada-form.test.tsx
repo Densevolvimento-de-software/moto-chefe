@@ -103,7 +103,7 @@ async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs
   const raiz = createRoot(container)
   raizes.push(raiz)
   await act(async () => {
-    raiz.render(React.createElement(EntradaForm, { modelos, lojas, cnpjs, apelidos }))
+    raiz.render(React.createElement(EntradaForm, { modelos, lojas, cnpjs, apelidos, podeMudarPreco: true }))
   })
 }
 

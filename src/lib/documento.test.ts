@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { descricaoDoIcms, formatarCpfCnpj, lerContribuinteIcms, lerDocumentoCliente, mascararCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaDoDocumento, tipoPessoaSeCompleto, validarDocumento } from './documento'
+import { descricaoDoIcms, formatarCpfCnpj, lerContribuinteIcms, lerDocumentoCliente, mascararCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaDoDocumento, tipoPessoaSeCompleto, titularParaTela, validarDocumento } from './documento'
 
 test('formata CPF e CNPJ pelo comprimento', () => {
   assert.equal(formatarCpfCnpj('12345678901'), '123.456.789-01')
@@ -135,4 +135,23 @@ test('descricaoDoIcms diz como o comprador PJ aparece na venda e na conferência
   assert.equal(descricaoDoIcms('isento', null), 'Isenta de inscrição estadual')
   assert.equal(descricaoDoIcms('nao_contribuinte', null), 'Não contribuinte')
   assert.equal(descricaoDoIcms(null, null), 'Não contribuinte')
+})
+
+test('titular de uma conta na tela: CPF com as pontas escondidas, CNPJ inteiro e a frase de quando o banco não informou', () => {
+  assert.equal(titularParaTela('52998224725'), 'CPF •••.982.247-••')
+  assert.equal(titularParaTela('529.982.247-25'), 'CPF •••.982.247-••')
+  assert.equal(titularParaTela('11222333000181'), 'CNPJ 11.222.333/0001-81')
+  assert.equal(titularParaTela('11.222.333/0001-81'), 'CNPJ 11.222.333/0001-81')
+  assert.equal(titularParaTela(null), 'Titular não informado pelo banco')
+  assert.equal(titularParaTela(''), 'Titular não informado pelo banco')
+})
+
+test('titular de uma conta na tela: documento de outro tamanho que 11 ou 14 dígitos nunca sai cru, vira a frase de titular não informado', () => {
+  for (const malformado of ['5299822472', '529982247250', '1122233300018', '112223330001811', '1234567']) {
+    assert.equal(titularParaTela(malformado), 'Titular não informado pelo banco', malformado)
+  }
+  // Com pontuação, a conta é pelos dígitos.
+  assert.equal(titularParaTela('529.982.247-2'), 'Titular não informado pelo banco')
+  // Sem dígito nenhum não há o que mostrar.
+  assert.equal(titularParaTela('---'), 'Titular não informado pelo banco')
 })

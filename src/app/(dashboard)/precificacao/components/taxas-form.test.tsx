@@ -5,7 +5,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar } from '@/test/eventos-dom'
-import type { TaxasPayload } from '../actions'
+import type { TaxasDaTela, TaxasPayload } from '../actions'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -36,7 +36,7 @@ const TAXAS = {
 const botao = (texto: string) => [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === texto)
 const abertas = () => botao('Salvar taxas') !== undefined
 
-async function montar(recolhida: boolean, taxas = TAXAS) {
+async function montar(recolhida: boolean, taxas: TaxasDaTela = TAXAS) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { TaxasForm } = await import('./taxas-form')
@@ -142,4 +142,33 @@ test('campo vazio vale 0: sem aviso, e o salvar envia 0', async () => {
   assert.equal(exemplo()['Custo do PIX'], 'R$ 0,00')
   await clicar(botao('Salvar taxas'))
   assert.equal(enviados[0]?.custoPixTaxa, '0')
+})
+
+// Grupo no fluxo por conta (#634, PR10a): o custo do PIX é de cada conta e vive na página do Open Finance do grupo. A tela recebe `custoPixTaxa: null`.
+const POR_CONTA = { ...TAXAS, custoPixTaxa: null }
+const FRASE_POR_CONTA = 'O custo do PIX agora é por conta, na página do Open Finance do grupo, em Admin > Grupos.'
+
+test('grupo no fluxo por conta: a aba PIX só diz que o custo é por conta, sem o campo nem o exemplo', async () => {
+  await montar(false, POR_CONTA)
+  assert.equal(abas()[0].getAttribute('aria-selected'), 'true')
+  // Compara texto, nunca o nó: o assert tenta imprimir o nó do JSDOM e trava o arquivo em vez de falhar.
+  assert.equal(campoCustoPix()?.outerHTML ?? null, null)
+  assert.deepEqual(exemplo(), {})
+  assert.equal(document.querySelector('[role="alert"]')?.textContent ?? null, null)
+  assert.ok((document.querySelector('[role="tabpanel"]')?.textContent ?? '').includes(FRASE_POR_CONTA))
+})
+
+test('grupo no fluxo por conta: o Salvar manda as taxas e o frete, sem o campo do custo do PIX', async () => {
+  await montar(false, POR_CONTA)
+  await clicar(botao('Salvar taxas'))
+  assert.equal(enviados.length, 1)
+  assert.equal(enviados[0].imposto, '0.06')
+  assert.equal('custoPixTaxa' in enviados[0], false)
+})
+
+test('grupo no fluxo por conta com o card recolhido: o subtítulo não fala em custo do PIX', async () => {
+  await montar(true, POR_CONTA)
+  const subtitulo = document.querySelector('h2 + p')?.textContent ?? ''
+  assert.match(subtitulo, /O simulador desta loja não usa as taxas de cartão/)
+  assert.doesNotMatch(subtitulo, /custo do PIX/i)
 })

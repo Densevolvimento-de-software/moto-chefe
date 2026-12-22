@@ -7,7 +7,7 @@ import { Plus, Trash2, Upload, FileSpreadsheet } from 'lucide-react'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import * as XLSX from 'xlsx'
 import { parseMotosInfCpl, extrairDaNfe, extrairItensDePeca, lerItensDaNfe, ehNcmDeMoto, tagNfe, type ItemPecaNfe } from '@/lib/nfe-entrada'
-import { linhaInicial, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import { escolherPeca, linhaInicial, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 import type { Conferencia } from '@/lib/entrada-pecas'
 import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
@@ -32,7 +32,13 @@ type Modelo = {
 type Loja = { id: string; nome: string; tipo?: string }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
-export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
+type EntradaFormProps = {
+  modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[]
+  /** Quem tem o lápis (podeEditarLapis) muda o preço de venda da peça existente na conferência; os outros papéis só o veem. */
+  podeMudarPreco: boolean
+}
+
+export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [], podeMudarPreco }: EntradaFormProps) {
   const [modo, setModo] = useState<'manual' | 'planilha'>('planilha')
 
   const [notaFiscal, setNotaFiscal] = useState('')
@@ -88,12 +94,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
       // Trocar a loja pode trocar a Conta: a escolha de peça do catálogo volta para a
       // sugestão desta Conta, mas quantidade, peça nova e "não dar entrada" ficam.
       setLinhasPecas(prev => notaPecas.itens.map((it, i) => {
-        const nova = linhaInicial(it, r.conferencia.sugestoes[i])
+        const nova = linhaInicial(it, r.conferencia.sugestoes[i], r.conferencia.pecas)
         const antes = prev.length === notaPecas.itens.length ? prev[i] : null
         if (!antes) return nova
         return antes.destino === 'catalogo'
           ? { ...nova, quantidade: antes.quantidade }
-          : { ...antes, pecaId: '' }
+          : { ...antes, ...escolherPeca(r.conferencia.pecas, '') }
       }))
       setLancarRepetida(false)
     })
@@ -740,6 +746,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                     pecas={conferencia.pecas}
                     sugestoes={conferencia.sugestoes}
                     lojaNome={lojaDestino?.nome ?? 'loja'}
+                    podeMudarPreco={podeMudarPreco}
                   />
                 </>
               )}
@@ -768,7 +775,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           )}
         </form>
         {/* Fora do form das motos: tem gravação própria (#519). */}
-        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojaDestino?.nome ?? 'loja'} lojaEhCd={ehLojaCd(lojaDestino?.tipo)} />
+        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojaDestino?.nome ?? 'loja'} lojaEhCd={ehLojaCd(lojaDestino?.tipo)} podeMudarPreco={podeMudarPreco} />
         </div>
       )}
 

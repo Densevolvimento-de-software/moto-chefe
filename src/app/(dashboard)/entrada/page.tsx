@@ -5,6 +5,7 @@ import { apelidosDosModelos, listarApelidosDaConta, listarModelosDaConta } from 
 import { redirect } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { hojeBrt } from '@/lib/data-venda'
+import { podeEditarLapis } from '../pecas/papeis'
 import { periodoPadrao } from '@/lib/entrada-importacoes-regras'
 import { EntradaForm } from './components/entrada-form'
 import { ImportacoesTab } from './components/importacoes-tab'
@@ -53,6 +54,7 @@ export default async function EntradaPage() {
             lojas={lojasOpts}
             cnpjs={cnpjsOrdenados.map(({ id, cnpj, razaoSocial }) => ({ id, cnpj, razaoSocial }))}
             apelidos={apelidosVisiveis}
+            podeMudarPreco={podeEditarLapis(usuario.papel)}
           />
         </TabsContent>
         <TabsContent value="importacoes">

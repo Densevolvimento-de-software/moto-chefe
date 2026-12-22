@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import {
-  avisoDaLinha, problemaDaLinha, resumoDaLinha,
+  avisoDaLinha, escolherPeca, problemaDaLinha, resumoDaLinha,
   type Destino, type LinhaConferencia,
 } from '@/lib/conferencia-pecas'
 import type { Conferencia } from '@/lib/entrada-pecas'
@@ -26,9 +26,11 @@ type Props = {
   lojaNome: string
   /** De onde vêm as linhas; muda só os rótulos. */
   origem?: 'nota' | 'planilha'
+  /** Quem tem o lápis (podeEditarLapis, decidido pelo servidor da página). Sem ele, a peça do catálogo mostra o preço só como texto. */
+  podeMudarPreco: boolean
 }
 
-export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome, origem = 'nota' }: Props) {
+export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome, origem = 'nota', podeMudarPreco }: Props) {
   const de = origem === 'nota' ? 'da nota' : 'da planilha'
   const custo = origem === 'nota' ? 'Custo na nota' : 'Custo unitário'
   const [sel, setSel] = useState(0)
@@ -89,6 +91,9 @@ export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome,
                     {destinoNaTabela(l)}
                     {l.destino === 'catalogo' && sugestoes[i] && l.pecaId === sugestoes[i] && (
                       <span className="ml-1 rounded-full bg-primary-soft text-primary-text text-xs px-2 py-0.5">sugerida</span>
+                    )}
+                    {l.destino === 'catalogo' && l.pecaId && (
+                      <span className="block text-xs text-muted-foreground">Preço de venda: {real(l.precoPeca || null)}</span>
                     )}
                   </td>
                 </tr>
@@ -151,17 +156,30 @@ export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome,
                         <select
                           aria-label="Peça do catálogo"
                           value={atual.pecaId}
-                          onChange={e => onChange(sel, { pecaId: e.target.value })}
+                          onChange={e => onChange(sel, escolherPeca(pecas, e.target.value))}
                           className="w-full border border-input rounded-md px-2 py-2 text-sm bg-card"
                         >
                           <option value="">Escolha a peça</option>
                           {pecas.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
                         </select>
                         {atual.pecaId && (
-                          <p className="text-xs text-muted-foreground">
-                            Preço de venda atual: {real(pecas.find(p => p.id === atual.pecaId)?.valor ?? 0)}
-                            {sugestoes[sel] === atual.pecaId ? (origem === 'nota' ? '. Sugerida pelo fornecedor.' : '. Sugerida pelo nome ou pelo fornecedor.') : ''}
-                          </p>
+                          <>
+                            {/* Sem o lápis o campo não existe: `precoPeca` fica igual ao `precoAtual` e a linha segue sem `valor`. */}
+                            {podeMudarPreco && (
+                              <label className="block">
+                                <span className="block text-xs text-muted-foreground mb-1">Preço de venda (R$)</span>
+                                <CurrencyInput
+                                  placeholder="0,00"
+                                  value={atual.precoPeca}
+                                  onChange={v => onChange(sel, { precoPeca: v })}
+                                />
+                              </label>
+                            )}
+                            <p className="text-xs text-muted-foreground">
+                              {podeMudarPreco ? 'Atual' : 'Preço de venda'}: {real(atual.precoAtual || 0)}
+                              {sugestoes[sel] === atual.pecaId ? (origem === 'nota' ? '. Sugerida pelo fornecedor.' : '. Sugerida pelo nome ou pelo fornecedor.') : ''}
+                            </p>
+                          </>
                         )}
                       </div>
                     )}

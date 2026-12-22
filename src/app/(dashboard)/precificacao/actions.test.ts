@@ -20,6 +20,8 @@ mock.module('@/lib/precificacao-modelos', { namedExports: {
 } })
 // A conferência da loja é a do banco (testada em actions.db.test.ts): aqui ela só devolve o id.
 mock.module('@/lib/taxas-da-loja', { namedExports: { exigirLojaEditavel: async (_exec: unknown, _grupo: unknown, lojaId: string) => lojaId } })
+// A decisão do fluxo por conta lê o banco (testada em actions.db.test.ts): aqui o grupo está fora dele.
+mock.module('@/lib/open-finance-sync-por-conta', { namedExports: { grupoNoFluxoPorConta: async () => false } })
 mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 
 test('padrão do simulador: recusa padrão desconhecido e quem não é sócio, sem gravar', async () => {

@@ -46,7 +46,7 @@ export async function registrarNotaComPecas(exec: Executor, e: NotaComPecas): Pr
   const foraDoGrupo = await motosForaDoGrupoDaLoja(exec, ctx, e.usuario, e.motos.filter(ehMotoDeXml))
   const doDestinatario = [...new Set(foraDoGrupo.map(m => soDigitosDoc(m.destinatarioCnpj)))].map(fraseDaNotaForaDoGrupo)
   const { prontas, erros: errosDasMotos } = await conferirComContexto(exec, ctx, e.motos, e.usuario, e.cnpjComprador)
-  const erros = [...doDestinatario, ...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas)]
+  const erros = [...doDestinatario, ...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas, e.usuario.papel)]
   if (erros.length) throw new NotaRecusada(erros)
 
   await gravarMotosConferidas(exec, { lojaId: e.lojaId, usuarioId: e.usuario.id, status: e.status, prontas, fiscais: e.fiscais ?? [] })

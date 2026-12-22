@@ -64,6 +64,12 @@ export type CredencialMcp = {
   contasPixIds: string[]
 }
 
+/**
+ * A chave gravada do grupo não abre. Erro feito para a tela: a mensagem diz o que fazer e não traz a chave. Quem esconde a mensagem dos outros erros
+ * (`semDetalheDoBanco`) deixa este passar, porque é por ele que a tela de Bancos e Cartões explica a falha.
+ */
+export class ChaveDoGrupoNaoAbreError extends Error {}
+
 /** A chave gravada (cifrada) do grupo, aberta; null se ele não tem. Lança, sem expor a chave, se não abrir. */
 function chaveDecifradaDoGrupo(grupo: { nome: string; url: string | null }): string | null {
   if (!grupo.url) return null
@@ -73,7 +79,7 @@ function chaveDecifradaDoGrupo(grupo: { nome: string; url: string | null }): str
     // Chave mestra trocada, ou valor gravado corrompido. Cair no fallback
     // global em silêncio seria pior: leria a conta da empresa ERRADA. Melhor
     // falhar dizendo o que aconteceu.
-    throw new Error(
+    throw new ChaveDoGrupoNaoAbreError(
       `A chave do mcp.ai do grupo ${grupo.nome} está gravada mas não pôde ser aberta ` +
       '(CERT_MASTER_KEY diferente da que cifrou). Cadastre a chave de novo em /admin/grupos.',
     )

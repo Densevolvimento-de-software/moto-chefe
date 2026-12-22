@@ -27,7 +27,7 @@
  * `motos_fiscal`, e o que se grava é o que a pessoa confirmou.
  */
 
-import { mapearModelo, tagNfe as tag, grupoNfe as grupo, lerItensDaNfe, ehNcmDeMoto } from './nfe-entrada'
+import { mapearModelo, tagNfe as tag, grupoNfe as grupo, lerItensDaNfe, ehNcmDeMoto, origemDoItem } from './nfe-entrada'
 
 export type FichaFiscal = {
   /** `cProd` — código do produto na nota do fornecedor. É por ele que se acha o modelo. */
@@ -111,7 +111,7 @@ export function extrairFiscalDaNfe(xml: string): FichaFiscal[] {
       cest: tag(prod, 'CEST'),
       cfopEntrada: tag(prod, 'CFOP'),
       unidade: tag(prod, 'uCom'),
-      origem: tag(icms, 'orig'),
+      origem: origemDoItem(imposto),
       cstIcmsEntrada: tag(icms, 'CST') || tag(icms, 'CSOSN'),
       cstPis: tag(grupo(imposto, 'PIS'), 'CST'),
       cstCofins: tag(grupo(imposto, 'COFINS'), 'CST'),
@@ -269,12 +269,8 @@ export function acharFichaDoModelo(
   return candidatas.length === 1 ? candidatas[0] : null
 }
 
-/** NCM digitado: 8 dígitos, com ou sem pontos. Uma regra só para a ficha, a correção da recusa e a edição da nota. */
-export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: false; error: string } {
-  const ncm = bruto.replace(/\D/g, '')
-  if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
-  return { ok: true, ncm }
-}
+const FRASE_CEST = 'CEST precisa ter 7 dígitos (ou ficar vazio)'
+const FRASE_CEST_SEM_NCM = 'CEST sem NCM: preencha o NCM ou deixe o CEST vazio'
 
 /**
  * CEST digitado na emissão: 7 dígitos ou vazio. Vazio grava nulo; o payload
@@ -282,6 +278,55 @@ export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: 
  */
 export function normalizarCest(bruto: string): { ok: true; cest: string | null } | { ok: false; error: string } {
   const cest = bruto.replace(/\D/g, '')
-  if (cest && cest.length !== 7) return { ok: false, error: 'CEST precisa ter 7 dígitos (ou ficar vazio)' }
+  if (cest && cest.length !== 7) return { ok: false, error: FRASE_CEST }
   return { ok: true, cest: cest || null }
+}
+
+/**
+ * NCM: 8 dígitos, com ou sem máscara. Vazio também é recusado: quem aceita campo
+ * vazio (cadastro da peça) confere isso antes de chamar.
+ */
+export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: false; error: string } {
+  const ncm = bruto.replace(/\D/g, '')
+  if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
+  return { ok: true, ncm }
+}
+
+/** NCM e CEST do Editar da peça (#992). Campo omitido = manter o da peça; texto vazio = limpar. */
+export type FiscalDigitado = { ncm?: string; cest?: string }
+
+/**
+ * Confere o que o Editar digitou, na tela e no servidor (#992). Só os campos presentes entram em `campos`; os omitidos
+ * ficam como a peça os tem (`atual`), para quem mudou um só não desfazer o outro gravado por uma entrada no meio.
+ * Vazio limpa o campo; preenchido tem que estar no formato da NF-e, e texto sem dígito no CEST não conta como vazio.
+ * CEST sem NCM é recusado pelo valor que a peça terá depois de gravar (o novo, ou o que ela já tem).
+ */
+export function normalizarFiscalDoCadastro(digitado: FiscalDigitado, atual: { ncm: string | null; cest: string | null }):
+  { ok: true; campos: { ncm?: string | null; cest?: string | null } } | { ok: false; error: string } {
+  const campos: { ncm?: string | null; cest?: string | null } = {}
+  if (digitado.ncm !== undefined) {
+    if (digitado.ncm.trim()) {
+      const n = normalizarNcm(digitado.ncm)
+      if (!n.ok) return n
+      campos.ncm = n.ncm
+    } else {
+      campos.ncm = null
+    }
+  }
+  if (digitado.cest !== undefined) {
+    const c = normalizarCest(digitado.cest)
+    if (!c.ok) return c
+    if (!c.cest && digitado.cest.trim()) return { ok: false, error: FRASE_CEST }
+    campos.cest = c.cest
+  }
+  if (Object.keys(campos).length === 0) return { ok: true, campos }
+  const ncmDepois = 'ncm' in campos ? campos.ncm : atual.ncm
+  const cestDepois = 'cest' in campos ? campos.cest : atual.cest
+  if (cestDepois && !ncmDepois) return { ok: false, error: FRASE_CEST_SEM_NCM }
+  return { ok: true, campos }
+}
+
+/** Origem da mercadoria (`orig`): um dígito de 0 a 8. */
+export function origemValida(origem: string): boolean {
+  return /^[0-8]$/.test(origem)
 }
