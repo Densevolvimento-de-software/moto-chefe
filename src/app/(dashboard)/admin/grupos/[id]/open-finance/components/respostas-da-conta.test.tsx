@@ -324,11 +324,11 @@ test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a mesma
 })
 
 // Cenário 24.
-test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no lugar das perguntas, sem Sim/Não e sem Salvar', async () => {
+test('poupança, cartão, conta que sumiu sem "Sim" e titular de outra Rede: texto no lugar das perguntas, sem Sim/Não e sem Salvar', async () => {
   const contas = [
     conta({ id: '1', banco: 'Banco Poup', tipo: 'poupanca' }),
     conta({ id: '2', banco: 'Banco Cart', tipo: 'cartao' }),
-    respondida({ id: '3', banco: 'Banco Sumido', ausenteDesde: VISTA, despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }),
+    respondida({ id: '3', banco: 'Banco Sumido', ausenteDesde: VISTA }),
     respondida({ id: '4', banco: 'Banco Alheio', titularDocumento: '45997418000153' }),
   ]
   const conhecidos = new Map<string, TitularConhecido>([['45997418000153', { tipo: 'outra_rede', rede: 'Rede Outra' }]])
@@ -336,12 +336,94 @@ test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no luga
     const textoDe = (banco: string) => c.linha(banco).textContent ?? ''
     assert.ok(textoDe('Banco Poup').includes('poupança fica fora'))
     assert.ok(textoDe('Banco Cart').includes('aparece em Cartões'))
-    assert.ok(textoDe('Banco Sumido').includes('Sim, desde 01/01/2026 (guardado)') && textoDe('Banco Sumido').includes('Sim, custo 0,80% (guardado)'))
+    assert.equal(textoDe('Banco Sumido').split('Não entra').length - 1, 2, 'sumida sem "Sim" guardado: "Não entra" nas duas (B2)')
     assert.equal(textoDe('Banco Alheio').split('Não entra').length - 1, 2)
     for (const banco of ['Banco Poup', 'Banco Cart', 'Banco Sumido', 'Banco Alheio']) {
       ausente(c.linha(banco).querySelector('[role="group"], button, input'), `${banco}: sem controles (${c.tag})`)
     }
   }, { conhecidos })
+})
+
+// L2 (6b), B1: a conta que não veio e ainda tem "Sim" guardado só aceita "Não".
+const SO_NAO = 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.'
+const sumidaComSim = (o: Partial<ContaGuardada> = {}) =>
+  respondida({ id: 'sumida', banco: 'Banco Sumido', ausenteDesde: VISTA, despesa: true, despesaDesde: '2026-10-01', pix: true, pixCustoTaxa: '0.008000', ...o })
+
+test('B1: a conta que não veio e tem "Sim" nas duas: a frase do porquê, "Sim" desabilitado e marcado, a nota do guardado e o Salvar travado', async () => {
+  await emCadaLayout([sumidaComSim()], async c => {
+    assert.ok(c.linha('Banco Sumido').textContent?.includes(SO_NAO), c.tag)
+    for (const rotulo of [DESPESAS, PIX]) {
+      const [sim, nao] = c.radios('Banco Sumido', rotulo)
+      assert.deepEqual([sim.disabled, nao.disabled, sim.getAttribute('aria-pressed')], [true, false, 'true'], rotulo)
+    }
+    assert.ok(c.pergunta('Banco Sumido', DESPESAS).textContent?.includes('Guardado: desde 01/10/2026'))
+    assert.ok(c.pergunta('Banco Sumido', PIX).textContent?.includes('Guardado: custo 0,80%'))
+    ausente(c.campo('Banco Sumido', 'Desde quando'))
+    ausente(c.campo('Banco Sumido', 'Custo do PIX'))
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, true, 'enquanto alguma pergunta segue em "Sim"')
+  })
+})
+
+test('B1: clicar em "Sim" desabilitado não muda nada; "Não" nas duas apaga as notas e acende o Salvar, que manda só "Não"', async () => {
+  await emCadaLayout([sumidaComSim()], async c => {
+    await c.escolher('Banco Sumido', DESPESAS, true)
+    assert.equal(c.marcado('Banco Sumido', DESPESAS), 'Sim')
+    await c.escolher('Banco Sumido', DESPESAS, false)
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, true, 'falta o PIX')
+    assert.equal(c.pergunta('Banco Sumido', DESPESAS).textContent?.includes('Guardado'), false, 'a nota some com o "Não"')
+    await c.escolher('Banco Sumido', PIX, false)
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, false)
+    await clicar(c.botaoSalvar('Banco Sumido'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'sumida', { despesa: false, despesaDesde: null, pix: false }]])
+    salvar.mock.resetCalls()
+  })
+})
+
+test('B1: "Sim" só em Despesas: o PIX já "Não" mostra "Não entra", e basta o "Não" em Despesas para salvar', async () => {
+  await emCadaLayout([sumidaComSim({ pix: false })], async c => {
+    assert.equal(c.radios('Banco Sumido', PIX).length, 0)
+    assert.ok(c.pergunta('Banco Sumido', PIX).textContent?.includes('Não entra'))
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, true)
+    await c.escolher('Banco Sumido', DESPESAS, false)
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, false)
+    await clicar(c.botaoSalvar('Banco Sumido'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'sumida', { despesa: false, despesaDesde: null, pix: false }]])
+    salvar.mock.resetCalls()
+  })
+})
+
+// C3: a conta que não veio e nunca foi respondida também só aceita "Não": as duas perguntas abertas, "Sim" desabilitado e nenhuma marcada, sem nota nem "Não entra"; o Salvar espera o "Não" nas duas.
+test('B1: a conta que não veio e nunca foi respondida tem as duas perguntas só para "Não", com a frase, e o Salvar manda "Não" nas duas', async () => {
+  await emCadaLayout([conta({ id: 'sumida', banco: 'Banco Sumido', ausenteDesde: VISTA })], async c => {
+    assert.ok(c.linha('Banco Sumido').textContent?.includes(SO_NAO), c.tag)
+    assert.equal((c.linha('Banco Sumido').textContent ?? '').includes('Não entra'), false)
+    for (const rotulo of [DESPESAS, PIX]) {
+      const [sim, nao] = c.radios('Banco Sumido', rotulo)
+      assert.deepEqual([sim.disabled, nao.disabled, sim.getAttribute('aria-pressed'), nao.getAttribute('aria-pressed')], [true, false, 'false', 'false'], rotulo)
+      assert.equal(c.pergunta('Banco Sumido', rotulo).textContent?.includes('Guardado'), false, rotulo)
+    }
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, true, 'nenhuma pergunta respondida')
+    await c.escolher('Banco Sumido', DESPESAS, false)
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, true, 'falta o PIX')
+    await c.escolher('Banco Sumido', PIX, false)
+    assert.equal(c.botaoSalvar('Banco Sumido')?.disabled, false)
+    await clicar(c.botaoSalvar('Banco Sumido'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'sumida', { despesa: false, despesaDesde: null, pix: false }]])
+    salvar.mock.resetCalls()
+  })
+})
+
+test('B2: depois do "Não" a conta que não veio mostra só "Não entra" nas duas, sem Sim/Não, sem Salvar e sem a frase; B3b: a que volta e segue "Não" tem Sim/Não de novo', async () => {
+  await emCadaLayout([sumidaComSim({ despesa: false, despesaDesde: null, pix: false })], async c => {
+    const texto = c.linha('Banco Sumido').textContent ?? ''
+    assert.equal(texto.split('Não entra').length - 1, 2, c.tag)
+    assert.equal(texto.includes(SO_NAO), false)
+    ausente(c.linha('Banco Sumido').querySelector('[role="group"], button, input'))
+  })
+  await emCadaLayout([respondida({ banco: 'Banco Voltou' })], async c => {
+    assert.deepEqual([c.marcado('Banco Voltou', DESPESAS), c.marcado('Banco Voltou', PIX)], ['Não', 'Não'])
+    assert.ok(c.radios('Banco Voltou', PIX).every(r => !r.disabled))
+  })
 })
 
 test('o selo "nova, sem resposta" aparece só na conta corrente que ainda não foi respondida', async () => {

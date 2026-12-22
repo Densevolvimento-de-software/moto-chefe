@@ -83,6 +83,7 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: s
       )}
       {contasDeOutroCnpj.length > 0 && (
         <section className="space-y-2">
+          {/* Decisão do Luis (#634, PR7): o título é "de outro CNPJ" em todos os grupos, mesmo quando o card mostra o CPF de um sócio. */}
           <h2 className="text-sm font-medium text-muted-foreground">Contas de outro CNPJ (fora do total)</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {contasDeOutroCnpj.map(c => <CardConta key={c.id} c={c} />)}

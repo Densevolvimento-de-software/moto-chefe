@@ -7,13 +7,18 @@ import { Input } from '@/components/ui/input'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { SimNao } from '@/components/sim-nao'
 import { salvarRespostaAction } from '../actions'
-import type { LinhaDaTela } from '../linhas-da-lista'
+import { NAO_ENTRA, type LinhaDaTela } from '../linhas-da-lista'
 
 type Props = { l: LinhaDaTela; r: Resposta }
 
-// A conta que sumiu segue na lista, riscada, com o dia da primeira falta.
+// A conta que sumiu segue na lista, riscada, com o dia da primeira falta e, se ainda tem o que responder (nunca respondida, ou com "Sim" guardado), o porquê de só aceitar "Não".
 const Conta = ({ l }: { l: LinhaDaTela }) => l.sumiuEm
-  ? <><s className="font-normal">{l.rotulo}</s><small className="text-muted-foreground block text-xs">não veio na URL desde {l.sumiuEm}</small></>
+  ? (
+    <>
+      <s className="font-normal">{l.rotulo}</s><small className="text-muted-foreground block text-xs">não veio na URL desde {l.sumiuEm}</small>
+      {l.soNao && <p className="border-warning mt-1.5 border-l-[3px] pl-2 text-xs font-normal whitespace-normal">{l.soNao.frase}</p>}
+    </>
+  )
   : <>{l.rotulo}{l.estado === 'nova_sem_resposta' && <Badge variant="outline" className="text-info border-info ml-1.5 align-middle">nova, sem resposta</Badge>}</>
 const Titular = ({ l }: { l: LinhaDaTela }) => (
   <>{l.titular}{l.titularDetalhe && <small className="text-muted-foreground block text-xs">{l.titularDetalhe}</small>}</>
@@ -60,12 +65,14 @@ export function useRespostasDaLista({ grupoId, convertido }: { grupoId: string; 
     }
 
     return {
-      despesa, desde: e.desde, pix, custo: e.custo, erro: e.erro, ocupado, salvar, travadas: l.travadas,
+      despesa, desde: e.desde, pix, custo: e.custo, erro: e.erro, ocupado, salvar, travadas: l.travadas, soNao: l.soNao,
       setDesde: (desde: string) => mudar({ desde }), setCusto: (custo: string) => mudar({ custo }), setPix: (pix: boolean) => mudar({ pix }),
       // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio e na atualização depois dele, elas ficam como estavam.
       travado: ocupado || !convertido,
       // Sem nada a responder (as duas perguntas travadas por outro grupo), não há o que salvar.
       podeSalvar: convertido && l.guardadas === null && (l.travadas.despesa === null || l.travadas.pix === null),
+      // A conta que não veio só aceita "Não": enquanto alguma pergunta segue em "Sim", o Salvar espera.
+      faltaNao: l.soNao !== null && (despesa === true || pix === true),
       escolherDespesa: (despesa: boolean) => mudar({ despesa, ...(!despesa && { desde: '' }) }),
     }
   }
@@ -79,10 +86,17 @@ const CAMPO = 'w-auto max-lg:h-11'
 const Travada = ({ texto }: { texto: string }) => <p className="text-muted-foreground border-border border-l-[3px] pl-2 text-sm whitespace-normal">{texto}</p>
 
 // O rótulo de cada Sim/Não leva a conta da linha: na tabela as linhas repetem a mesma pergunta, e o leitor de tela só diz de qual conta é se o grupo disser.
-const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.despesa !== null ? <Travada texto={r.travadas.despesa} /> : (
+// Conta que não veio: o "Sim" fica desabilitado e a nota diz o que está guardado (some com o "Não"). A pergunta que já era "Não" numa conta respondida mostra o texto fixo; na conta nunca
+// respondida as duas ficam abertas para o "Não" (`jaEraNao`).
+const SO_NAO_NO_SIM = 'Esta conta não veio na última leitura: só dá para responder Não.'
+const Guardado = ({ texto }: { texto: string }) => <p className="text-muted-foreground mt-1.5 text-xs">{texto}</p>
+const jaEraNao = (r: Resposta, pergunta: 'despesa' | 'pix') => r.soNao !== null && !r.soNao.semResposta && r.soNao[pergunta] === null
+
+const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.despesa !== null ? <Travada texto={r.travadas.despesa} /> : jaEraNao(r, 'despesa') ? <Fixo texto={NAO_ENTRA} /> : (
   <>
-    <SimNao rotulo={`Entra em Despesas? ${conta}`} valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} />
-    {r.despesa && (
+    <SimNao rotulo={`Entra em Despesas? ${conta}`} valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} semSim={r.soNao ? SO_NAO_NO_SIM : undefined} />
+    {r.soNao?.despesa && r.despesa && <Guardado texto={r.soNao.despesa} />}
+    {!r.soNao && r.despesa && (
       <label className={ROTULO_DO_CAMPO}>Desde quando
         <Input type="date" value={r.desde} disabled={r.travado} onChange={e => r.setDesde(e.target.value)} className={CAMPO} />
       </label>
@@ -90,10 +104,11 @@ const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.de
   </>
 )
 
-const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !== null ? <Travada texto={r.travadas.pix} /> : (
+const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !== null ? <Travada texto={r.travadas.pix} /> : jaEraNao(r, 'pix') ? <Fixo texto={NAO_ENTRA} /> : (
   <>
-    <SimNao rotulo={`Entra no PIX? ${conta}`} valor={r.pix} disabled={r.travado} onChange={r.setPix} />
-    {r.pix && (
+    <SimNao rotulo={`Entra no PIX? ${conta}`} valor={r.pix} disabled={r.travado} onChange={r.setPix} semSim={r.soNao ? SO_NAO_NO_SIM : undefined} />
+    {r.soNao?.pix && r.pix && <Guardado texto={r.soNao.pix} />}
+    {!r.soNao && r.pix && (
       <label className={ROTULO_DO_CAMPO}>Custo do PIX
         <Input inputMode="decimal" value={r.custo} disabled={r.travado} onChange={e => r.setCusto(e.target.value)} aria-label="Custo do PIX, em %" className={`${CAMPO} w-20 text-right`} />%
       </label>
@@ -104,7 +119,7 @@ const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !==
 const Fixo = ({ texto }: { texto: string }) => <p className="text-muted-foreground text-sm">{texto}</p>
 const Erro = ({ erro }: { erro: string | null }) => erro && <p role="alert" className="text-destructive text-sm">{erro}</p>
 const Salvar = ({ r, className }: { r: Resposta; className?: string }) => (
-  <Button type="button" size="sm" disabled={r.ocupado || r.despesa === null || r.pix === null} onClick={r.salvar} className={className}>Salvar</Button>
+  <Button type="button" size="sm" disabled={r.ocupado || r.despesa === null || r.pix === null || r.faltaNao} onClick={r.salvar} className={className}>Salvar</Button>
 )
 
 // A célula da tabela não quebra linha por padrão. Conta, titular e a frase de erro têm texto longo (razão social, frase do servidor): sem quebrar, a tabela passa

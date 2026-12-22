@@ -12,7 +12,7 @@ after(desmontarDom)
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
-async function montar(props: { valor: boolean | null; disabled?: boolean }) {
+async function montar(props: { valor: boolean | null; disabled?: boolean; semSim?: string }) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { SimNao } = await import('./sim-nao')
@@ -69,4 +69,16 @@ test('travado: as duas opções ficam desabilitadas e o clique não avisa nada',
   assert.deepEqual(radios().map(r => r.disabled), [true, true])
   await clicar(radios()[0])
   assert.deepEqual(escolhas, [])
+})
+
+test('semSim: o "Sim" fica desabilitado, com o motivo no title, e só o "Não" avisa a escolha; sem ele os dois valem', async () => {
+  const { radios, escolhas } = await montar({ valor: true, semSim: 'Só dá para responder Não.' })
+  const [sim, nao] = radios()
+  assert.deepEqual([sim.disabled, nao.disabled, sim.title, nao.title], [true, false, 'Só dá para responder Não.', ''])
+  assert.equal(sim.getAttribute('aria-pressed'), 'true', 'o "Sim" guardado segue marcado até o "Não" ser escolhido')
+  await clicar(sim)
+  await clicar(nao)
+  assert.deepEqual(escolhas, [false])
+  const livre = await montar({ valor: true })
+  assert.deepEqual(livre.radios().map(r => r.disabled), [false, false])
 })

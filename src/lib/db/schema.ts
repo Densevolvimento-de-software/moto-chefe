@@ -115,6 +115,8 @@ export const grupos = pgTable('grupos', {
   emailContador:      text('email_contador'),
   // Quem gere a conciliação e o aux_adm forçam e desfazem forçada; desligado, só admin_geral e admin_socio (#220).
   auxAdmPodeForcarConciliacao: boolean('aux_adm_pode_forcar_conciliacao').notNull().default(true),
+  // O aux_adm escolhe como vendedor também quem é de outra loja do grupo (#1046); desligado, só da loja dele.
+  auxAdmVendedorDeOutraLoja: boolean('aux_adm_vendedor_de_outra_loja').notNull().default(false),
   // Metas individuais do vendedor (#441): só o admin_geral liga, por grupo. Desligar não apaga as metas.
   metasIndividuaisLigadas: boolean('metas_individuais_ligadas').notNull().default(false),
   // Simulador de ganhos do vendedor (#511): ligado por padrão; só o admin_geral muda, por grupo.
@@ -993,7 +995,16 @@ export const pecasCatalogo = pgTable('pecas_catalogo', {
   contaId: uuid('conta_id').notNull().references(() => contas.id),
   // Custo da última nota de entrada (#341). Registro; não mexe no preço de venda.
   custo: numeric('custo', { precision: 10, scale: 2 }),
-}, t => [unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id)])
+  // Fiscal da última nota de entrada por XML (#992); a correção no cadastro também grava. Nulos até a 1ª entrada ou correção.
+  ncm: text('ncm'),
+  cest: text('cest'),
+  origem: text('origem'),
+}, t => [
+  unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id),
+  check('pecas_catalogo_ncm_check', sql`${t.ncm} ~ '^[0-9]{8}$'`),
+  check('pecas_catalogo_cest_check', sql`${t.cest} ~ '^[0-9]{7}$'`),
+  check('pecas_catalogo_origem_check', sql`${t.origem} ~ '^[0-8]$'`),
+])
 
 // ─── pecas_vinculo_fornecedor (item do fornecedor → peça da Conta, #341) ──────
 // nomeXml é o xProd lido como o x_prod das motos (ADR-0008). A FK composta impede

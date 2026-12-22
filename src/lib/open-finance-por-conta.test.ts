@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, despesaPedeLerDeNovo, diaDaSaida, estadoDaConta, FRASE_CONTA_SO_NAO, podeAvisar, soAceitaNao, FRASE_DESDE_QUANDO,
   FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, janelasDeDespesas, janelasDoPix, janelasPorConta, respostaDoPedido, type ContaDeDespesas, type ContaDoGrupo, type ContaDoPix, type ContaDoSync, type ContaParaResponder, type GrupoComSim,
 } from './open-finance-por-conta'
 import { HISTORICO_DESDE } from './sync-incremental'
@@ -251,6 +251,30 @@ test('conta sem final (nulo ou vazio): o aviso traz só o banco, em conta nova e
   }
 })
 
+// C4: o pré-filtro da casca (que só pede titular e travas das candidatas) e `avisosDaLoja` decidem pela mesma regra: `podeAvisar` é a parte dela que não depende do titular nem das travas.
+test('podeAvisar: a conta nova e a sumida com "Sim" nesta tela podem avisar; a respondida, a sumida sem "Sim" nesta tela, a poupança e o cartão não', () => {
+  const nova = conta({ respondidoEm: null })
+  const sumidaNoPix = conta({ ausenteDesde: SUMIU_DESDE, pix: true })
+  const sumidaEmDespesas = conta({ ausenteDesde: SUMIU_DESDE, despesa: true })
+  assert.deepEqual([podeAvisar('pix', nova), podeAvisar('despesas', nova)], [true, true])
+  assert.deepEqual([podeAvisar('pix', sumidaNoPix), podeAvisar('despesas', sumidaNoPix)], [true, false])
+  assert.deepEqual([podeAvisar('pix', sumidaEmDespesas), podeAvisar('despesas', sumidaEmDespesas)], [false, true])
+  for (const naoAvisa of [conta({ pix: true }), conta({ ausenteDesde: SUMIU_DESDE }), conta({ tipo: 'poupanca', respondidoEm: null }), conta({ tipo: 'cartao', ausenteDesde: SUMIU_DESDE, pix: true, despesa: true })]) {
+    for (const tela of ['pix', 'despesas'] as const) assert.equal(podeAvisar(tela, naoAvisa), false, `${tela} ${JSON.stringify(naoAvisa)}`)
+  }
+})
+
+test('podeAvisar nunca corta o que `avisosDaLoja` avisaria: em todas as combinações, conta que gera aviso é conta que pode avisar', () => {
+  for (const tela of ['pix', 'despesas'] as const) for (const tipo of ['corrente', 'poupanca', 'cartao'] as const) {
+    for (const ausenteDesde of [null, SUMIU_DESDE]) for (const respondidoEm of [null, RESPONDIDA]) for (const pix of [false, true]) for (const despesa of [false, true]) {
+      for (const titularDeOutraRede of [false, true]) for (const travadaPix of [false, true]) for (const travadaDespesa of [false, true]) {
+        const c = conta({ tipo, ausenteDesde, respondidoEm, pix, despesa, titularDeOutraRede, travadaPix, travadaDespesa })
+        if (avisosDaLoja(tela, [c]).length > 0) assert.equal(podeAvisar(tela, c), true, `${tela} ${JSON.stringify(c)}`)
+      }
+    }
+  }
+})
+
 // ─── respostaDoPedido: o que o Salvar de uma conta aceita e grava ────────────────────────────────────────────────────
 
 const NINGUEM: GrupoComSim = { pix: null, despesa: null }
@@ -354,8 +378,61 @@ test('fraseDaTrava: a do PIX é a do protótipo aprovado', () => {
   assert.equal(fraseDaTrava('pix', 'Grupo Sul'), 'Não salvo: esta conta já entra no PIX de Grupo Sul. Responda Não lá antes.')
 })
 
-test('pedido: conta que sumiu não recebe resposta, com a frase da conta que não veio na leitura', () => {
-  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ ausenteDesde: SUMIU_DESDE }), NINGUEM), recusa(FRASE_CONTA_SUMIU))
+test('pedido: conta que sumiu só aceita "Não" (L2): "Sim" em qualquer pergunta é recusado com a frase, e nada é gravado', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-10-01' })
+  assert.equal(FRASE_CONTA_SO_NAO, 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.')
+  for (const p of [pedido({ despesa: true, despesaDesde: '2026-10-01' }), pedido({ pix: true, custo: '0,8' }), pedido({ despesa: true, despesaDesde: '2026-10-01', pix: true, custo: '0,8' })]) {
+    assert.deepEqual(respostaDoPedido(p, sumiu, NINGUEM), recusa(FRASE_CONTA_SO_NAO), JSON.stringify(p))
+  }
+})
+
+test('pedido: conta que sumiu aceita "Não" nas duas perguntas, apagando o "Desde" e guardando o custo (B2)', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-10-01' })
+  assert.deepEqual(respostaDoPedido(pedido(), sumiu, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+// B1 (bots do #982): na conta que não veio, o "Não" é uma escolha da pessoa (a tela oferece Sim/Não nas duas perguntas, com o "Sim" desabilitado), e não o enchimento que ela manda
+// numa pergunta travada de conta presente. A trava só barra o "Sim": o "Não" grava "Não" também na pergunta que outro grupo tem em "Sim", senão o "Sim" legado deste grupo ficaria calado.
+test('pedido: conta que sumiu com "Sim" travado por outro grupo: o "Não" grava "Não" nas duas perguntas, e o "Sim" segue recusado com a frase do "só Não"', () => {
+  const travas: GrupoComSim[] = [{ pix: 'Grupo H', despesa: null }, { pix: null, despesa: 'Grupo H' }, { pix: 'Grupo H', despesa: 'Grupo H' }]
+  const guardadas = [{ pix: true, despesa: true, despesaDesde: '2026-10-01' }, { pix: true }, { despesa: true, despesaDesde: null }, { respondidoEm: null }]
+  for (const trava of travas) {
+    for (const g of guardadas) {
+      const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, ...g })
+      const dados = JSON.stringify({ trava, g })
+      assert.deepEqual(respostaDoPedido(pedido(), sumiu, trava), grava({ despesa: false, despesaDesde: null, pix: false }), dados)
+      assert.deepEqual(respostaDoPedido(pedido({ pix: true, custo: '0,8' }), sumiu, trava), recusa(FRASE_CONTA_SO_NAO), dados)
+      assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-10-01' }), sumiu, trava), recusa(FRASE_CONTA_SO_NAO), dados)
+    }
+  }
+})
+
+// C3: a conta que não veio aceita só "Não", com ou sem "Sim" guardado, respondida ou nunca respondida: a tela e o servidor decidem por `soAceitaNao`.
+test('soAceitaNao: só a corrente de titular da Rede que não veio, tenha ou não "Sim" guardado e resposta; a presente, a poupança, o cartão e a de outra Rede não', () => {
+  for (const o of [{}, { respondidoEm: null }, { pix: true }, { despesa: true }, { pix: true, despesa: true, respondidoEm: null }]) {
+    assert.equal(soAceitaNao(conta({ ausenteDesde: SUMIU_DESDE, ...o })), true, JSON.stringify(o))
+  }
+  for (const o of [{}, { respondidoEm: null }, { pix: true }, { travadaPix: true, respondidoEm: null }]) {
+    assert.equal(soAceitaNao(conta(o)), false, `presente ${JSON.stringify(o)}`)
+  }
+  for (const o of [{ tipo: 'poupanca' as const }, { tipo: 'cartao' as const }, { titularDeOutraRede: true }]) {
+    assert.equal(soAceitaNao(conta({ ausenteDesde: SUMIU_DESDE, pix: true, ...o })), false, JSON.stringify(o))
+  }
+})
+
+test('pedido: conta que sumiu e nunca foi respondida aceita "Não" nas duas e grava a resposta; "Sim" forjado nela é recusado com a frase, como na que tinha "Sim"', () => {
+  const nuncaRespondida = paraResponder({ ausenteDesde: SUMIU_DESDE, respondidoEm: null })
+  assert.deepEqual(respostaDoPedido(pedido(), nuncaRespondida, NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+  for (const p of [pedido({ despesa: true, despesaDesde: '2026-10-01' }), pedido({ pix: true, custo: '0,8' }), pedido({ despesa: true, despesaDesde: '2026-10-01', pix: true, custo: '0,8' })]) {
+    assert.deepEqual(respostaDoPedido(p, nuncaRespondida, NINGUEM), recusa(FRASE_CONTA_SO_NAO), JSON.stringify(p))
+  }
+})
+
+test('pedido: conta que sumiu e o que não é pedido de "Sim" nem de "Não" segue recusado como pedido incompleto', () => {
+  const sumiu = paraResponder({ ausenteDesde: SUMIU_DESDE, pix: true })
+  for (const p of [null, 'texto', { ...pedido(), pix: 'true' }, { ...pedido(), despesa: 1 }]) {
+    assert.deepEqual(respostaDoPedido(p, sumiu, NINGUEM), recusa(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(p))
+  }
 })
 
 test('pedido: poupança, cartão e conta de titular de outra Rede não recebem resposta, nem com "Sim" forjado', () => {

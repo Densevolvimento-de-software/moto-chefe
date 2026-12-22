@@ -18,6 +18,7 @@ import { SaidasFiltros } from './components/saidas-filtros'
 import { SaidasTable } from './components/saidas-table'
 import type { DespesaRow } from './types'
 import { buscarSaidasDoBanco, type ModoSync } from './open-finance'
+import { avisosDaLojaDoGrupo } from '@/lib/open-finance-sync-por-conta'
 import { SaidasTopo } from './components/saidas-topo'
 import { urlDespesasSemSync, cacheSaidasValido } from '@/lib/sync-incremental'
 import { Suspense } from 'react'
@@ -65,7 +66,7 @@ export default async function DespesasPage({
   medir('saidas_do_banco')
   const tConsultas = performance.now()
   const [
-    rowsManuais, lojasOpts, categoriasDespesaGrupo, beneficiarios, saidasCaixa, categoriasCaixaGrupo,
+    rowsManuais, lojasOpts, categoriasDespesaGrupo, beneficiarios, saidasCaixa, categoriasCaixaGrupo, avisosDeContas,
   ] = await Promise.all([
     despesasManuaisDoPeriodo(grupo, { inicio: inicioMes, fim: ultimoDia }),
 
@@ -87,6 +88,9 @@ export default async function DespesasPage({
     lancamentosCaixaDoPeriodo(grupo, { lojaIds: lojaIdsGrupo, inicio: inicioMes, fim: ultimoDia, tipo: 'saida', semReprovados: true }),
 
     categoriasCaixaDoGrupo(db, grupo.id),
+
+    // Conta nova ou que não veio mais, do que está guardado (#634, PR6b): aparece ao abrir a aba, sem esperar a sincronização.
+    avisosDaLojaDoGrupo(grupo, 'despesas'),
   ])
   medir('consultas_em_paralelo', tConsultas)
 
@@ -264,6 +268,7 @@ export default async function DespesasPage({
             modoInicial={modoSync}
             sincronizarAoAbrir={sincronizarAoAbrir}
             urlSemSync={urlDespesasSemSync(params)}
+            avisosDeContas={avisosDeContas}
           />
 
           <SaidasFiltros
