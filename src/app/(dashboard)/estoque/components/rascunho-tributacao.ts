@@ -9,7 +9,7 @@ export { valorParaTela }
 /** O que a pessoa digitou na tributação, por campo, antes de enviar. Campo ausente = a nota leva o padrão. */
 export type RascunhoDaTributacao = Partial<Record<CampoEditavel, string>>
 
-export type MudancaDeCampo = { campo: CampoEditavel; rotulo: string; de: string; para: string }
+export type MudancaDeCampo = { campo: CampoEditavel; rotulo: string; de: string; para: string; preenchido?: boolean }
 
 export type LeituraDoRascunho = {
   /** O que a nota leva de diferente do padrão, já em texto de tela. Só entra campo válido e diferente do padrão. */
@@ -22,6 +22,7 @@ export type LeituraDoRascunho = {
   conferida: EdicaoTributacao
   /** As alíquotas que a nota não usa com o código que leva (`PARES_DE_CODIGO`): a tela não mostra o campo, e o que sobrou digitado nele não vale. */
   aliquotasEscondidas: CampoEditavel[]
+  aPreencher: CampoEditavel[]
 }
 
 /**
@@ -30,7 +31,7 @@ export type LeituraDoRascunho = {
  * servidor (`conferirEdicaoDaNota`): a alíquota que a escolha do código tira e o CST que a troca da classificação esvazia entram na edição,
  * e o cartão os mostra.
  */
-export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditavel, ctx: { exigeDifal: boolean }): LeituraDoRascunho {
+export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditavel, ctx: { exigeDifal: boolean; semRegra?: boolean }): LeituraDoRascunho {
   const erros: LeituraDoRascunho['erros'] = {}
   const lidos: EdicaoTributacao = {}
   for (const campo of CAMPOS_EDITAVEIS) {
@@ -62,7 +63,7 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
   }))
   // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS digitado junto da classificação trocada: o cartão ("mudados") continua só com o que mudou.
   // O que o servidor deriva de novo na releitura fica fora do pedido (`edicaoParaGuardar`) e dentro da `conferida`, de onde a tela lê o que a nota leva.
-  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida, ctx) : undefined, conferida: edicaoConferida, aliquotasEscondidas }
+  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida, ctx) : undefined, conferida: edicaoConferida, aliquotasEscondidas, aPreencher: [] }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */

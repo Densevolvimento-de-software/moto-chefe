@@ -87,3 +87,40 @@ test('código de PIS e classificação do IBS/CBS trocados juntos: a alíquota d
   assert.deepEqual(lerRascunho(trocados, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500' })
   assert.deepEqual(lerRascunho({ ...trocados, cstIbsCbs: '000' }, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500', cstIbsCbs: '000' }, 'igual ao da regra, mas digitado: vai')
 })
+
+// #848: o CNPJ sem regra fiscal leva o padrão em branco nos 6 obrigatórios; a tela lê o que falta da mesma função do servidor.
+const EM_BRANCO = { ...PADRAO, naturezaOperacao: '', cfop: '', cstIcms: '', aliquotaIcms: '' }
+const SEM_REGRA = { exigeDifal: false, semRegra: true }
+const OS_6 = { naturezaOperacao: 'Venda de mercadoria', cfop: '5102', cstIcms: '40', cstPis: '49', cstCofins: '49', classTribIbsCbs: '000001' }
+
+test('nota sem regra: a tela lê o que falta dos seis obrigatórios, na ordem do servidor, e some quando todos estão preenchidos (#848)', () => {
+  assert.deepEqual(lerRascunho({}, EM_BRANCO, SEM_REGRA).aPreencher, ['naturezaOperacao', 'cfop', 'cstIcms', 'cstPis', 'cstCofins', 'classTribIbsCbs'])
+  assert.deepEqual(lerRascunho({ cfop: '5102', cstPis: '49' }, EM_BRANCO, SEM_REGRA).aPreencher, ['naturezaOperacao', 'cstIcms', 'cstCofins', 'classTribIbsCbs'])
+  assert.deepEqual(lerRascunho(OS_6, EM_BRANCO, SEM_REGRA).aPreencher, [])
+})
+
+test('nota sem regra: o campo digitado com erro conta como erro, não como "a preencher" (#848)', () => {
+  const tela = lerRascunho({ ...OS_6, cfop: 'abc' }, EM_BRANCO, SEM_REGRA)
+  assert.deepEqual(Object.keys(tela.erros), ['cfop'])
+  assert.deepEqual(tela.aPreencher, [])
+})
+
+test('com regra, ou sem a chave de nota em branco no contexto, nada fica "a preencher" (#848)', () => {
+  assert.deepEqual(lerRascunho({}, EM_BRANCO, { exigeDifal: false }).aPreencher, [])
+  assert.deepEqual(lerRascunho({}, COM_REGRA, { exigeDifal: false, semRegra: false }).aPreencher, [])
+})
+
+test('nota sem regra: o campo cujo padrão é vazio vem marcado como "preenchido nesta nota", e o da ficha mudado segue "de → para" (#848)', () => {
+  const tela = lerRascunho({ ...OS_6, ncm: '87116010' }, EM_BRANCO, SEM_REGRA)
+  assert.deepEqual(tela.mudados.filter(m => m.preenchido).map(m => m.campo), ['naturezaOperacao', 'cfop', 'cstIcms', 'cstPis', 'cstCofins', 'classTribIbsCbs'])
+  assert.equal(tela.mudados.find(m => m.campo === 'ncm')?.preenchido, undefined)
+  assert.equal(lerRascunho({ cfop: '5101' }, PADRAO, { exigeDifal: false }).mudados[0].preenchido, undefined, 'com regra o padrão não é vazio: o cartão é o de hoje')
+})
+
+test('nota sem regra: a edição que a tela monta guarda os seis e relida pelo servidor não deixa nada a preencher (#848)', () => {
+  const tela = lerRascunho(OS_6, EM_BRANCO, SEM_REGRA)
+  assert.ok(tela.edicao)
+  const lida = lerEdicao(tela.edicao)
+  assert.ok(lida.ok)
+  assert.deepEqual(lerRascunho(lida.edicao, EM_BRANCO, SEM_REGRA).aPreencher, [])
+})

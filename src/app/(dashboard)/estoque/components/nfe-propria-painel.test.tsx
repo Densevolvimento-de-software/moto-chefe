@@ -1368,7 +1368,7 @@ async function abasPedindoAdministracao(difal: boolean) {
   const nada = () => {}
   await act(async () => root!.render(createElement(ConferenciaEmAbas, {
     resumo: previaSemRenave.resumo!, vendaNumero: 1, comprador: previaSemRenave.correcao.comprador, chassi: null,
-    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, conferida: {}, aliquotasEscondidas: ['aliquotaIcms'] }, onMudar: nada, onVoltar: nada },
+    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, conferida: {}, aliquotasEscondidas: ['aliquotaIcms'], aPreencher: [] }, onMudar: nada, onVoltar: nada },
     teste: true, somenteLeitura: false, pedeAdministracao: true, podeAdministrar: false,
     ano: null, veiculo: null, exigeEntrega: false, transporte: { modalidade: '' }, onTransporte: nada,
     difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
@@ -1471,7 +1471,7 @@ const editarTrib = async (container: Element, campo: 'naturezaOperacao' | 'cfop'
   await digitar(entrada, texto)
 }
 const cartaoDoQueMudou = (container: Element) => container.querySelector('[aria-label="O que mudou nesta nota"]')
-const marcaDaAba = (container: Element, aba: string, marca: 'tem mudança' | 'tem campo a corrigir') => abaDe(container, aba)?.querySelector(`[aria-label="${marca}"]`)
+const marcaDaAba = (container: Element, aba: string, marca: 'tem mudança' | 'tem campo a corrigir' | 'tem campo a preencher') => abaDe(container, aba)?.querySelector(`[aria-label="${marca}"]`)
 const ENVIO_DE_HOJE = ['moto-teste', null, { modalidade: '', enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }]
 
 test('edita CFOP e NCM: o cartão "O que mudou" lista de → para e conta 2 campos, o Conferi desmarca e diz isso, a aba leva a marca (cenário 24)', async () => {
@@ -3543,4 +3543,189 @@ test('"Voltar" no código do PIS e escolher o código da regra desfazem as duas 
   await escolher(codigoDe(container, 'cstPis')!, '01')
   assert.equal(existe(cartaoDoQueMudou(container)), false)
   assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65')
+})
+
+// ─── #848, PR2: a nota em branco do CNPJ sem regra fiscal (variante 1 do protótipo: obrigatórios nas sub-abas de sempre) ───────────
+// O servidor devolve o padrão com os seis obrigatórios vazios (`REGRA_EM_BRANCO`); NCM e origem vêm da ficha da moto.
+const PADRAO_EM_BRANCO = {
+  ...PADRAO_DO_GRUPO, naturezaOperacao: '', cfop: '', cstIcms: '', cstPis: '', aliquotaPis: '', cstCofins: '', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '0',
+  cstIbsCbs: '', classTribIbsCbs: '',
+}
+const semRegra = (extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}) => comAbas({
+  tributacao: { ...tributacaoDoGrupo(), padrao: PADRAO_EM_BRANCO, padraoPorDestino: { interno: PADRAO_EM_BRANCO, interestadual: PADRAO_EM_BRANCO }, semRegra: true }, ...extra,
+})
+// A sub-aba com a contagem tem o número no texto ("Produto2"): a de hoje, achada pelo nome exato, não a vê.
+const irSub = async (container: Element, sub: string) => {
+  await irPara(container, 'Moto e tributação')
+  await clicar([...container.querySelectorAll('[aria-label="Partes da tributação"] [role=tab]')].find(t => t.textContent?.startsWith(sub)))
+}
+const FAIXA_SEM_REGRA = 'Este CNPJ não tem regra fiscal'
+const faixaSemRegra = (container: Element) => container.querySelector(`[aria-label="${FAIXA_SEM_REGRA}"]`)
+const contaDaSubAba = (container: Element, sub: string) =>
+  [...container.querySelectorAll('[aria-label="Partes da tributação"] [role=tab]')].find(t => t.textContent?.startsWith(sub))?.querySelector('[aria-label$="a preencher"]')?.textContent ?? null
+const obrigatorio = (container: Element, campo: string) => (entradaDe(container, campo) ?? codigoDe(container, campo))?.getAttribute('aria-required') === 'true'
+const OS_SEIS = { naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', cstIcms: '40', cstPis: '49', cstCofins: '49', classTribIbsCbs: '000001' }
+const preencherOsSeis = async (container: Element) => {
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'naturezaOperacao')!, OS_SEIS.naturezaOperacao)
+  await digitar(entradaDe(container, 'cfop')!, OS_SEIS.cfop)
+  await irSub(container, 'ICMS')
+  await escolher(codigoDe(container, 'cstIcms')!, OS_SEIS.cstIcms)
+  await irSub(container, 'PIS/COFINS')
+  await escolher(codigoDe(container, 'cstPis')!, OS_SEIS.cstPis)
+  await escolher(codigoDe(container, 'cstCofins')!, OS_SEIS.cstCofins)
+  await irSub(container, 'IBS/CBS')
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, OS_SEIS.classTribIbsCbs)
+}
+const MOTIVO_DOS_SEIS = 'Preencha a tributação para emitir: Natureza da operação, CFOP, Código do ICMS, CST do PIS, CST da COFINS e Classificação tributária do IBS/CBS.'
+
+test('nota em branco: a faixa aparece em toda aba com o número de campos, a aba Moto leva a marca e o atalho abre o primeiro campo (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container, click } = await abrirPainel()
+  const faixa = textoDa(faixaSemRegra(container))
+  assert.match(faixa, /Este CNPJ não tem regra fiscal/)
+  assert.match(faixa, /vale só para ela\. Nenhuma regra é criada\./)
+  assert.match(faixa, /Faltam 6 campos\./)
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a preencher'))
+  assert.equal(marcaDaAba(container, 'Venda', 'tem campo a preencher'), null)
+  await irPara(container, 'Observação')
+  assert.match(textoDa(faixaSemRegra(container)), /Faltam 6 campos\./, 'a faixa fica em todas as abas')
+  await irPara(container, 'Moto e tributação')
+  assert.equal(botao(faixaSemRegra(container) as Element, /^Preencher a tributação$/), undefined, 'na aba da tributação o atalho não faz falta')
+  await irPara(container, 'Entrega')
+  await click(/^Preencher a tributação$/)
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.match(subAbaAberta(container) ?? '', /^Produto/)
+  assert.equal(document.activeElement?.id, 'tributacao-naturezaOperacao')
+})
+
+test('nota em branco: os seis obrigatórios levam asterisco, "A preencher" e a contagem da sub-aba; NCM e origem da ficha não (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await irSub(container, 'Produto')
+  assert.deepEqual(['naturezaOperacao', 'cfop', 'ncm', 'cest'].map(c => obrigatorio(container, c)), [true, true, false, false])
+  assert.equal(dicaDe(container, 'cfop'), 'A preencher')
+  assert.equal(dicaDe(container, 'ncm'), '')
+  assert.match(textoDa(container.querySelector('label[for="tributacao-cfop"]')), /\*/)
+  assert.deepEqual(['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'].map(s => contaDaSubAba(container, s)), ['2', '1', '2', null, '1'])
+  await irSub(container, 'ICMS')
+  assert.equal(obrigatorio(container, 'cstIcms'), true)
+  await irSub(container, 'PIS/COFINS')
+  assert.deepEqual(['cstPis', 'cstCofins'].map(c => obrigatorio(container, c)), [true, true])
+})
+
+test('nota em branco: as listas pedem "Escolha o código" e nenhuma opção diz "(da regra)" (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await irSub(container, 'ICMS')
+  for (const campo of ['cstIcms']) {
+    const opcoes = [...codigoDe(container, campo)!.options]
+    assert.equal(opcoes[0].textContent, 'Escolha o código')
+    assert.equal(opcoes[0].disabled, true)
+    assert.equal(opcoes.some(o => /da regra/.test(o.textContent ?? '')), false)
+  }
+  await irSub(container, 'PIS/COFINS')
+  assert.deepEqual(['cstPis', 'cstCofins'].map(c => [...codigoDe(container, c)!.options][0].textContent), ['Escolha o código', 'Escolha o código'])
+})
+
+test('nota em branco: o Emitir fica desligado com o motivo, mesmo com o Conferi marcado; cada campo preenchido sai do motivo (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  assert.equal(motivoDoBotao(container), MOTIVO_DOS_SEIS)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'naturezaOperacao')!, 'Venda de moto elétrica')
+  assert.equal(motivoDoBotao(container), MOTIVO_DOS_SEIS.replace('Natureza da operação, ', ''))
+  assert.equal(contaDaSubAba(container, 'Produto'), '1')
+  assert.match(textoDa(faixaSemRegra(container)), /Faltam 5 campos\./)
+  await digitar(entradaDe(container, 'cfop')!, 'abc')
+  assert.match(motivoDoBotao(container), /^Corrija antes de emitir: CFOP\.$/, 'o campo digitado com erro é para corrigir, não para preencher')
+})
+
+test('nota em branco, os seis preenchidos: o cartão separa "Preenchido nesta nota" (sem "de") de "Da ficha da moto" (de → para), e o Emitir liga com o Conferi (cenário 20)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'ncm')!, '87116010')
+  assert.match(textoDa(faixaSemRegra(container)), /Tudo preenchido\./)
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a preencher'), null)
+  assert.equal(contaDaSubAba(container, 'Produto'), null)
+  const cartao = textoDa(cartaoDoQueMudou(container))
+  assert.match(cartao, /7 campos/)
+  const [preenchido, daFicha] = cartao.split('Da ficha da moto')
+  assert.match(preenchido, /Preenchido nesta nota/)
+  assert.match(preenchido, /Natureza da operação:\s*Venda de moto elétrica/)
+  assert.match(preenchido, /CFOP:\s*5102/)
+  assert.match(preenchido, /Código do ICMS:\s*40 · Isenta/)
+  assert.doesNotMatch(preenchido, /→|mudou para|vazio/, 'o que a regra não tem não mostra "de"')
+  assert.match(daFicha, /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+  assert.equal(motivoDoBotao(container), 'Marque o Conferi para emitir.')
+  assert.match(textoDa(container), /Conferi cliente, moto, valor, pagamentos e a tributação preenchida nesta nota \(7 campos\)\./)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false)
+})
+
+test('nota em branco: o Emitir manda a edição com os seis obrigatórios, e só o que a pessoa mudou além deles (cenário 20)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container, click } = await abrirPainel()
+  await preencherOsSeis(container)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  const edicao = chamadas[0][6] as Record<string, string>
+  assert.deepEqual(Object.fromEntries(Object.keys(OS_SEIS).map(c => [c, edicao[c]])), OS_SEIS)
+  assert.equal('ncm' in edicao, false, 'o NCM da ficha não vai: não foi mudado')
+})
+
+test('nota em branco: "Desfazer" no cartão esvazia o campo de volta, e ele volta a ser "a preencher" (cenário 20)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await preencherOsSeis(container)
+  await clicar(desfazerDe(container, 'CFOP'))
+  assert.match(textoDa(faixaSemRegra(container)), /Faltam 1 campo\./)
+  assert.equal(motivoDoBotao(container), 'Preencha a tributação para emitir: CFOP.')
+  await irSub(container, 'Produto')
+  assert.equal(entradaDe(container, 'cfop')?.value, '')
+})
+
+test('nota em branco: a sub-aba IBS/CBS pede a classificação (obrigatória) e deixa o CST em branco com a dica da Nota Gateway (cenário 21)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await irSub(container, 'IBS/CBS')
+  assert.deepEqual(['classTribIbsCbs', 'cstIbsCbs'].map(c => obrigatorio(container, c)), [true, false])
+  assert.equal(dicaDe(container, 'classTribIbsCbs'), 'A preencher')
+  assert.equal(dicaDe(container, 'cstIbsCbs'), 'Em branco, a Nota Gateway preenche pela classificação.')
+  await digitar(entradaDe(container, 'classTribIbsCbs')!, '000001')
+  assert.equal(contaDaSubAba(container, 'IBS/CBS'), null)
+  assert.equal(dicaDe(container, 'cstIbsCbs'), 'Em branco, a Nota Gateway preenche pela classificação.', 'preencher a classificação não obriga o CST')
+})
+
+test('com regra, a tela é a de hoje: sem faixa, sem asterisco, sem "A preencher" e sem contagem nas sub-abas (cenário 22, guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  assert.equal(faixaSemRegra(container), null)
+  await irSub(container, 'Produto')
+  assert.deepEqual(['naturezaOperacao', 'cfop'].map(c => obrigatorio(container, c)), [false, false])
+  assert.equal(container.querySelector('label[for="tributacao-cfop"]')?.textContent, 'CFOP')
+  assert.deepEqual(['Produto', 'ICMS', 'PIS/COFINS', 'Outros', 'IBS/CBS'].map(s => contaDaSubAba(container, s)), [null, null, null, null, null])
+  await irSub(container, 'IBS/CBS')
+  assert.equal(obrigatorio(container, 'classTribIbsCbs'), false)
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a preencher'), null)
+})
+
+test('recusa reaberta numa nota em branco, quem administra: tudo preenchido, sem faixa de "a preencher", o cartão sem "de" e o reenvio leva a edição (cenário 13, tela)', async () => {
+  const reenvios = registrarReenvios()
+  const guardada = guardadaPeloServidor(OS_SEIS, PADRAO_EM_BRANCO)
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra({ notas: [recusa478], tributacaoAnterior: guardada }) }
+  const { container, click } = await abrirPainel()
+  assert.equal(faixaSemRegra(container), null, 'na recusa a faixa é a da SEFAZ')
+  const cartao = textoDa(cartaoDaRecusa(container))
+  assert.match(cartao, /CFOP:\s*5102/)
+  assert.doesNotMatch(cartao, /→|mudou para/)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], guardada)
 })
