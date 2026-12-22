@@ -1374,7 +1374,7 @@ async function abasPedindoAdministracao(difal: boolean) {
     difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
     observacao: { padrao: 'GARANTIA PADRAO', editada: null, aviso: null, onMudar: nada },
     conferiComo: null, conferido: false, onConferido: nada,
-    faltas: { veiculo: 0, tributacao: [], entrega: false, difal: false, ano: false, administracao: true, observacao: null },
+    faltas: { veiculo: 0, tributacao: [], aPreencher: [], entrega: false, difal: false, ano: false, administracao: true, observacao: null },
     motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.', acao: null,
   })))
   return container
@@ -3640,8 +3640,17 @@ test('nota em branco: o Emitir fica desligado com o motivo, mesmo com o Conferi 
   assert.equal(motivoDoBotao(container), MOTIVO_DOS_SEIS.replace('Natureza da operação, ', ''))
   assert.equal(contaDaSubAba(container, 'Produto'), '1')
   assert.match(textoDa(faixaSemRegra(container)), /Faltam 5 campos\./)
+})
+
+test('nota em branco: o campo digitado com erro é para corrigir, não para preencher, e a faixa não o conta (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'Produto')
   await digitar(entradaDe(container, 'cfop')!, 'abc')
-  assert.match(motivoDoBotao(container), /^Corrija antes de emitir: CFOP\.$/, 'o campo digitado com erro é para corrigir, não para preencher')
+  assert.equal(motivoDoBotao(container), 'Corrija antes de emitir: CFOP.')
+  assert.match(textoDa(faixaSemRegra(container)), /Tudo preenchido\./)
+  assert.equal(contaDaSubAba(container, 'Produto'), null)
 })
 
 test('nota em branco, os seis preenchidos: o cartão separa "Preenchido nesta nota" (sem "de") de "Da ficha da moto" (de → para), e o Emitir liga com o Conferi (cenário 20)', async () => {
@@ -3685,7 +3694,7 @@ test('nota em branco: "Desfazer" no cartão esvazia o campo de volta, e ele volt
   const { container } = await abrirPainel()
   await preencherOsSeis(container)
   await clicar(desfazerDe(container, 'CFOP'))
-  assert.match(textoDa(faixaSemRegra(container)), /Faltam 1 campo\./)
+  assert.match(textoDa(faixaSemRegra(container)), /Falta 1 campo\./)
   assert.equal(motivoDoBotao(container), 'Preencha a tributação para emitir: CFOP.')
   await irSub(container, 'Produto')
   assert.equal(entradaDe(container, 'cfop')?.value, '')
@@ -3727,5 +3736,5 @@ test('recusa reaberta numa nota em branco, quem administra: tudo preenchido, sem
   assert.doesNotMatch(cartao, /→|mudou para/)
   assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(reenvios[0][7], guardada)
+  assert.deepEqual(reenvios[0][7], { ...guardada, aliquotaPis: '', aliquotaCofins: '' }, 'o código escolhido leva a alíquota do padrão, vazia')
 })

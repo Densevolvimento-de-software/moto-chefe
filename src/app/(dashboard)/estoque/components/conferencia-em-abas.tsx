@@ -1,7 +1,8 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Pencil, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,7 +12,7 @@ import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/d
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
 import {
   aliquotaAoTrocarCodigo, avisosDaTributacao, CAMPOS_DO_IBS_CBS, CAMPOS_DO_ICMS, CAMPOS_DO_IPI_IBPT, CAMPOS_DO_PIS_COFINS, CAMPOS_DO_PRODUTO, ehPercentual,
-  ORIGENS, PARES_DE_CODIGO, percentualParaDigitar, ROTULO_DO_CAMPO, type CampoEditavel,
+  OBRIGATORIOS_SEM_REGRA, ORIGENS, PARES_DE_CODIGO, percentualParaDigitar, ROTULO_DO_CAMPO, type CampoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 import { num } from '@/lib/notagateway/payload'
 import { tributosAproximados } from '@/lib/notagateway/tributacao'
@@ -63,14 +64,15 @@ const SUBABAS = [
 type SubAbaId = (typeof SUBABAS)[number]['id']
 const subAbaDoCampo = (campo: CampoEditavel) => SUBABAS.find(s => (s.campos as readonly CampoEditavel[]).includes(campo))?.id
 
-type TipoDaMarca = 'erro' | 'mudanca'
+type TipoDaMarca = 'erro' | 'preencher' | 'mudanca'
+const ROTULO_DA_MARCA: Record<TipoDaMarca, string> = { erro: 'tem campo a corrigir', preencher: 'tem campo a preencher', mudanca: 'tem mudança' }
 
-/** Triângulo de alerta para o que bloqueia, lápis para o que mudou: a cor sozinha não separa os dois (WCAG 1.4.1). */
+/** Triângulo de alerta para o que bloqueia (corrigir ou preencher), lápis para o que mudou: a cor sozinha não separa os dois (WCAG 1.4.1). */
 function Marca({ tipo }: { tipo: TipoDaMarca | null }) {
   if (!tipo) return null
   return (
-    <span role="img" aria-label={tipo === 'erro' ? 'tem campo a corrigir' : 'tem mudança'} className={tipo === 'erro' ? 'text-destructive' : 'text-warning'}>
-      {tipo === 'erro' ? <TriangleAlert className="size-3.5" /> : <Pencil className="size-3.5" />}
+    <span role="img" aria-label={ROTULO_DA_MARCA[tipo]} className={tipo === 'mudanca' ? 'text-warning' : 'text-destructive'}>
+      {tipo === 'mudanca' ? <Pencil className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
     </span>
   )
 }
@@ -81,6 +83,8 @@ export type Faltas = {
   veiculo: number
   /** Rótulo dos campos da tributação que o rascunho deixou inválidos. */
   tributacao: string[]
+  /** Rótulo dos obrigatórios que a nota de um CNPJ sem regra fiscal ainda não tem (#848). */
+  aPreencher: string[]
   entrega: boolean
   difal: boolean
   ano: boolean
@@ -98,6 +102,7 @@ export const ID_DO_MOTIVO = 'motivo-emitir'
  */
 export function motivoDeNaoEmitir(f: Faltas, conferido: boolean, abaDoVeiculo?: string): string | null {
   if (f.veiculo > 0) return `${f.veiculo === 1 ? 'Falta 1 campo' : `Faltam ${f.veiculo} campos`} nos dados do veículo: ${abaDoVeiculo ? `preencha na aba ${abaDoVeiculo}` : 'volte à etapa marcada'}.`
+  if (f.aPreencher.length > 0) return `Preencha a tributação para emitir: ${emLista(f.aPreencher)}.`
   if (f.tributacao.length > 0) return `Corrija antes de emitir: ${emLista(f.tributacao)}.`
   if (f.entrega) return 'Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.'
   if (f.difal) return 'Informe a alíquota interna do estado do comprador antes de transmitir.'
@@ -110,15 +115,17 @@ export function motivoDeNaoEmitir(f: Faltas, conferido: boolean, abaDoVeiculo?: 
 
 const campos = (n: number) => (n === 1 ? '1 campo' : `${n} campos`)
 
-/** O Conferi lista o que a pessoa olha; com mudança na nota, acrescenta o que mudou. */
-function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number): string {
+/** O Conferi lista o que a pessoa olha; com mudança na nota, acrescenta o que mudou (na nota sem regra, a tributação preenchida). */
+function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number, semRegra: boolean): string {
   const itens = ['cliente', 'moto', ...(extra === 'veiculo' ? ['dados do veículo'] : extra === 'ano' ? ['ano'] : []), 'valor', 'pagamentos']
   if (mudancas === 0) return `Conferi ${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}.`
-  return `Conferi ${itens.join(', ')} e o que mudou nesta nota (${campos(mudancas)}).`
+  return `Conferi ${itens.join(', ')} e ${semRegra ? 'a tributação preenchida' : 'o que mudou'} nesta nota (${campos(mudancas)}).`
 }
 
 type Mudanca = {
   chave: string; rotulo: string; de: string; para: string; aviso?: string
+  /** Campo que a nota sem regra leva sem padrão: o cartão o põe em "Preenchido nesta nota", sem "de". */
+  preenchido?: boolean
   /** Falta na linha que a pessoa não digitou (a alíquota que a troca do código tira): quem a desfaz é o "Desfazer" da linha de `junto`. */
   desfazer?: () => void
   /** A chave da linha que leva esta junto quando é desfeita. */
@@ -131,6 +138,25 @@ function avisosDaNota(p: Pick<Props, 'tributacao' | 'edicao' | 'resumo'>): Retur
   return avisosDaTributacao({ ...p.tributacao.padrao, ...lida }, {
     interestadual: p.resumo.interestadual, regime: p.tributacao.regime, icmsEditado: lida?.cstIcms !== undefined || lida?.aliquotaIcms !== undefined,
   })
+}
+
+/** As seções do cartão "O que mudou": só a nota sem regra as separa, e a observação fica solta no fim. */
+const SECOES_DO_CARTAO = ['Preenchido nesta nota', 'Da ficha da moto', null] as const
+const secaoDoCartao = (m: Mudanca, semRegra: boolean): (typeof SECOES_DO_CARTAO)[number] =>
+  !semRegra || m.chave === 'observacao' ? null : m.preenchido ? 'Preenchido nesta nota' : 'Da ficha da moto'
+
+/** O aviso da nota de um CNPJ sem regra fiscal (#848): em toda aba, diz quantos obrigatórios faltam e leva ao primeiro. */
+function FaixaSemRegra({ falta, onPreencher }: { falta: number; onPreencher?: () => void }) {
+  return (
+    <div role="group" aria-label="Este CNPJ não tem regra fiscal" className="mt-3 flex gap-2.5 rounded-lg border border-warning/45 bg-warning/5 p-3 text-sm">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div>
+        <p className="font-medium">Este CNPJ não tem regra fiscal</p>
+        <p>A tributação desta nota é preenchida aqui e vale só para ela. Nenhuma regra é criada. {falta === 0 ? 'Tudo preenchido.' : falta === 1 ? 'Falta 1 campo.' : `Faltam ${falta} campos.`}</p>
+        {falta > 0 && onPreencher && <Button type="button" variant="outline" wrap className="mt-2 min-h-11" onClick={onPreencher}>Preencher a tributação</Button>}
+      </div>
+    </div>
+  )
 }
 
 /** "de → para" do cartão, com a frase para o leitor de tela (a seta sozinha não diz nada). */
@@ -250,8 +276,8 @@ export function ConferenciaEmAbas(p: Props) {
   const [pedidoDeCampo, setPedidoDeCampo] = useState(0)
   // O campo da Tributação que a SEFAZ apontou: só vale quando o botão leva à aba Moto e tributação.
   const campoDoFoco = useRef<CampoEditavel | null>(null)
-  const irParaCampo = (id: AbaId) => {
-    campoDoFoco.current = id === 'moto' ? p.recusa?.tributacao?.campo ?? null : null
+  const irParaCampo = (id: AbaId, campo?: CampoEditavel) => {
+    campoDoFoco.current = id === 'moto' ? campo ?? p.recusa?.tributacao?.campo ?? null : null
     const subDoCampo = campoDoFoco.current && subAbaDoCampo(campoDoFoco.current)
     if (subDoCampo) setSubAba(subDoCampo)
     setAba(id)
@@ -286,7 +312,8 @@ export function ConferenciaEmAbas(p: Props) {
 
   const lida = observacaoDaNota(p.observacao.editada, p.observacao.padrao)
   const observacaoMudou = p.observacao.editada != null && !(lida.ok && lida.texto === p.observacao.padrao)
-  const { mudados } = p.edicao.leitura
+  const { mudados, aPreencher } = p.edicao.leitura
+  const semRegra = p.tributacao.semRegra
   const avisos = avisosDaNota(p)
   const mudancas: Mudanca[] = [
     ...mudados.map(m => {
@@ -296,7 +323,7 @@ export function ConferenciaEmAbas(p: Props) {
         ? (m.campo === 'cstIbsCbs' ? 'classTribIbsCbs' : PARES_DE_CODIGO.find(par => par.aliquota === m.campo)?.cst)
         : undefined
       return {
-        chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, junto, desfazer: junto ? undefined : () => p.edicao.onVoltar(m.campo),
+        chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, junto, desfazer: junto ? undefined : () => p.edicao.onVoltar(m.campo), preenchido: m.preenchido,
         // O aviso do campo também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
         aviso: avisos[m.campo]?.join(' '),
       }
@@ -336,6 +363,7 @@ export function ConferenciaEmAbas(p: Props) {
     switch (id) {
       case 'moto':
         if (p.faltas.veiculo > 0 || p.faltas.tributacao.length > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal)) return 'erro'
+        if (p.faltas.aPreencher.length > 0) return 'preencher'
         return mudados.length > 0 ? 'mudanca' : null
       case 'entrega': return p.faltas.entrega ? 'erro' : null
       case 'difal': return p.faltas.difal || p.faltas.administracao ? 'erro' : null
@@ -364,6 +392,9 @@ export function ConferenciaEmAbas(p: Props) {
         </div>
 
         {p.recusa?.faixa(irParaCampo)}
+        {semRegra && !p.recusa && !p.somenteLeitura && (
+          <FaixaSemRegra falta={aPreencher.length} onPreencher={atual === 'moto' ? undefined : () => irParaCampo('moto', aPreencher[0])} />
+        )}
 
         <TabsContent value="venda" className="space-y-1 py-4"><AbaVenda {...p} />{p.recusa?.extra.venda}</TabsContent>
         <TabsContent value="comprador" className="space-y-1 py-4">{p.recusa?.extra.comprador ?? <AbaComprador {...p} />}</TabsContent>
@@ -392,18 +423,25 @@ export function ConferenciaEmAbas(p: Props) {
                 <p className="font-medium">O que mudou nesta nota</p>
                 <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
               </div>
-              {mudancas.map((m, i) => (
-                <div key={m.chave} className="pt-2 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
-                    {m.desfazer && (
-                      <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
-                        Desfazer<span className="sr-only"> {m.rotulo}</span>
-                      </Button>
-                    )}
-                  </div>
-                  {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
-                </div>
+              {SECOES_DO_CARTAO.filter(secao => mudancas.some(m => secaoDoCartao(m, semRegra) === secao)).map(secao => (
+                <Fragment key={secao ?? 'todas'}>
+                  {secao && <p className="pt-3 text-xs font-semibold">{secao}</p>}
+                  {mudancas.map((m, i) => secaoDoCartao(m, semRegra) === secao && (
+                    <div key={m.chave} className="pt-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 wrap-anywhere">
+                          <span className="text-muted-foreground">{m.rotulo}:</span> {m.preenchido ? <b>{m.para}</b> : <DePara de={m.de} para={m.para} />}
+                        </span>
+                        {m.desfazer && (
+                          <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
+                            Desfazer<span className="sr-only"> {m.rotulo}</span>
+                          </Button>
+                        )}
+                      </div>
+                      {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
+                    </div>
+                  ))}
+                </Fragment>
               ))}
             </div>
           )}
@@ -414,7 +452,7 @@ export function ConferenciaEmAbas(p: Props) {
         {!p.somenteLeitura && (p.recusa ? p.recusa.rodape : (
           <label className="flex cursor-pointer items-start gap-3 py-1">
             <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
-            {textoDoConferi(p.conferiComo, mudancas.length)}
+            {textoDoConferi(p.conferiComo, mudancas.length, semRegra)}
           </label>
         ))}
         {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
@@ -527,9 +565,16 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
         <div className="overflow-x-auto overflow-y-hidden border-b border-border pb-[5px]">
           <TabsList variant="line" aria-label="Partes da tributação" activateOnFocus className="group-data-horizontal/tabs:h-11">
-            {SUBABAS.map(s => (
-              <TabsTrigger key={s.id} value={s.id} className="px-3">{s.nome}<Marca tipo={marcaDoGrupo(s.campos)} /></TabsTrigger>
-            ))}
+            {SUBABAS.map(s => {
+              const faltam = leitura.aPreencher.filter(c => (s.campos as readonly CampoEditavel[]).includes(c)).length
+              return (
+                <TabsTrigger key={s.id} value={s.id} className="px-3">
+                  {s.nome}
+                  <Marca tipo={marcaDoGrupo(s.campos)} />
+                  {faltam > 0 && <Badge variant="destructive" role="img" aria-label={`${faltam} a preencher`}>{faltam}</Badge>}
+                </TabsTrigger>
+              )
+            })}
           </TabsList>
         </div>
         {SUBABAS.map(s => (
@@ -539,6 +584,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
                 {s.campos.filter(campo => !leitura.aliquotasEscondidas.includes(campo)).map(campo => (
                   <CampoDaTributacao
                     key={campo} campo={campo} tributacao={tributacao} edicao={edicao} opcoes={opcoesDe(campo)} emBranco={emBranco(campo)}
+                    obrigatorio={tributacao.semRegra && (OBRIGATORIOS_SEM_REGRA as readonly CampoEditavel[]).includes(campo)}
                     descritoPor={(avisos[campo] ?? []).map((_, i) => idDoAviso(campo, i))}
                   />
                 ))}
@@ -588,7 +634,7 @@ const fonteDoPadrao = (campo: CampoEditavel, origemDaRegra: boolean) =>
 /**
  * `descritoPor`: ids de outros elementos da aba que também descrevem o campo (o aviso mora fora da grade, no fim da sub-aba).
  * `opcoes`: o campo é uma lista (`<select>` nativo, como a origem da ficha). `emBranco`: o que a nota faz com o campo vazio, dito sob ele.
- * `obrigatorio`: marca o campo com asterisco e `aria-required`; ninguém o liga ainda, a #848 passa a ligar nas sub-abas de sempre sem mexer no layout.
+ * `obrigatorio`: marca o campo com asterisco e `aria-required`; a nota de um CNPJ sem regra fiscal o liga nos seis obrigatórios (#848), e o vazio pede "A preencher".
  * O código (CST) de ICMS, PIS, COFINS e IPI e a alíquota dele são dois campos deste mesmo componente, ligados por `PARES_DE_CODIGO`.
  */
 function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emBranco, obrigatorio }: {
@@ -606,6 +652,8 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emB
   const id = `tributacao-${campo}`
   const rotulo = ROTULO_DO_CAMPO[campo]
   const descricao = [`${id}-dica`, ...descritoPor].join(' ')
+  // Borda tracejada no obrigatório vazio: o asterisco e o "A preencher" não dependem só dela, que é só um reforço.
+  const vazioObrigatorio = obrigatorio && !valor.trim() && !erro
   const raiz = useRef<HTMLDivElement>(null)
   const par = PARES_DE_CODIGO.find(p => p.cst === campo)
   // Escolher o código da regra é voltar a ele (a alíquota digitada para outro código volta junto, no `onVoltar`). Outro código leva a alíquota que
@@ -628,13 +676,13 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emB
         <select
           id={id} value={valor} aria-describedby={descricao} aria-required={obrigatorio || undefined}
           onChange={e => (par ? escolherCodigo(e.target.value) : e.target.value === padrao ? edicao.onVoltar(campo) : edicao.onMudar(campo, e.target.value))}
-          className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base sm:text-sm dark:bg-input/30"
+          className={cn('h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base sm:text-sm dark:bg-input/30', vazioObrigatorio && 'border-dashed')}
         >
           {opcoes.map(o => <option key={o.valor} value={o.valor} disabled={o.desabilitada}>{o.nome}</option>)}
         </select>
       ) : (
         <Input
-          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className="h-11" autoComplete="off"
+          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className={cn('h-11', vazioObrigatorio && 'border-dashed')} autoComplete="off"
           inputMode={ehPercentual(campo) ? 'decimal' : campo === 'naturezaOperacao' ? undefined : 'numeric'}
           aria-invalid={erro ? true : undefined} aria-required={obrigatorio || undefined} aria-describedby={descricao}
         />
@@ -647,8 +695,8 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emB
             : campo === 'cstIbsCbs' && !valor.trim()
               ? 'Em branco, a Nota Gateway preenche pela classificação.'
               : mudou
-                ? `${fonteDoPadrao(campo, tributacao.origemDaRegra)}: ${valorParaTela(campo, padrao)}`
-                : !valor.trim() && emBranco}
+                ? (obrigatorio ? 'Preenchido nesta nota' : `${fonteDoPadrao(campo, tributacao.origemDaRegra)}: ${valorParaTela(campo, padrao)}`)
+                : !valor.trim() && (obrigatorio ? 'A preencher' : emBranco)}
         </span>
         {digitado !== undefined && (erro || mudou) && (
           <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={voltar}>Voltar<span className="sr-only"> {rotulo}</span></Button>

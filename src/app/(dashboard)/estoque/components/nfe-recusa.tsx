@@ -361,7 +361,7 @@ export function CartaoDaTributacaoNoReenvio({ mudancas }: { mudancas: MudancaDeC
     <div role="group" aria-label="Tributação alterada nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3 text-sm">
       <p className="font-medium">Tributação alterada nesta nota, vai junto no reenvio</p>
       {mudancas.map(m => (
-        <p key={m.campo} className="pt-2 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></p>
+        <p key={m.campo} className="pt-2 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> {m.preenchido ? <b>{m.para}</b> : <DePara de={m.de} para={m.para} />}</p>
       ))}
     </div>
   )

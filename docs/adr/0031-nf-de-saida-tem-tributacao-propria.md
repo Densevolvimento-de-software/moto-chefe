@@ -37,7 +37,8 @@ Dá autonomia a quem emite sem que o ajuste de uma nota mude as seguintes, e o r
 A tributação da nota é resolvida num passo próprio, `tributacaoDaNota` (`src/lib/notagateway/tributacao.ts`), e a montagem do payload só a
 escreve no formato da Nota Gateway (#841). A edição dos 5 campos (natureza, CFOP, NCM, CEST e origem) existe atrás da chave
 `nf_tributacao_editavel` (#842): o servidor lê o pedido campo a campo, confere, recusa o vendedor e aplica a edição sobre o padrão
-(`aplicarEdicao`), sem mexer na regra nem na ficha. O CNPJ sem regra e o registro do que mudou ainda não existem.
+(`aplicarEdicao`), sem mexer na regra nem na ficha. O CNPJ sem regra emite pelo preenchimento da tributação na própria nota (#848), e o
+registro do envio guarda o que mudou (#845).
 
 Em 2026-12-21 o CST e a classificação do IBS/CBS entram na mesma lista de campos editáveis (#851, versão D2 de 17/12): a classificação
 segue obrigatória (6 números), o CST pode ficar vazio, e quem troca só a classificação leva o CST vazio. A alíquota de IBS e CBS não existe

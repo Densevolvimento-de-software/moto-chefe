@@ -28,7 +28,7 @@ import {
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
-import { lerRascunho, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
+import { lerRascunho, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 type Props = {
   motoId: string
@@ -83,7 +83,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   // Quem não edita lê a tributação da prévia, derivada a cada render: o servidor reaplica a edição guardada da recusa em aberto, e a prévia relida
   // (recusa nova, "Reenviar") traz a que ele vai reaplicar. O rascunho é a verdade da sessão só de quem edita (#846).
   const rascunhoDaTela = previa?.tributacao?.editavel ? rascunho : (previa?.tributacaoAnterior ?? {})
-  const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal }) : null
+  const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal, semRegra: previa.tributacao.semRegra }) : null
   // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
   const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
   // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
@@ -353,7 +353,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const observacaoLida = observacaoDaNota(observacao, padraoTela)
   const faltas: Faltas = {
     veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
-    tributacao: leitura ? rotulosDosErros(leitura) : [],
+    tributacao: leitura ? rotulosDosErros(leitura) : [], aPreencher: leitura ? rotulosAPreencher(leitura) : [],
     ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
   }
   const motivo = emAbas ? motivoDeNaoEmitir(faltas, conferido) : null

@@ -1,5 +1,5 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, conferirEdicaoDaNota, edicaoParaGuardar, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
+  camposMudados, CAMPOS_EDITAVEIS, conferirEdicaoDaNota, edicaoParaGuardar, faltasDaNotaSemRegra, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
   type CampoEditavel, type EdicaoTributacao, type PadraoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 
@@ -9,6 +9,7 @@ export { valorParaTela }
 /** O que a pessoa digitou na tributação, por campo, antes de enviar. Campo ausente = a nota leva o padrão. */
 export type RascunhoDaTributacao = Partial<Record<CampoEditavel, string>>
 
+/** `preenchido`: o CNPJ não tem regra e o padrão do campo é vazio, então o cartão diz "preenchido nesta nota" e não "de → para". */
 export type MudancaDeCampo = { campo: CampoEditavel; rotulo: string; de: string; para: string; preenchido?: boolean }
 
 export type LeituraDoRascunho = {
@@ -22,6 +23,7 @@ export type LeituraDoRascunho = {
   conferida: EdicaoTributacao
   /** As alíquotas que a nota não usa com o código que leva (`PARES_DE_CODIGO`): a tela não mostra o campo, e o que sobrou digitado nele não vale. */
   aliquotasEscondidas: CampoEditavel[]
+  /** Nota de CNPJ sem regra fiscal: os obrigatórios que a nota ainda não leva, pela mesma função do servidor (`faltasDaNotaSemRegra`). Vazio com regra. Campo com erro não entra: é para corrigir, não para preencher. */
   aPreencher: CampoEditavel[]
 }
 
@@ -60,12 +62,17 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
 
   const mudados = camposMudados(padrao, edicaoConferida).map(m => ({
     campo: m.campo, rotulo: ROTULO_DO_CAMPO[m.campo], de: valorParaTela(m.campo, m.de), para: valorParaTela(m.campo, m.para),
+    ...(ctx.semRegra && m.de === '' ? { preenchido: true } : {}),
   }))
+  const aPreencher = ctx.semRegra ? faltasDaNotaSemRegra({ ...padrao, ...edicaoConferida }).filter(campo => !erros[campo]) : []
   // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS digitado junto da classificação trocada: o cartão ("mudados") continua só com o que mudou.
   // O que o servidor deriva de novo na releitura fica fora do pedido (`edicaoParaGuardar`) e dentro da `conferida`, de onde a tela lê o que a nota leva.
-  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida, ctx) : undefined, conferida: edicaoConferida, aliquotasEscondidas, aPreencher: [] }
+  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida, ctx) : undefined, conferida: edicaoConferida, aliquotasEscondidas, aPreencher }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */
 export const rotulosDosErros = (leitura: LeituraDoRascunho): string[] =>
   CAMPOS_EDITAVEIS.filter(campo => leitura.erros[campo]).map(campo => ROTULO_DO_CAMPO[campo])
+
+/** Os rótulos dos obrigatórios que a nota sem regra ainda não tem: o Emitir e o reenvio esperam por eles. */
+export const rotulosAPreencher = (leitura: LeituraDoRascunho): string[] => leitura.aPreencher.map(campo => ROTULO_DO_CAMPO[campo])

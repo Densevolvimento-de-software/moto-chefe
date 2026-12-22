@@ -19,7 +19,7 @@ import {
 } from './nfe-recusa'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 import { RenaveForm } from './renave-form'
-import { lerRascunho, rotulosDosErros } from './rascunho-tributacao'
+import { lerRascunho, rotulosAPreencher, rotulosDosErros } from './rascunho-tributacao'
 
 /** O que a conferência em abas já monta para a nota. A recusa o reaproveita; só o que a correção pede (DIFAL, veículo, rodapé) ela refaz. */
 export type BaseDasAbas = Omit<
@@ -75,7 +75,7 @@ export function RecusaEmAbas({
   // Uma leitura só da tributação alimenta a aba, o cartão e o envio: o padrão é o do destino do comprador como está na tela (a UF pode
   // mudar na correção), e o que a aba mostra é o que a nota leva. O servidor refaz o padrão com o comprador gravado, e os dois concordam.
   const padrao = base.tributacao.padraoPorDestino[interestadual ? 'interestadual' : 'interno']
-  const leitura = lerRascunho(base.edicao.digitado, padrao, { exigeDifal })
+  const leitura = lerRascunho(base.edicao.digitado, padrao, { exigeDifal, semRegra: base.tributacao.semRegra })
   const abas: BaseDasAbas = {
     ...base,
     resumo: { ...base.resumo, interestadual },
@@ -135,7 +135,7 @@ export function RecusaEmAbas({
   const reenviaACorrecao = tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente'
   const faltas: Faltas = {
     veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0,
-    tributacao: reenviaACorrecao ? rotulosDosErros(leitura) : [], entrega: false, difal: faltaDifal,
+    tributacao: reenviaACorrecao ? rotulosDosErros(leitura) : [], aPreencher: reenviaACorrecao ? rotulosAPreencher(leitura) : [], entrega: false, difal: faltaDifal,
     ano: tela.tipo === 'corrigir' && podeAdministrar && anoDaNota.falta,
     administracao: vendedorSemCampos, observacao: null,
   }
