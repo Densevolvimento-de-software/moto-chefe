@@ -9,8 +9,7 @@ import { validarDocumento, isTipoPessoa } from '@/lib/documento'
 import { revalidatePath } from 'next/cache'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo, podeAprovarPagamentoSensivelNaLoja } from '@/lib/grupo'
-import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
-import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
+import { vendedorDoLancamento } from '@/lib/vendedor-do-lancamento'
 import { escolheLojaDoEstoque, lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
@@ -211,19 +210,6 @@ function sanearPagamentos(entrada: PagamentoVendaPecaInput[]) {
   return { pagamentos, valorTotal }
 }
 
-/**
- * Em nome de quem a venda sai (#308). Quem registra sempre pode ficar com a venda; outra pessoa só se for do
- * grupo (CNPJ) da loja e de papel que vende peça, pela mesma lista que a tela mostra (a folha é por grupo).
- * Id de outro grupo, de outra Conta e inexistente recebem a mesma frase.
- */
-async function responsavelDaVendaPeca(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>, lojaId: string, escolhido?: string | null) {
-  const responsavelId = vendedorDaVenda(usuario, escolhido)
-  if (responsavelId === usuario.id) return responsavelId
-  const doGrupo = await listarUsuariosDoGrupo(await getGrupoIdDaLoja(lojaId), { papeis: PAPEIS_VENDA_PECA })
-  if (!doGrupo.some(u => u.id === responsavelId)) throw new RecusaUsuario('Vendedor não encontrado')
-  return responsavelId
-}
-
 // `vendedorId` é o responsável escolhido na tela; fica fora de DadosVendaPeca porque a aprovação o guarda na coluna própria.
 type PedidoVendaPeca = DadosVendaPeca & { vendedorId?: string }
 
@@ -242,7 +228,10 @@ async function registrarVendaPeca(input: PedidoVendaPeca) {
   // Como na tela: quem não é admin vende peça só pela própria loja.
   if (!(await podeAgirNaLoja(usuario, input.lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
   await exigirLojaQueLanca(input.lojaId)
-  const responsavelId = await responsavelDaVendaPeca(usuario, input.lojaId, input.vendedorId)
+  // Em nome de quem a venda sai (#308): o grupo é o da loja da venda, porque a folha é por grupo.
+  const responsavelId = await vendedorDoLancamento(usuario, input.vendedorId, {
+    grupoId: await getGrupoIdDaLoja(input.lojaId), papeis: PAPEIS_VENDA_PECA,
+  })
 
   // Venda para empresa: sem CNPJ o recibo não identifica o tomador, e é justamente
   // o recibo que a empresa leva pra lançar a compra.
