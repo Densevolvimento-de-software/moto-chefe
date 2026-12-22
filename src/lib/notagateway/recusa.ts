@@ -39,9 +39,11 @@ const CAMPO_DA_RECUSA = new Map<string, CampoEditavel>(([
  */
 const DA_TRIBUTACAO = new Set([...CAMPO_DA_RECUSA.keys(), ...'GW3331 GW0901 GW3332 GW3333'.split(' ')])
 
+const naTributacao = (grupos: GrupoCorrecao[]): GrupoCorrecao[] => grupos.map(g => (g === 'empresa' || g === 'moto' ? 'tributacao' : g))
+
 const gruposDoCodigo = (codigo: string, tributacaoEditavel: boolean): GrupoCorrecao[] => {
   const grupos = GRUPOS[codigo] ?? []
-  return tributacaoEditavel && DA_TRIBUTACAO.has(codigo) ? grupos.map(g => (g === 'empresa' || g === 'moto' ? 'tributacao' : g)) : grupos
+  return tributacaoEditavel && DA_TRIBUTACAO.has(codigo) ? naTributacao(grupos) : grupos
 }
 
 const EDITAVEIS: GrupoCorrecao[] = ['comprador', 'moto']
@@ -57,12 +59,13 @@ export function codigosDaRecusa(motivo: string | null): string[] {
 
 /**
  * Sem código conhecido, abre tudo o que dá para editar. O veículo só conta quando a moto
- * leva RENAVE: sem ele não há o que corrigir ali, e o 841 cai nos grupos editáveis.
+ * leva RENAVE: sem ele não há o que corrigir ali, e o 841 cai nos grupos editáveis. Com a tributação
+ * editável, a ficha da moto (só NCM e CEST) não se corrige pela recusa: abre a Tributação no lugar dela.
  */
 export function gruposDaRecusa(motivo: string | null, exigeRenave = false, tributacaoEditavel = false): GrupoCorrecao[] {
   const grupos = new Set(codigosDaRecusa(motivo).flatMap(c => gruposDoCodigo(c, tributacaoEditavel)))
   const aplicaveis = ORDEM.filter(g => grupos.has(g) && (g !== 'veiculo' || exigeRenave))
-  return aplicaveis.length ? aplicaveis : EDITAVEIS
+  return aplicaveis.length ? aplicaveis : tributacaoEditavel ? naTributacao(EDITAVEIS) : EDITAVEIS
 }
 
 export function campoDaRecusa(motivo: string | null): CampoEditavel | null {
@@ -151,7 +154,7 @@ export type TelaRecusa =
 /**
  * Qual tela a recusa abre: denegada pelo cliente corrige só a IE dele; pela
  * empresa, ou recusa só da configuração fiscal, não tem campos aqui. Com a tributação
- * editável (#847), a recusa de CFOP e de imposto abre a Tributação da nota.
+ * editável (#847), a recusa de CFOP, imposto, NCM e CEST abre a Tributação da nota.
  */
 export function telaDaRecusa(nota: { status: string; motivoStatus: string | null }, exigeRenave = false, tributacaoEditavel = false): TelaRecusa {
   if (ehDenegada(nota)) {
