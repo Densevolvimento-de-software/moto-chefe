@@ -3642,15 +3642,37 @@ test('nota em branco: o Emitir fica desligado com o motivo, mesmo com o Conferi 
   assert.match(textoDa(faixaSemRegra(container)), /Faltam 5 campos\./)
 })
 
-test('nota em branco: o campo digitado com erro é para corrigir, não para preencher, e a faixa não o conta (cenário 19)', async () => {
+test('nota em branco: o campo digitado com erro é para corrigir, não para preencher, e a faixa não o conta nem diz "Tudo preenchido" (cenário 19)', async () => {
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
   const { container } = await abrirPainel()
   await preencherOsSeis(container)
   await irSub(container, 'Produto')
   await digitar(entradaDe(container, 'cfop')!, 'abc')
   assert.equal(motivoDoBotao(container), 'Corrija antes de emitir: CFOP.')
-  assert.match(textoDa(faixaSemRegra(container)), /Tudo preenchido\./)
+  assert.match(textoDa(faixaSemRegra(container)), /Corrija o campo marcado\./)
+  assert.doesNotMatch(textoDa(faixaSemRegra(container)), /Tudo preenchido|Falt/)
   assert.equal(contaDaSubAba(container, 'Produto'), null)
+  await digitar(entradaDe(container, 'cfop')!, '5102')
+  assert.match(textoDa(faixaSemRegra(container)), /Tudo preenchido\./, 'corrigido o campo, a faixa volta a dizer que está tudo preenchido')
+})
+
+test('nota em branco: a alíquota que o CST 00 pede e falta é para corrigir, e a faixa não diz "Tudo preenchido" (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await preencherOsSeis(container)
+  await irSub(container, 'ICMS')
+  await escolher(codigoDe(container, 'cstIcms')!, '00')
+  assert.equal(motivoDoBotao(container), 'Corrija antes de emitir: Alíquota do ICMS.')
+  assert.match(textoDa(faixaSemRegra(container)), /Corrija o campo marcado\./)
+  assert.doesNotMatch(textoDa(faixaSemRegra(container)), /Tudo preenchido/)
+})
+
+test('nota em branco: com campo faltando e outro com erro, a faixa diz as duas coisas (cenário 19)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => semRegra() }
+  const { container } = await abrirPainel()
+  await irSub(container, 'Produto')
+  await digitar(entradaDe(container, 'cfop')!, 'abc')
+  assert.match(textoDa(faixaSemRegra(container)), /Faltam 5 campos\. Corrija o campo marcado\./)
 })
 
 test('nota em branco, os seis preenchidos: o cartão separa "Preenchido nesta nota" (sem "de") de "Da ficha da moto" (de → para), e o Emitir liga com o Conferi (cenário 20)', async () => {

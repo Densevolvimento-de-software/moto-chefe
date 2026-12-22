@@ -145,14 +145,21 @@ const SECOES_DO_CARTAO = ['Preenchido nesta nota', 'Da ficha da moto', null] as 
 const secaoDoCartao = (m: Mudanca, semRegra: boolean): (typeof SECOES_DO_CARTAO)[number] =>
   !semRegra || m.chave === 'observacao' ? null : m.preenchido ? 'Preenchido nesta nota' : 'Da ficha da moto'
 
-/** O aviso da nota de um CNPJ sem regra fiscal (#848): em toda aba, diz quantos obrigatórios faltam e leva ao primeiro. */
-function FaixaSemRegra({ falta, onPreencher }: { falta: number; onPreencher?: () => void }) {
+/**
+ * O aviso da nota de um CNPJ sem regra fiscal (#848): em toda aba, diz quantos obrigatórios faltam e leva ao primeiro.
+ * `corrigir`: campos com erro. `falta` não os conta (o rascunho os tira de `aPreencher`), então "Tudo preenchido" só vale sem nenhum.
+ */
+function FaixaSemRegra({ falta, corrigir, onPreencher }: { falta: number; corrigir: number; onPreencher?: () => void }) {
+  const situacao = [
+    falta === 1 ? 'Falta 1 campo.' : falta > 1 ? `Faltam ${falta} campos.` : null,
+    corrigir === 1 ? 'Corrija o campo marcado.' : corrigir > 1 ? 'Corrija os campos marcados.' : null,
+  ].filter(Boolean).join(' ') || 'Tudo preenchido.'
   return (
     <div role="group" aria-label="Este CNPJ não tem regra fiscal" className="mt-3 flex gap-2.5 rounded-lg border border-warning/45 bg-warning/5 p-3 text-sm">
       <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       <div>
         <p className="font-medium">Este CNPJ não tem regra fiscal</p>
-        <p>A tributação desta nota é preenchida aqui e vale só para ela. Nenhuma regra é criada. {falta === 0 ? 'Tudo preenchido.' : falta === 1 ? 'Falta 1 campo.' : `Faltam ${falta} campos.`}</p>
+        <p>A tributação desta nota é preenchida aqui e vale só para ela. Nenhuma regra é criada. {situacao}</p>
         {falta > 0 && onPreencher && <Button type="button" variant="outline" wrap className="mt-2 min-h-11" onClick={onPreencher}>Preencher a tributação</Button>}
       </div>
     </div>
@@ -393,7 +400,7 @@ export function ConferenciaEmAbas(p: Props) {
 
         {p.recusa?.faixa(irParaCampo)}
         {semRegra && !p.recusa && !p.somenteLeitura && (
-          <FaixaSemRegra falta={aPreencher.length} onPreencher={atual === 'moto' ? undefined : () => irParaCampo('moto', aPreencher[0])} />
+          <FaixaSemRegra falta={aPreencher.length} corrigir={p.faltas.tributacao.length} onPreencher={atual === 'moto' ? undefined : () => irParaCampo('moto', aPreencher[0])} />
         )}
 
         <TabsContent value="venda" className="space-y-1 py-4"><AbaVenda {...p} />{p.recusa?.extra.venda}</TabsContent>
