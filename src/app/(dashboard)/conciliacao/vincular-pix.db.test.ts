@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cifrar } from '@/lib/cripto'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
-import { type Base, cnpjDeTeste, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { converterGrupoNaBase, semearLinha, type SementeDaConta } from '@/test/open-finance-sync-semente'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -575,6 +575,37 @@ test('busca no fluxo: o que volta à tela é o de hoje quando as contas com PIX 
   assert.deepEqual(await resumo(), [9980, 0.002, false, true], 'a conta sumida ainda com "Sim" não decide: nem tira o esperado único nem entra no maior custo')
   await contaComCusto(a, '0.001')
   assert.deepEqual(await resumo(), [null, 0.002, true, true], 'contas com PIX de custo diferente: sem esperado único, e o maior custo')
+})
+
+// C1 da r1 do PR9: a Conciliação e o Simulador decidem "custos diferentes" pela regra do sync (`contaEntraNoPix`): poupança e cartão com "Sim" guardado não recebem PIX.
+test('busca no fluxo: conta com "Sim" que deixou de ser corrente (poupança, cartão) não decide "custos diferentes"', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  usuario = await sessao(a, 'aux_adm')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes] }
+  await contaComCusto(a, '0.002')
+  await contaComCusto(a, '0.003', { tipo: 'poupanca' })
+  await contaComCusto(a, '0.001', { tipo: 'cartao' })
+  assert.deepEqual(await resumo(), [9980, 0.002, false], 'só a corrente decide: o custo único é o dela')
+  await contaComCusto(a, '0.004')
+  assert.deepEqual(await resumo(), [null, 0.004, true], 'duas correntes com custo diferente: aí sim')
+})
+
+// T4 do PR9: a conta com "Sim" cujo titular é loja de outra Rede não recebe PIX (o sync a tira), e então não decide "custos diferentes".
+test('busca no fluxo: conta com "Sim" de titular de loja de outra Rede não conta; titular de loja da própria Rede ou sem titular conta', async () => {
+  const a = await contaComAlvos()
+  await custoDoGrupo(a.grupoId, 0.005)
+  await noFluxo(a)
+  usuario = await sessao(a, 'aux_adm')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes] }
+  await contaComCusto(a, '0.002')
+  const b = await contaComAlvos()
+  const cnpjDeOutraRede = await cnpjDoId(db, await cnpjIdDoGrupo(db, b.grupoId))
+  await contaComCusto(a, '0.001', { titularDocumento: cnpjDeOutraRede })
+  assert.deepEqual(await resumo(), [9980, 0.002, false], 'a conta de titular de outra Rede fica de fora: o custo único é o da outra conta')
+  await contaComCusto(a, '0.003', { titularDocumento: await cnpjDoId(db, await cnpjIdDoGrupo(db, a.grupoId)) })
+  assert.deepEqual(await resumo(), [null, 0.003, true], 'titular de loja da própria Rede entra, e os custos passam a ser diferentes')
 })
 
 test('busca no fluxo: a mesma conta do mcp.ai na Conta B não muda o esperado, e o alvo de fora do grupo ativo não lista PIX', async () => {
