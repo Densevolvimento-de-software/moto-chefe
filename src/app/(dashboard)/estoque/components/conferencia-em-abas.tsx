@@ -93,6 +93,11 @@ export function DePara({ de, para }: { de: string; para: string }) {
   return <>{de} <span aria-hidden="true">→</span><span className="sr-only"> mudou para </span> <b>{para}</b></>
 }
 
+/** O selo do que a SEFAZ apontou: o grupo da recusa de hoje e o título da Tributação, nas abas, mostram o mesmo. */
+export const SeloCorrigirAqui = () => (
+  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary-text">Corrigir aqui</span>
+)
+
 /** A recusa da nota nas abas (#842, PR3c): a faixa, o que corrigir em cada aba e o rodapé que reenvia. Quem monta é a `RecusaEmAbas`. */
 export type RecusaNasAbas = {
   /** Entre a lista de abas e o conteúdo, em toda aba. Recebe a função que abre uma aba e põe o foco no primeiro campo dela. */
@@ -102,7 +107,12 @@ export type RecusaNasAbas = {
   apontadas: AbaId[]
   /** O que a recusa acrescenta ao fim da aba; na aba Comprador troca as linhas só leitura pelo formulário. */
   extra: Partial<Record<AbaId, React.ReactNode>>
-  /** No lugar do cartão "O que mudou": na recusa a tributação não se edita, o cartão só mostra o que vai junto no reenvio. */
+  /**
+   * A Tributação da nota na recusa (#847): `apontada` põe o selo "Corrigir aqui" no título (para quem a edita); `campo` é o que a SEFAZ
+   * apontou, onde o "Corrigir em ..." leva o foco. Sem campo, o foco vai ao primeiro da Tributação.
+   */
+  tributacao?: { apontada: boolean; campo: CampoEditavel | null }
+  /** No lugar do cartão "O que mudou": na recusa o cartão só mostra o que vai junto no reenvio; desfazer é pelo "Voltar" do campo. */
   cartao: React.ReactNode
   /** No lugar do Conferi: a SEFAZ já apontou o erro, então não há o que conferir de novo. */
   rodape: React.ReactNode
@@ -187,13 +197,21 @@ export function ConferenciaEmAbas(p: Props) {
   // O botão "Corrigir em ..." da faixa da recusa abre a aba e põe o foco no primeiro campo dela. O pedido é um contador, e não
   // um sinal: com a aba já aberta o estado dela não muda, e o foco tem de ir ao campo mesmo assim.
   const [pedidoDeCampo, setPedidoDeCampo] = useState(0)
-  const irParaCampo = (id: AbaId) => { setAba(id); setPedidoDeCampo(n => n + 1) }
+  // O campo da Tributação que a SEFAZ apontou: só vale quando o botão leva à aba Moto e tributação.
+  const campoDoFoco = useRef<CampoEditavel | null>(null)
+  const irParaCampo = (id: AbaId) => {
+    campoDoFoco.current = id === 'moto' ? p.recusa?.tributacao?.campo ?? null : null
+    setAba(id)
+    setPedidoDeCampo(n => n + 1)
+  }
   useEffect(() => {
     if (pedidoDeCampo === 0) return
     // O painel da aba escolhida, e não o primeiro da lista: na troca o da aba anterior ainda está no DOM, no fim da animação.
     const tabId = raiz.current?.querySelector('[role=tab][aria-selected=true]')?.id
     const painel = tabId ? raiz.current?.querySelector(`[role=tabpanel][aria-labelledby="${tabId}"]`) : null
-    painel?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')?.focus()
+    const apontado = campoDoFoco.current ? painel?.querySelector<HTMLElement>(`#tributacao-${campoDoFoco.current}:not(:disabled)`) : null
+    const alvo = apontado ?? painel?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+    alvo?.focus()
   }, [pedidoDeCampo])
 
   // O rodapé cobre o fim da área que rola: sem a altura dele no scroll-padding, o campo ou o cursor focado fica atrás dele.
@@ -389,8 +407,9 @@ function AbaComprador({ resumo, comprador, teste, podeAdministrar }: Props) {
 
 function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo, recusa }: Props) {
   const t = tributacao.padrao
-  // Na recusa a tributação só se lê (a edição é da conferência, para onde o "Reenviar" volta), mas mostra o que a nota leva: o rascunho ou o padrão.
-  const edita = tributacao.editavel && !somenteLeitura && !recusa
+  // Quem administra também edita na recusa (#847): o campo mostra o digitado, e o reenvio leva o que ele muda no padrão. Quem não edita
+  // só lê o que a nota leva: o rascunho ou o padrão.
+  const edita = tributacao.editavel && !somenteLeitura
   const valorDoEnvio = (campo: CampoEditavel) => (recusa ? edicao.leitura.edicao?.[campo] : undefined) ?? t[campo]
   const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, valorDoEnvio(campo)) : valorDoEnvio(campo) || '—')
   // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
@@ -403,7 +422,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         {chassi && <Linha rotulo="Chassi">{chassi}</Linha>}
         {ano && <Linha rotulo="Ano fabricação/modelo">{ano.anoFabricacao}/{ano.anoModelo}</Linha>}
       </dl>
-      <h3 className="pt-3 font-medium">Tributação</h3>
+      <h3 className="flex items-center gap-2 pt-3 font-medium">Tributação{edita && recusa?.tributacao?.apontada && <SeloCorrigirAqui />}</h3>
       {edita && (
         <>
           <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>

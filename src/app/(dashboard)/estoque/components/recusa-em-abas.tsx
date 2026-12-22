@@ -3,23 +3,23 @@ import { useEffect, useRef, useState } from 'react'
 import { Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { iguais, MENSAGEM_ANO_DA_ADMINISTRACAO } from '@/lib/nf-saida-vendedor'
-import { emLista } from '@/lib/texto'
 import { tipoPessoaDoDocumento } from '@/lib/documento'
-import { recusaApontaIeDoCliente, type GrupoCorrecao } from '@/lib/notagateway/recusa'
+import { campoDaRecusa, recusaApontaIeDoCliente, type GrupoCorrecao } from '@/lib/notagateway/recusa'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
+import type { EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
 import type { DadosRenave, OrigemRenave } from '@/lib/notagateway/veiculo'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import {
   ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, nomeDaAba, type AbaId, type Faltas, type PropsDaConferencia,
 } from './conferencia-em-abas'
 import {
-  AvisoSemReleitura, Campo, CabecalhoDaRecusa, CamposComprador, CartaoDaTributacaoNoReenvio, DetalhesTecnicosDaRecusa, Grupo, IeDoCliente, OQueFazerDaRecusa,
+  AvisoSemReleitura, CabecalhoDaRecusa, CamposComprador, CartaoDaTributacaoNoReenvio, DetalhesTecnicosDaRecusa, Grupo, IeDoCliente, OQueFazerDaRecusa,
   regrasDaRecusa, useCorrecaoDaRecusa, type Previa,
 } from './nfe-recusa'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 import { RenaveForm } from './renave-form'
-import { valorParaTela, type MudancaDeCampo } from './rascunho-tributacao'
+import { lerRascunho, rotulosDosErros } from './rascunho-tributacao'
 
 /** O que a conferência em abas já monta para a nota. A recusa o reaproveita; só o que a correção pede (DIFAL, veículo, rodapé) ela refaz. */
 export type BaseDasAbas = Omit<
@@ -36,8 +36,6 @@ type Props = {
   erro: string | null
   /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
   cadastroSemReler: boolean
-  /** A tributação editada só nesta nota (#842): não se muda aqui, mas o reenvio a leva junto. */
-  tributacaoAlterada: MudancaDeCampo[]
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
@@ -48,8 +46,8 @@ type Props = {
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
   /** Tentativas anteriores da venda, como na conferência. */
   historico: React.ReactNode
-  /** O segundo argumento é o DIFAL, só quando a venda corrigida o exige. */
-  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null) => void
+  /** O segundo argumento é o DIFAL, só quando a venda corrigida o exige; o terceiro, a tributação que esta tela mostra (nada, sem mudança). */
+  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoTributacao) => void
   /** Volta à conferência para emitir de novo, sem correção aqui. */
   onEmitirDeNovo: () => void
 }
@@ -63,15 +61,29 @@ const mudouAlgum = (atual: object, original: object) => {
 /**
  * Nota recusada com a chave `nf_tributacao_editavel` ligada (#842, PR3c): a mesma conferência em abas, com a faixa do motivo no alto,
  * o que corrigir dentro da aba a que pertence e "Salvar e reenviar" no rodapé. A conta da recusa é a de `NfeRecusa` (`regrasDaRecusa`);
- * esta tela só a mostra em abas. Nada muda no servidor: a correção segue pelo mesmo `onSalvarEReenviar`.
+ * esta tela só a mostra em abas. CFOP, imposto, NCM e CEST se corrigem na própria Tributação da nota (#847), pelo mesmo rascunho da
+ * conferência; a ficha da moto não muda por aqui.
  */
 export function RecusaEmAbas({
-  nota, previa, base, pending, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, historico, onSalvarEReenviar, onEmitirDeNovo,
+  nota, previa, base, pending, erro, cadastroSemReler, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, historico, onSalvarEReenviar, onEmitirDeNovo,
 }: Props) {
   const { podeAdministrar } = base
-  const { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
+  const { comprador, setComprador, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
   const regras = regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, renave, difal })
-  const { tela, n, faltamRenave, exigeDifal, pedeDifal, faltaDifal, vendedorSemCampos, corrigidos, apontados } = regras
+  const { tela, n, faltamRenave, exigeDifal, interestadual, pedeDifal, faltaDifal, vendedorSemCampos, corrigidos, apontados } = regras
+
+  // Uma leitura só da tributação alimenta a aba, o cartão e o envio: o padrão é o do destino do comprador como está na tela (a UF pode
+  // mudar na correção), e o que a aba mostra é o que a nota leva. O servidor refaz o padrão com o comprador gravado, e os dois concordam.
+  const padrao = base.tributacao.padraoPorDestino[interestadual ? 'interestadual' : 'interno']
+  const leitura = lerRascunho(base.edicao.digitado, padrao)
+  // O resumo da nota é do destino da venda: trocada a UF, o CST dele não é o desta nota.
+  const destinoMudou = interestadual !== base.resumo.interestadual
+  const abas: BaseDasAbas = {
+    ...base,
+    resumo: { ...base.resumo, interestadual, produto: destinoMudou ? { ...base.resumo.produto, cst: padrao.cstIcms } : base.resumo.produto },
+    tributacao: { ...base.tributacao, padrao },
+    edicao: { ...base.edicao, leitura },
+  }
   const [abertos, setAbertos] = useState<GrupoCorrecao[]>(tela.tipo === 'corrigir' ? tela.abertos : [])
   const abrir = (grupo: GrupoCorrecao) => setAbertos(a => [...a, grupo])
 
@@ -84,7 +96,10 @@ export function RecusaEmAbas({
   // a marca própria, que fica até resolver.
   const original = previa.correcao
   const compradorMudou = mudouAlgum(comprador, original.comprador)
-  const motoMudou = mudouAlgum(moto, original.moto)
+  // A tributação mudou quando o que a nota leva (o padrão do destino com a edição por cima) difere do que foi na tentativa recusada.
+  const naNota = { ...padrao, ...leitura.edicao }
+  const [naNotaEnviada] = useState(naNota)
+  const tributacaoMudou = mudouAlgum(naNota, naNotaEnviada)
   // O RENAVE do painel sobrevive ao reenvio: a releitura da prévia (#991) troca só a `previa`, não ele, e `previa.renave` é o que o servidor leu,
   // não o que foi enviado. Comparar com ela não mede o que mudou desde a tentativa recusada.
   // Esta tela remonta a cada recusa nova, então o que o painel tinha ao montar é o que foi enviado na tentativa que a SEFAZ acabou de recusar.
@@ -97,13 +112,13 @@ export function RecusaEmAbas({
   const apontadas: AbaId[] = []
   if (tela.tipo === 'corrigir') {
     if (apontados.includes('comprador') && !compradorMudou) apontadas.push('comprador')
-    if ((apontados.includes('moto') && !motoMudou) || (apontados.includes('veiculo') && !veiculoMudou)) apontadas.push('moto')
+    if ((apontados.includes('tributacao') && !tributacaoMudou) || (apontados.includes('veiculo') && !veiculoMudou)) apontadas.push('moto')
   } else if (tela.tipo === 'denegada_cliente' && !ieMudou) {
     apontadas.push('comprador')
   }
   const abaInicial: AbaId = tela.tipo === 'denegada_cliente' || (tela.tipo === 'corrigir' && apontados.includes('comprador'))
     ? 'comprador'
-    : tela.tipo === 'corrigir' && (apontados.includes('moto') || apontados.includes('veiculo')) ? 'moto' : 'venda'
+    : tela.tipo === 'corrigir' && (apontados.includes('tributacao') || apontados.includes('veiculo')) ? 'moto' : 'venda'
 
   // A IE que a SEFAZ recusou ganha a dica no campo até a pessoa mudá-la (códigos 210, 728 e 690).
   const ieDoComprador = (c: typeof comprador) => ({ indicador: c.clienteIndicadorIe, numero: c.clienteInscricaoEstadual })
@@ -111,23 +126,25 @@ export function RecusaEmAbas({
   const dicaDaIe = recusaApontaIeDoCliente(nota.motivoStatus) && !mudouAlgum(ieDoComprador(comprador), ieDoComprador(original.comprador)) && compradorPj
     ? 'A SEFAZ recusou esta IE. Confira com o cliente.'
     : null
-  // O vendedor só mexe na IE do comprador de PJ e responde a IE da denegada; ficha da moto e veículo são da administração (#535).
+  // O vendedor só mexe na IE do comprador de PJ e responde a IE da denegada; tributação e veículo são da administração (#535).
   // Para o grupo que ele não edita a faixa não oferece "Corrigir em ...": o botão não teria campo para onde levar o foco.
   const temCampo = (aba: AbaId) => podeAdministrar || tela.tipo === 'denegada_cliente' || (aba === 'comprador' && compradorPj)
   const comCampo = apontadas.filter(temCampo)
   const semCampo = apontadas.some(aba => !temCampo(aba))
 
   // Mesmos bloqueios da tela de hoje: RENAVE e ano são da administração, o DIFAL espera a alíquota, e quem não administra espera por ela.
+  // A tributação com campo inválido trava só o reenvio que a leva; "Reenviar" volta à conferência, que a confere de novo.
+  const reenviaACorrecao = tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente'
   const faltas: Faltas = {
     veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0,
-    tributacao: [], entrega: false, difal: faltaDifal,
+    tributacao: reenviaACorrecao ? rotulosDosErros(leitura) : [], entrega: false, difal: faltaDifal,
     ano: tela.tipo === 'corrigir' && podeAdministrar && anoDaNota.falta,
     administracao: vendedorSemCampos, observacao: null,
   }
   const motivo = motivoDeNaoEmitir(faltas, true, nomeDaAba('moto'))
     ?? (tela.tipo === 'denegada_cliente' && !ie.indicador ? 'Diga se o cliente tem Inscrição Estadual.' : null)
 
-  const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
+  const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null, leitura.edicao)
   // Como na tela de hoje, a trava vale só para o botão que regrava o cadastro: "Reenviar" e "Emitir a nova nota" voltam à conferência, que relê.
   const travaOReenvio = cadastroSemReler && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const [rotulo, aoClicar] = tela.tipo === 'corrigir'
@@ -152,13 +169,6 @@ export function RecusaEmAbas({
     </div>
   )
 
-  // O que o servidor faz: a correção grava na ficha e a tributação editada vem depois (`aplicarEdicao`), então a nota leva o valor editado.
-  const editado = base.tributacao.editavel ? base.edicao.leitura.edicao : undefined
-  const daTributacao = [
-    ...(editado?.ncm !== undefined ? [`o NCM da tributação editada (${valorParaTela('ncm', editado.ncm)})`] : []),
-    ...(editado?.cest !== undefined ? [`o CEST da tributação editada (${valorParaTela('cest', editado.cest)})`] : []),
-  ]
-
   const extra: Partial<Record<AbaId, React.ReactNode>> = {
     comprador: tela.tipo === 'corrigir'
       ? (
@@ -169,23 +179,6 @@ export function RecusaEmAbas({
       : tela.tipo === 'denegada_cliente' ? <IeDoCliente comprador={comprador} ie={ie} onChange={setIe} /> : undefined,
     moto: (
       <>
-        {tela.tipo === 'corrigir' && previa.ficha && podeAdministrar && (
-          <div className="pt-3">
-            <Grupo
-              titulo="Ficha fiscal da moto"
-              resumo={`NCM ${moto.ncm || 'vazio'} · CEST ${moto.cest || 'vazio'}`}
-              apontado={apontados.includes('moto')}
-              aberto={abertos.includes('moto')}
-              onAbrir={() => abrir('moto')}
-            >
-              <Campo id="corr-ncm" rotulo="NCM" valor={moto.ncm} onChange={v => setMoto(m => ({ ...m, ncm: v }))} inputMode="numeric" />
-              <Campo id="corr-cest" rotulo="CEST" valor={moto.cest} onChange={v => setMoto(m => ({ ...m, cest: v }))} inputMode="numeric" />
-              {daTributacao.length > 0 && (
-                <p className="col-span-2 text-xs text-muted-foreground">Esta nota leva {emLista(daTributacao)}; a ficha muda para as próximas.</p>
-              )}
-            </Grupo>
-          </div>
-        )}
         {tela.tipo === 'corrigir' && previa.exigeRenave && renave && podeAdministrar && (
           <div className="pt-3">
             <Grupo
@@ -212,7 +205,7 @@ export function RecusaEmAbas({
   return (
     <div className="flex min-h-full flex-col gap-4">
       <ConferenciaEmAbas
-        {...base}
+        {...abas}
         somenteLeitura={false} pedeAdministracao={!podeAdministrar} veiculo={null}
         difal={exigeDifal ? { dados: difal, onChange: onDifal } : null}
         conferiComo={null} conferido onConferido={() => {}} faltas={faltas} motivo={motivo}
@@ -231,7 +224,8 @@ export function RecusaEmAbas({
         )}
         recusa={{
           faixa, abaInicial, apontadas, extra,
-          cartao: <CartaoDaTributacaoNoReenvio mudancas={tributacaoAlterada} />,
+          tributacao: { apontada: apontados.includes('tributacao') && !tributacaoMudou, campo: campoDaRecusa(nota.motivoStatus) },
+          cartao: <CartaoDaTributacaoNoReenvio mudancas={leitura.mudados} />,
           rodape: tela.tipo === 'corrigir'
             ? <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">Salvar corrige também {corrigidos}.</p>
             : null,

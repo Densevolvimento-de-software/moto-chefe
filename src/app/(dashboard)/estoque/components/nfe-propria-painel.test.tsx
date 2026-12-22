@@ -1810,12 +1810,14 @@ test('recusa 237, aux_adm: abre na aba Comprador com a faixa, a marca e os campo
   assert.equal(container.querySelector<HTMLInputElement>('#corr-doc')?.closest('fieldset')?.disabled, false)
   assert.ok(semConferi(container), 'na recusa não há Conferi')
   assert.equal(botao(container, /^Fechar$/), undefined, 'o Fechar de hoje sai: o X, o Voltar e o Escape da janela fecham')
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1 e a ficha fiscal da moto\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
 
   await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
   await click(/^Salvar e reenviar nº 650/)
   assert.equal(chamadas.length, 1)
   assert.equal((chamadas[0][1] as { comprador: { clienteCpf: string } }).comprador.clienteCpf, '52998224725')
+  assert.equal((chamadas[0][1] as { moto?: unknown }).moto, undefined, 'com a chave a ficha da moto não vai na correção: NCM e CEST mudam só na nota')
 })
 
 test('recusa 210 de PJ, vendedor: na aba Comprador só a IE é editável, com a dica vermelha até ela mudar; o reenvio leva só a correção (cenário 33)', async () => {
@@ -1871,7 +1873,7 @@ test('denegada 302, vendedor: a aba Comprador pergunta pela IE, o botão espera 
   assert.deepEqual(chamadas[0][1], { ieComprador: { clienteIndicadorIe: 'nao_contribuinte', clienteInscricaoEstadual: null } })
 })
 
-test('recusa 806 (CEST), aux_adm: marca Moto e tributação, a tributação é só leitura e o CEST se corrige no grupo da ficha, que o reenvio leva (cenário 35)', async () => {
+test('recusa 806 (CEST), aux_adm: sem o grupo da ficha, o CEST se corrige na Tributação e o reenvio leva o CEST no 8º argumento, sem `moto` na correção (cenário 13)', async () => {
   const chamadas = registrarReenvios()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa806Abas) }
   const { container, click } = await abrirPainel()
@@ -1879,18 +1881,22 @@ test('recusa 806 (CEST), aux_adm: marca Moto e tributação, a tributação é s
   assert.equal(abaAberta(container), 'Moto e tributação')
   assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
   assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null)
-  assert.equal(entradaDe(container, 'ncm'), null, 'na recusa a tributação não se edita')
-  assert.equal(entradaDe(container, 'cfop'), null)
-  assert.equal(valorDa(container, 'NCM'), '87116000')
-  assert.match(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto/)
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto/)
+  assert.equal(container.querySelector('#corr-cest'), null, 'a ficha não se corrige pela recusa')
   assert.match(painelDaAba(container)?.textContent ?? '', /Corrigir aqui/)
-  await digitar(container.querySelector<HTMLInputElement>('#corr-cest')!, '2600100')
+  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
+  await click(/^Corrigir em Moto e tributação/)
+  assert.equal(document.activeElement?.id, 'tributacao-cest', 'o foco vai ao campo que a SEFAZ apontou')
+
+  await digitar(entradaDe(container, 'cest')!, '2600100')
   await click(/^Salvar e reenviar nº 650/)
-  assert.deepEqual((chamadas[0][1] as { moto: unknown }).moto, { ncm: '87116000', cest: '2600100' })
-  assert.equal(chamadas[0].length, 7, 'sem edição da tributação, os 7 argumentos de hoje')
+  assert.equal(chamadas[0].length, 8)
+  assert.equal(correcaoDoEnvio(chamadas[0]).moto, undefined)
+  assert.deepEqual(chamadas[0][7], { cest: '2600100' })
 })
 
-test('recusa 806 depois de editar o NCM na tributação: o grupo da ficha diz que a nota leva o NCM editado e o reenvio o leva no 8º argumento (cenário 35b)', async () => {
+test('recusa 806 depois de editar o NCM na tributação: o campo traz o NCM editado, o cartão o lista e o reenvio o leva no 8º argumento (cenário 13b)', async () => {
   const chamadas: unknown[][] = []
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
     transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: { ...recusa806Abas, id: 'nota-806-nova' } }),
@@ -1901,11 +1907,12 @@ test('recusa 806 depois de editar o NCM na tributação: o grupo da ficha diz qu
   await click(/Transmitir teste/)
 
   assert.equal(abaAberta(container), 'Moto e tributação')
-  assert.match(painelDaAba(container)?.textContent ?? '', /Esta nota leva o NCM da tributação editada \(87116010\); a ficha muda para as próximas\./)
-  assert.equal(valorDa(container, 'NCM'), '87116010', 'a aba mostra o valor que vai, não o padrão')
-  assert.ok(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), 'o cartão só leitura vai no rodapé')
+  assert.equal(entradaDe(container, 'ncm')?.value, '87116010', 'o campo mostra o valor que vai, não o padrão')
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto|a ficha muda para as próximas/)
+  assert.match(container.querySelector('[aria-label="Tributação alterada nesta nota"]')?.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
   await click(/^Salvar e reenviar/)
   assert.equal(chamadas[0].length, 8)
+  assert.equal(correcaoDoEnvio(chamadas[0]).moto, undefined)
   assert.deepEqual(chamadas[0][7], { ncm: '87116010' })
 })
 
@@ -2084,7 +2091,7 @@ test('"Corrigir em ..." na faixa abre a aba apontada e põe o foco no primeiro c
   assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
   await click(/^Corrigir em Moto e tributação/)
   assert.equal(abaAberta(container), 'Moto e tributação')
-  assert.equal(document.activeElement?.id, 'corr-ncm')
+  assert.equal(document.activeElement?.id, 'tributacao-naturezaOperacao', 'sem campo apontado (código desconhecido), o foco vai ao primeiro da Tributação')
   await click(/^Corrigir em Comprador/)
   assert.equal(abaAberta(container), 'Comprador')
   assert.equal(document.activeElement?.id, 'corr-doc')
@@ -2292,18 +2299,197 @@ test('com a chave ligada, o que não é recusa segue como hoje: "ainda não resp
   assert.equal(descartada.container.querySelectorAll('[role=tab]').length, 0)
 })
 
-test('recusa 523 (comprador e empresa): a faixa traz os passos da configuração fiscal, a aba Comprador abre com os campos e o reenvio leva a correção (cenário 38)', async () => {
+test('recusa 523 (comprador e Tributação): abre em Comprador, as duas abas levam a marca, a faixa não traz os passos da configuração e o reenvio leva a correção (cenário 38)', async () => {
   const recusa523: NotaResumo = { ...recusa478, id: 'nota-523', motivoStatus: '523 - Rejeição: Inscrição Estadual do destinatário inválida' }
   const chamadas = registrarReenvios()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa523, SO_O_ADMIN) }
   const { container, click } = await abrirPainel()
 
   assert.equal(abaAberta(container), 'Comprador')
-  assert.deepEqual([...(faixaDaRecusa(container)?.querySelectorAll('ol > li') ?? [])].map(li => li.textContent),
-    ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'])
+  assert.equal(faixaDaRecusa(container)?.querySelectorAll('ol > li').length, 0, 'não é mais da configuração fiscal do grupo')
   assert.ok(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'))
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.deepEqual(botoesCorrigirEm(container).map(b => b.textContent), ['Corrigir em Comprador', 'Corrigir em Moto e tributação'])
+  await click(/^Corrigir em Moto e tributação/)
+  assert.equal(document.activeElement?.id, 'tributacao-cfop', 'o CFOP é o campo que o 523 aponta')
+  await irPara(container, 'Comprador')
   await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
   await click(/^Salvar e reenviar nº 650/)
   assert.equal(chamadas.length, 1)
   assert.equal((chamadas[0][1] as { comprador: { clienteCpf: string } }).comprador.clienteCpf, '52998224725', 'o reenvio leva o CPF corrigido na aba Comprador')
+})
+
+// ─── #847, PR B: a recusa de CFOP, imposto, NCM e CEST se corrige na Tributação da nota, na própria recusa ───────────────────
+const recusa678: NotaResumo = { ...recusa478, id: 'nota-678', motivoStatus: '678 - Rejeição: CFOP não combina com a tributação' }
+const recusa481: NotaResumo = { ...recusa478, id: 'nota-481', motivoStatus: '481 - Rejeição: Código Regime Tributário do emitente diverge do cadastro na SEFAZ' }
+const recusaGw3331: NotaResumo = { ...recusa478, id: 'nota-gw3331', motivoStatus: 'Código: GW3331\r\nDescrição: A tributação de ICMS não é aceita.' }
+const textoDa = (el: Element | null | undefined) => el?.textContent ?? ''
+
+test('recusa 678, aux_adm: abre em Moto e tributação com a marca e o selo "Corrigir aqui", sem "O que fazer" da configuração; o CFOP se edita e o reenvio o leva no 8º argumento (cenário 12)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa678, SO_O_ADMIN) }
+  const { container, click } = await abrirPainel()
+
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.equal(marcaDaAba(container, 'Comprador', 'tem campo a corrigir'), null)
+  assert.match(textoDa(painelDaAba(container)), /Tributação\s*Corrigir aqui/)
+  assert.equal(entradaDe(container, 'cfop')?.disabled, false, 'o CFOP é editável na recusa')
+  assert.match(textoDa(faixaDaRecusa(container)), /Por quê\? O CFOP não combina com a tributação da nota\./)
+  assert.doesNotMatch(textoDa(faixaDaRecusa(container)), /O que fazer|configura/)
+  assert.equal(faixaDaRecusa(container)?.querySelectorAll('a[href="/admin/notas-fiscais"]').length, 0)
+  assert.deepEqual(botoesCorrigirEm(container).map(b => b.textContent), ['Corrigir em Moto e tributação'])
+  await click(/^Corrigir em Moto e tributação/)
+  assert.equal(document.activeElement?.id, 'tributacao-cfop', 'o foco vai ao campo que a SEFAZ apontou')
+
+  await digitar(entradaDe(container, 'cfop')!, '5405')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas[0].length, 8)
+  assert.deepEqual(chamadas[0][7], { cfop: '5405' })
+  assert.equal(correcaoDoEnvio(chamadas[0]).moto, undefined, 'a ficha da moto não vai na correção')
+})
+
+test('recusa de código de imposto (GW3331): abre a Tributação sem campo apontado e o foco vai ao primeiro campo; o "Por quê?" fala da nota (cenário 12)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusaGw3331) }
+  const { container, click } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.match(textoDa(faixaDaRecusa(container)), /Por quê\? O código do ICMS da nota não é aceito\./)
+  assert.doesNotMatch(textoDa(faixaDaRecusa(container)), /O que fazer|configura/)
+  await click(/^Corrigir em Moto e tributação/)
+  assert.equal(document.activeElement?.id, 'tributacao-naturezaOperacao')
+})
+
+const interestadualDoGrupo = { ...PADRAO_DO_GRUPO, cfop: '6102', cstIcms: '00', aliquotaIcms: '12' }
+const tributacaoDeDoisDestinos = () => ({ ...tributacaoDoGrupo(), padraoPorDestino: { interno: PADRAO_DO_GRUPO, interestadual: interestadualDoGrupo } })
+const AVISO_CFOP_5_FORA_DO_ESTADO = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./
+
+test('recusa 237 com a UF trocada: o CFOP, o CST e o aviso seguem o destino do comprador em correção, e o reenvio leva a edição contra esse padrão (cenário 14)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237, { tributacao: tributacaoDeDoisDestinos() }) }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '5102')
+  assert.equal(valorDa(container, 'CST do ICMS'), '102', 'sem trocar a UF, o CST é o da nota recusada')
+
+  await irPara(container, 'Comprador')
+  await digitar(campo(container, 'corr-uf')!, 'SP')
+  await irPara(container, 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'a UF corrigida é de outro estado: o padrão é o interestadual')
+  assert.equal(valorDa(container, 'CST do ICMS'), '00')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), AVISO_CFOP_5_FORA_DO_ESTADO)
+  assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
+
+  await digitar(entradaDe(container, 'cfop')!, '5102')
+  assert.match(textoDa(painelDaAba(container)), AVISO_CFOP_5_FORA_DO_ESTADO)
+  assert.match(textoDa(container.querySelector('[aria-label="Tributação alterada nesta nota"]')), /CFOP:\s*6102\s*→\s*mudou para\s*5102/)
+  await irPara(container, 'DIFAL')
+  await digitar(campoDifal(container, 'aliquotaInterna')!, '12')
+  await click(/^Salvar e reenviar nº 650/)
+  assert.deepEqual(chamadas[0][7], { cfop: '5102' })
+  assert.deepEqual(chamadas[0][5], { aliquotaInterna: '12', fcp: '' })
+
+  await irPara(container, 'Comprador')
+  await digitar(campo(container, 'corr-uf')!, 'MG')
+  await irPara(container, 'Moto e tributação')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), AVISO_CFOP_5_FORA_DO_ESTADO, 'de volta a MG, o 5102 digitado é o padrão')
+  assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
+  assert.equal(valorDa(container, 'CST do ICMS'), '102')
+})
+
+test('editar o CFOP tira a marca de erro da aba (fica a de mudança) e voltar ao valor recusado a traz de volta; o RENAVE incompleto mantém a dele (cenário 15)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa678) }
+  const { container } = await abrirPainel()
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  await digitar(entradaDe(container, 'cfop')!, '5405')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null)
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem mudança'))
+  await digitar(entradaDe(container, 'cfop')!, '5102')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'o CFOP voltou ao que a SEFAZ recusou')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem mudança'), null)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ciclomotorEmAbas(recusa678, { renave: { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, numeroMotor: '' } }) }
+  const ciclomotor = await abrirPainel()
+  await digitar(entradaDe(ciclomotor.container, 'cfop')!, '5405')
+  assert.ok(marcaDaAba(ciclomotor.container, 'Moto e tributação', 'tem campo a corrigir'), 'falta o RENAVE: a marca fica até resolver')
+})
+
+test('recusa 678 com CFOP inválido: o erro aparece no campo, o botão desliga e o motivo diz o campo (cenário 16)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa678) }
+  const { container, click } = await abrirPainel()
+  assert.ok(entradaDe(container, 'cfop'), 'o CFOP é editável na recusa')
+  await digitar(entradaDe(container, 'cfop')!, '51')
+  assert.equal(entradaDe(container, 'cfop')?.getAttribute('aria-invalid'), 'true')
+  assert.match(textoDa(container.querySelector('#tributacao-cfop-dica')), /CFOP precisa ter 4 números/)
+  assert.equal(botao(container, /^Salvar e reenviar nº 650/)?.disabled, true)
+  assert.equal(motivoDoBotao(container), 'Corrija antes de emitir: CFOP.')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+
+  await digitar(entradaDe(container, 'cfop')!, '5405')
+  assert.equal(botao(container, /^Salvar e reenviar nº 650/)?.disabled, false)
+  await click(/^Salvar e reenviar nº 650/)
+  assert.deepEqual(chamadas[0][7], { cfop: '5405' })
+})
+
+test('recusa 678 e 806, vendedor: sem campo editável nem selo, a faixa e a aba pedem à administração e o reenvio leva só a correção (cenário 17)', async () => {
+  for (const nota of [recusa678, recusa806Abas]) {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, { tributacao: tributacaoDoGrupo(false) }) }
+    const { container, click } = await abrirPainel(false)
+    const codigo = nota.motivoStatus?.slice(0, 3)
+    assert.equal(abaAberta(container), 'Moto e tributação', codigo)
+    assert.equal(botoesCorrigirEm(container).length, 0, codigo)
+    assert.ok(textoDa(faixaDaRecusa(container)).includes(PEDE_A_ADMINISTRACAO), codigo)
+    assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null, `${codigo}: nenhum campo editável`)
+    assert.match(textoDa(painelDaAba(container)), /Para mudar a tributação, peça à administração\./, codigo)
+    assert.doesNotMatch(textoDa(painelDaAba(container)), /Corrigir aqui/, codigo)
+    await click(/^Salvar e reenviar nº 650/)
+    assert.equal(chamadas[0].length, 2, `${codigo}: o reenvio do vendedor só leva a correção`)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('recusa 209 e 481 (empresa), aux_adm: a faixa traz os passos da configuração como hoje e a tributação é editável na aba, sem selo; a edição segue para a conferência (cenário 18)', async () => {
+  for (const nota of [recusa209, recusa481]) {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(nota, SO_O_ADMIN) }
+    const { container, click } = await abrirPainel()
+    const codigo = nota.motivoStatus?.slice(0, 3)
+    assert.deepEqual([...(faixaDaRecusa(container)?.querySelectorAll('ol > li') ?? [])].map(li => li.textContent),
+      ['Corrija em Admin › Notas fiscais (configuração fiscal do grupo).', 'Depois, volte aqui e reenvie.'], codigo)
+    assert.equal(abaAberta(container), 'Venda', codigo)
+    assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null, codigo)
+    await irPara(container, 'Moto e tributação')
+    assert.equal(entradaDe(container, 'cfop')?.disabled, false, `${codigo}: o CFOP é editável`)
+    assert.doesNotMatch(textoDa(painelDaAba(container)), /Corrigir aqui/, codigo)
+    await digitar(entradaDe(container, 'cfop')!, '5405')
+    await click(/^Reenviar nº 650/)
+    assert.equal(faixaDaRecusa(container), null, `${codigo}: voltou à conferência`)
+    assert.match(textoDa(cartaoDoQueMudou(container)), /CFOP:\s*5102\s*→\s*mudou para\s*5405/, codigo)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('chave desligada, recusa 678 e 237: a tela de hoje, 678 com a configuração fiscal e o reenvio de 237 com a ficha da moto (cenário 19, guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [recusa678] }) }
+  const configuracao = await abrirPainel()
+  assert.equal(configuracao.container.querySelectorAll('[role=tab]').length, 0)
+  assert.match(textoDa(configuracao.container), /O CFOP não combina com a tributação configurada\./)
+  assert.match(textoDa(configuracao.container), /Isso se corrige na configuração fiscal da empresa/)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [recusa237] }) }
+  const { click } = await abrirPainel()
+  await click(/^Salvar e reenviar nº 650/)
+  assert.equal(chamadas[0].length, 7)
+  assert.deepEqual(correcaoDoEnvio(chamadas[0]).moto, { ncm: '87116000', cest: '' }, 'sem a chave, a correção leva a ficha da moto como hoje')
 })

@@ -7,7 +7,10 @@
 import { codigoRecusa, ehDenegada, ehDuplicidade } from './status'
 import type { CampoEditavel } from './tributacao-editada'
 
-/** `tributacao` só aparece com a edição da tributação ligada (#847): o CFOP e o imposto se corrigem na própria nota. */
+/**
+ * `tributacao` só aparece com a edição da tributação ligada (#847): CFOP, imposto, NCM, CEST e o código desconhecido se corrigem na
+ * Tributação da própria nota, e o grupo `moto` (a ficha) deixa de abrir. `empresa` é só IE e regime da empresa, na configuração.
+ */
 export type GrupoCorrecao = 'comprador' | 'moto' | 'tributacao' | 'veiculo' | 'empresa'
 
 const GRUPOS: Record<string, GrupoCorrecao[]> = {}
@@ -131,8 +134,27 @@ const FRASES: Record<string, string> = {
   '539': 'Este número de nota já foi usado em outra nota.',
 }
 
-export function fraseDaRecusa(motivo: string | null): string | null {
-  for (const c of codigosDaRecusa(motivo)) if (FRASES[c]) return FRASES[c]
+/**
+ * As frases que mudam com a tributação editável (#847): o que a SEFAZ recusou se corrige na Tributação da nota, e não na
+ * configuração do grupo. O código de barras (891, 892) diz onde se corrige, porque o MOVA não manda GTIN: só o NCM ou o CEST mudam.
+ */
+const FRASES_NA_TRIBUTACAO: Record<string, string> = {
+  '678': 'O CFOP não combina com a tributação da nota.',
+  '518': 'O CFOP da nota é de entrada, e esta nota é de saída.',
+  'CFOP001': 'Falta o CFOP na tributação da nota.',
+  'GW3331': 'O código do ICMS da nota não é aceito.',
+  'GW0901': 'O código do ICMS da nota não é aceito.',
+  'GW3332': 'A tributação de PIS da nota não é aceita.',
+  'GW3333': 'A tributação de COFINS da nota não é aceita.',
+  '891': 'O código de barras da moto não combina com o NCM. Corrija o NCM na tributação da nota.',
+  '892': 'O código de barras da moto não combina com o CEST. Corrija o CEST na tributação da nota.',
+}
+
+export function fraseDaRecusa(motivo: string | null, tributacaoEditavel = false): string | null {
+  for (const c of codigosDaRecusa(motivo)) {
+    const frase = (tributacaoEditavel ? FRASES_NA_TRIBUTACAO[c] : undefined) ?? FRASES[c]
+    if (frase) return frase
+  }
   return null
 }
 
