@@ -76,6 +76,12 @@ const valoresDe = (ids: string[]) => ids.map(id => (document.getElementById(id) 
 // Os campos do Bling não têm id: o campo é o irmão do rótulo.
 const blingDe = (rotulo: string) => [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)!.nextElementSibling as HTMLInputElement
 
+// "Remover credencial" aparece no bloco do Bling e no do Mercado Pago: o botão se acha dentro do bloco do campo, sem depender da ordem na tela.
+const botaoNoBloco = (bloco: HTMLElement, texto: string) => [...bloco.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === texto)
+const botaoDoMp = (texto: string) => botaoNoBloco(document.getElementById('grupo-mp-token')!.parentElement!, texto)
+/** Aperta um botão já achado; o `t.clique` acha pelo texto na tela inteira. */
+const apertar = (t: Awaited<ReturnType<typeof montar>>, el: Element | undefined) => t.act(async () => { clicar(el); await esperar(50) })
+
 async function preencherNovoGrupo(t: { preencher: (id: string, valor: string) => Promise<unknown> }) {
   await t.preencher('grupo-nome', 'Verde Mar')
   for (const [campo, valor] of Object.entries(CNPJ_NA_TELA)) await t.preencher(`grupo-cnpj-${campo}`, valor)
@@ -103,7 +109,7 @@ test('Editar com o campo vazio envia vazio (o servidor mantém a credencial)', a
 
 test('Remover credencial avisa no título e envia mpRemover', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO })
-  await t.clique('Remover credencial')
+  await apertar(t, botaoDoMp('Remover credencial'))
   assert.match(textoDaTela(), /credencial do Mercado Pago será removida/)
   assert.match(textoDaTela(), /A credencial será apagada ao salvar/)
   await t.clique('Salvar')
@@ -158,7 +164,7 @@ test('credencial gravada com aviso (CNPJ do titular diferente): salva e mostra o
 // não pode valer na seguinte.
 test('depois de salvar com Remover, ao reabrir o campo volta livre e o título não fala em remoção', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO })
-  await t.clique('Remover credencial')
+  await apertar(t, botaoDoMp('Remover credencial'))
   await t.clique('Salvar')
   await t.redesenhar({ modo: 'editar', inicial: GRUPO, open: false, onOpenChange: t.onOpenChange })
   await t.redesenhar({ modo: 'editar', inicial: GRUPO, open: true, onOpenChange: t.onOpenChange })
@@ -938,25 +944,26 @@ test('depois de salvar, quando a lista chega com o que o servidor gravou, reabri
 const blingSecret = () => blingDe('Bling: Client Secret')
 /** O que fica junto do campo do Secret: a linha "Configurado", o Remover e as dicas. */
 const ladoDoSecret = () => blingSecret().parentElement!
+const botaoDoBling = (texto: string) => botaoNoBloco(ladoDoSecret(), texto)
 
-test('Bling com Secret salvo: o campo abre vazio com a dica de manter, a tela diz "Configurado" e oferece "Remover"; o Salvar sem mexer manda vazio e sem remoção', async () => {
+test('Bling com Secret salvo: o campo abre vazio com a dica de manter, a tela diz "Configurado" e oferece "Remover credencial"; o Salvar sem mexer manda vazio e sem remoção', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
   assert.equal(blingSecret().value, '')
   assert.equal(blingSecret().placeholder, 'Deixe em branco para manter o atual')
   assert.match(ladoDoSecret().textContent ?? '', /Configurado/)
-  assert.ok(botao('Remover'))
+  assert.ok(botaoDoBling('Remover credencial'))
   assert.equal(blingDe('Bling: Client ID').value, 'bling-id', 'o Client ID não é segredo e segue visível')
   await t.clique('Salvar')
   const { blingClientId, blingClientSecret, blingRemover } = api.editar.mock.calls[0].arguments[1]
   assert.deepEqual([blingClientId, blingClientSecret, blingRemover], ['bling-id', '', false])
 })
 
-test('Bling sem Secret salvo, e o Novo Grupo: sem "Configurado" nem "Remover", e o campo sem a dica de manter', async () => {
+test('Bling sem Secret salvo, e o Novo Grupo: sem "Configurado" nem "Remover credencial", e o campo sem a dica de manter', async () => {
   const casos: Omit<Props, 'open' | 'onOpenChange'>[] = [{ modo: 'editar', inicial: GRUPO }, { modo: 'criar', contas: [] }]
   for (const props of casos) {
     const t = await montar(props)
     assert.doesNotMatch(ladoDoSecret().textContent ?? '', /Configurado/)
-    assert.equal(botao('Remover'), undefined)
+    assert.equal(botaoDoBling('Remover credencial') === undefined, true, 'o Bling sem Secret salvo não oferece Remover credencial')
     assert.equal(blingSecret().placeholder, '')
     await t.desmontar()
   }
@@ -973,17 +980,17 @@ test('Bling: o Secret digitado vai no Salvar, sem pedir remoção', async () => 
 test('Remover o Bling: o título avisa, o Client ID e o Secret travam, o que estava digitado some e o Salvar manda a remoção; "Cancelar remoção" desfaz', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
   await digitar(blingSecret(), 'segredo-que-sera-descartado')
-  await t.clique('Remover')
+  await apertar(t, botaoDoBling('Remover credencial'))
   assert.match(resumoDasIntegracoes() ?? '', /credencial do Bling será removida/)
   assert.match(textoDaTela(), /O Client ID e o Client Secret serão apagados ao salvar/)
   assert.deepEqual([blingSecret().value, blingSecret().disabled, blingDe('Bling: Client ID').disabled], ['', true, true])
 
-  await t.clique('Cancelar remoção')
+  await apertar(t, botaoDoBling('Cancelar remoção'))
   assert.doesNotMatch(resumoDasIntegracoes() ?? '', /será removida/)
   assert.doesNotMatch(textoDaTela(), /serão apagados ao salvar/)
   assert.deepEqual([blingSecret().disabled, blingDe('Bling: Client ID').disabled], [false, false])
 
-  await t.clique('Remover')
+  await apertar(t, botaoDoBling('Remover credencial'))
   await t.clique('Salvar')
   const { blingClientId, blingClientSecret, blingRemover } = api.editar.mock.calls[0].arguments[1]
   assert.deepEqual([blingClientId, blingClientSecret, blingRemover], ['bling-id', '', true])
@@ -991,19 +998,19 @@ test('Remover o Bling: o título avisa, o Client ID e o Secret travam, o que est
 
 test('Remover o Bling e o Mercado Pago juntos: o título diz as duas remoções', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
-  await t.clique('Remover')
-  await t.clique('Remover credencial')
+  await apertar(t, botaoDoBling('Remover credencial'))
+  await apertar(t, botaoDoMp('Remover credencial'))
   assert.match(resumoDasIntegracoes() ?? '', /credencial do Mercado Pago e credencial do Bling serão removidas/)
 })
 
 test('Remover o Bling e Cancelar: reabrir mostra o Bling como antes, sem remoção pendente, e o Salvar não a manda', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
-  await t.clique('Remover')
+  await apertar(t, botaoDoBling('Remover credencial'))
   await t.clique('Cancelar')
   await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: false, onOpenChange: t.onOpenChange })
   await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: true, onOpenChange: t.onOpenChange })
   assert.doesNotMatch(resumoDasIntegracoes() ?? '', /será removida/)
-  assert.ok(botao('Remover'))
+  assert.ok(botaoDoBling('Remover credencial'))
   assert.equal(blingSecret().disabled, false)
   await t.clique('Salvar')
   assert.equal(api.editar.mock.calls[0].arguments[1].blingRemover, false)

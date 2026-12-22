@@ -314,7 +314,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                           onClick={() => { setBlingRemover(v => !v); setBlingClientSecret('') }}
                           className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-destructive"
                         >
-                          {blingRemover ? 'Cancelar remoção' : 'Remover'}
+                          {blingRemover ? 'Cancelar remoção' : 'Remover credencial'}
                         </button>
                       </div>
                       {blingRemover
