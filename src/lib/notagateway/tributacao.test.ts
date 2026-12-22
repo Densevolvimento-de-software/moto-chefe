@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraSaida } from './payload'
-import { origemDeSaida, tributacaoDaNota, tributosAproximados } from './tributacao'
+import { origemDeSaida, tributacaoDaNota, tributacaoPorDestino, tributosAproximados } from './tributacao'
 
 const REGRA: RegraSaida = {
   naturezaOperacao: 'Venda de mercadoria',
@@ -71,4 +71,18 @@ test('tributosAproximados: só um dos percentuais vale o outro 0; nenhum dos doi
   assert.equal(tributosAproximados(10000, undefined, 10)?.valorTotal, 1000)
   assert.equal(tributosAproximados(10000, 0, 0)?.valorTotal, 0, 'zero é um percentual: o total sai 0')
   assert.equal(tributosAproximados(10000, undefined, undefined), undefined)
+})
+
+test('com o destino que a UF da venda dá, a tributação por destino é a tributação da nota (#847)', () => {
+  assert.deepEqual(tributacaoPorDestino(venda('MG'), REGRA, false), tributacaoDaNota(venda('MG'), REGRA))
+  assert.deepEqual(tributacaoPorDestino(venda('SP'), REGRA, true), tributacaoDaNota(venda('SP'), REGRA))
+})
+
+test('trocar só o destino muda CFOP, CST e alíquota do ICMS, e mais nada (#847)', () => {
+  const interno = tributacaoPorDestino(venda('SP'), REGRA, false)
+  const interestadual = tributacaoPorDestino(venda('SP'), REGRA, true)
+  const diferem = Object.keys(interno).filter(c => interno[c as keyof typeof interno] !== interestadual[c as keyof typeof interno])
+  assert.deepEqual(diferem, ['cfop', 'cstIcms', 'aliquotaIcms'])
+  assert.deepEqual([interno.cfop, interno.cstIcms, interno.aliquotaIcms], ['5405', '60', null])
+  assert.deepEqual([interestadual.cfop, interestadual.cstIcms, interestadual.aliquotaIcms], ['6404', '00', '12.00'])
 })

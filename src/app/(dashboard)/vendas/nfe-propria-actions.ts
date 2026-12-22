@@ -27,7 +27,7 @@ import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, ehOrigem, lerEdicao
 import type { RegimeDoIcms } from '@/lib/notagateway/avisos-cadastro'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
-import { tributacaoDaNota, type VendaParaTributar } from '@/lib/notagateway/tributacao'
+import { tributacaoDaNota, tributacaoPorDestino, type VendaParaTributar } from '@/lib/notagateway/tributacao'
 import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -167,8 +167,12 @@ export type PreviaNfe =
        * Edição da tributação só nesta nota (#842): o padrão que a regra e a ficha dão, de onde vem a origem e quem edita.
        * Nulo com a chave `nf_tributacao_editavel` desligada no grupo que emite, ou sem prévia da nota. `regime` é o da empresa na
        * Nota Gateway (#843): ordena os códigos do ICMS e decide o aviso de CST ou CSOSN; nulo quando ela não o diz.
+       * `padraoPorDestino` é o padrão dos dois destinos: a recusa que troca a UF do comprador escolhe o dela (#847); `padrao` segue o destino da venda.
        */
-      tributacao: { padrao: PadraoEditavel; origemDaRegra: boolean; editavel: boolean; regime: RegimeDoIcms | null } | null
+      tributacao: {
+        padrao: PadraoEditavel; padraoPorDestino: Record<'interno' | 'interestadual', PadraoEditavel>
+        origemDaRegra: boolean; editavel: boolean; regime: RegimeDoIcms | null
+      } | null
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
       /** Opção do grupo (#439): a tela pede o ano, e a observação mostra a linha do ano digitado. */
@@ -515,7 +519,11 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       const padrao = tributacaoDaNota(dados, e.regra)
       const p = montarNfeVendaMoto(dados, padrao)
       if (e.tributacaoEditavel) {
-        tributacao = { padrao: padraoEditavel(padrao), origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel), regime }
+        const doDestino = (interestadual: boolean) => padraoEditavel(tributacaoPorDestino(dados, e.regra, interestadual))
+        tributacao = {
+          padrao: padraoEditavel(padrao), padraoPorDestino: { interno: doDestino(false), interestadual: doDestino(true) },
+          origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel), regime,
+        }
       }
       const item = p.itens[0]
       const v = e.venda
@@ -599,7 +607,7 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
   try {
     const usuario = await exigirPapel()
     papel = usuario.papel
-    await exigirGrupoDaMoto(motoId, usuario)
+    const lojaDaMoto = await exigirGrupoDaMoto(motoId, usuario)
     const n = normalizarNcm(f.ncm)
     if (!n.ok) return n
     const c = normalizarCest(f.cest)
@@ -614,9 +622,13 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
       unidade: f.unidade.trim().toUpperCase() || 'UN',
       origem: f.origem,
     }
-    await db.insert(motosFiscal)
-      .values({ motoId, emitenteCnpj: 'MANUAL', ...valores })
-      .onConflictDoUpdate({ target: motosFiscal.motoId, set: valores })
+    const nova = { motoId, emitenteCnpj: 'MANUAL', ...valores }
+    if (await tributacaoEditavelDaMoto(usuario, motoId, lojaDaMoto)) {
+      // Com a edição por nota, a ficha que já existe vale para todas as notas da moto: só se cria, nunca se sobrescreve (#847).
+      const criada = await db.insert(motosFiscal).values(nova).onConflictDoNothing().returning({ id: motosFiscal.motoId })
+      return criada.length ? { ok: true } : { ok: false, error: 'A ficha desta moto já existe: com a tributação editável, mude só nesta nota.' }
+    }
+    await db.insert(motosFiscal).values(nova).onConflictDoUpdate({ target: motosFiscal.motoId, set: valores })
     return { ok: true }
   } catch (err) {
     return { ok: false, error: fraseDeErroNf(err, papel, '[nf-ficha]') }
@@ -632,11 +644,9 @@ export async function salvarCestMotoAction(motoId: string, cestBruto: string): P
   try {
     const usuario = await exigirPapel()
     papel = usuario.papel
-    await exigirGrupoDaMoto(motoId, usuario)
+    const lojaDaMoto = await exigirGrupoDaMoto(motoId, usuario)
     // Com a edição por nota ligada no grupo que emite, o CEST muda só na nota (#842): a ficha vale para todas as notas da moto.
-    const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
-    const grupoEmissorId = venda ? await grupoEmissorIdDaVenda(motoId, venda.lojaId) : null
-    if (grupoEmissorId && (await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoEmissorId))) {
+    if (await tributacaoEditavelDaMoto(usuario, motoId, lojaDaMoto)) {
       return { ok: false, error: 'Com a tributação editável, o CEST muda só nesta nota: use Editar tributação.' }
     }
     const c = normalizarCest(cestBruto)
@@ -670,6 +680,11 @@ export async function corrigirEReenviarNfAction(
     if (!podeOperarNfSaida(usuario.papel)) {
       const recusa = await recusaDaTelaDoVendedor(e, { renave, transporte, observacao: obs, difal, anoNota }, correcao)
       if (recusa) return { ok: false, error: recusa }
+    }
+    // Com a edição por nota, NCM e CEST mudam só na nota (#847): a ficha vale para todas as notas da moto, e a tela os manda pela edição.
+    // O vendedor só vê a Tributação: a frase que o manda "corrigir" lá não serve a ele, a de `edicaoDoPedido` sim.
+    if (correcao.moto && e.tributacaoEditavel) {
+      return { ok: false, error: podeOperarNfSaida(usuario.papel) ? 'Com a tributação editável, NCM e CEST mudam só nesta nota: corrija na Tributação.' : MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO }
     }
     // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
     // transação, com o cadastro já corrigido, para que a correção que resolve a pendência passe.
@@ -967,7 +982,8 @@ async function exigirGrupo(usuario: Usuario, grupoId: string) {
   if (!(await podeUsuarioVerGrupo(usuario, grupoId))) throw new RecusaUsuario('Sem permissão para NF de saída deste grupo')
 }
 
-async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
+/** Confere a moto no escopo do usuário e devolve a loja dela. */
+async function exigirGrupoDaMoto(motoId: string, usuario: Usuario): Promise<string> {
   // Moto de outra Conta responde como inexistente (#404); id que não é UUID só chega forjado, e recebe a mesma frase (#728).
   if (!ehUuid(motoId)) throw new RecusaUsuario('Moto não encontrada')
   const daConta = lojaNoEscopo(usuario, motos.lojaId)
@@ -976,6 +992,17 @@ async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
     .where(and(eq(motos.id, motoId), daConta))
     .limit(1)
   if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new RecusaUsuario('Moto não encontrada')
+  return moto.lojaId
+}
+
+/**
+ * A edição da tributação por nota está ligada no grupo que emite a NF desta moto (#842)? Com venda, vale a loja da venda, a mesma da
+ * montagem da nota; moto sem venda emite pela loja dela, e a chave não some por falta da venda (#847).
+ */
+async function tributacaoEditavelDaMoto(usuario: Usuario, motoId: string, lojaDaMoto: string) {
+  const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
+  const grupoEmissorId = await grupoEmissorIdDaVenda(motoId, venda?.lojaId ?? lojaDaMoto)
+  return grupoEmissorId !== null && (await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoEmissorId))
 }
 
 /** A nota, a configuração do CNPJ dela e a moto da venda, com a permissão no grupo da nota. */
