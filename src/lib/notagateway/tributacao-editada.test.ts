@@ -69,6 +69,8 @@ test('lerEdicao bloqueia, com a frase e o campo, o que a nota não pode levar', 
   const casos: { entrada: Record<string, unknown>; campo: string; erro: string }[] = [
     { entrada: { naturezaOperacao: '' }, campo: 'naturezaOperacao', erro: 'Informe a natureza da operação' },
     { entrada: { naturezaOperacao: '   ' }, campo: 'naturezaOperacao', erro: 'Informe a natureza da operação' },
+    { entrada: { naturezaOperacao: 'x'.repeat(61) }, campo: 'naturezaOperacao', erro: 'A natureza da operação aceita no máximo 60 caracteres.' },
+    { entrada: { naturezaOperacao: `${'x'.repeat(60)} · homologação` }, campo: 'naturezaOperacao', erro: 'A natureza da operação aceita no máximo 60 caracteres.' },
     { entrada: { ncm: '8711600' }, campo: 'ncm', erro: 'NCM precisa ter 8 dígitos' },
     { entrada: { ncm: '871160001' }, campo: 'ncm', erro: 'NCM precisa ter 8 dígitos' },
     { entrada: { cest: '260010' }, campo: 'cest', erro: 'CEST precisa ter 7 dígitos (ou ficar vazio)' },
@@ -86,6 +88,14 @@ test('lerEdicao bloqueia, com a frase e o campo, o que a nota não pode levar', 
     const r = recusa(entrada)
     assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro, campo }, JSON.stringify(entrada))
   }
+})
+
+test('lerEdicao: a natureza da operação vai até 60 caracteres, contados depois de tirar os espaços das pontas (B04 natOp do MOC 7.0)', () => {
+  assert.deepEqual(aceita({ naturezaOperacao: 'x'.repeat(60) }), { naturezaOperacao: 'x'.repeat(60) })
+  assert.deepEqual(aceita({ naturezaOperacao: `  ${'x'.repeat(60)}  ` }), { naturezaOperacao: 'x'.repeat(60) })
+  // Acento conta como 1 caractere, como no XML.
+  assert.deepEqual(aceita({ naturezaOperacao: 'ã'.repeat(60) }), { naturezaOperacao: 'ã'.repeat(60) })
+  assert.equal(recusa({ naturezaOperacao: 'ã'.repeat(61) }).campo, 'naturezaOperacao')
 })
 
 test('lerEdicao: um campo inválido recusa o pedido inteiro, sem aceitar o que veio certo junto', () => {

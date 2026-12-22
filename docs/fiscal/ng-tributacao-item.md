@@ -24,7 +24,7 @@ O corpo da emissão é o JSON da nota, com a tributação em `itens[].impostos`.
 | `impostos.ipi` | `situacaoTributaria` e `porAliquota.aliquota`. Saída: 50 a 55 e 99; o optante do Simples usa 99 ou deixa o IPI em branco | CST da regra com alíquota 0; sem CST na regra, o bloco não vai |
 | `impostos.ibsCbs` | `situacaoTributaria`, `classificacaoTributaria` e alíquotas de IBS e CBS (diferimento e redução). O exemplo curto só traz a classificação | CST e classificação da regra, sem alíquotas; sem classificação, o bloco não vai |
 | `impostos.percentualAproximadoTributos` | `simplificado.percentual`, ou `detalhado` com `percentualFederal`, `percentualEstadual` e `percentualMunicipal`, e `fonte` | `detalhado`, fonte IBPT, dos percentuais da regra; manda também os valores em reais, que a página não lista |
-| `naturezaOperacao` (nota) | texto; o exemplo usa "Venda" | natureza da regra; com a chave ligada, pode vir da edição da nota |
+| `naturezaOperacao` (nota) | texto; o exemplo usa "Venda" | natureza da regra; com a chave ligada, pode vir da edição da nota, que recusa mais de 60 caracteres (`natOp`, B04 do MOC 7.0) |
 
 O que o MOVA manda sai de `tributacaoDaNota` (um valor só por nota, já resolvido para o destino da venda), e `montarNfeVendaMoto` só o escreve nesse formato. A regra e a ficha são o padrão; a edição da nota só o troca em cima (ver "Onde vive no MOVA").
 

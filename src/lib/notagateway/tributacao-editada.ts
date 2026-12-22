@@ -164,8 +164,16 @@ const lerCodigo = (tributo: TributoComCodigo) => (texto: string): Campo => {
   return { ok: false, erro: texto ? `${ROTULO_DO_CAMPO[cst]} fora da lista` : `Informe o ${ROTULO_DO_CAMPO[cst]}` }
 }
 
+/** Tamanho máximo do `natOp` (B04) no XML da NF-e: 1 a 60 caracteres (MOC 7.0). */
+const LIMITE_NATUREZA_OPERACAO = 60
+
 const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
-  naturezaOperacao: t => (t ? { ok: true, valor: t } : { ok: false, erro: 'Informe a natureza da operação' }),
+  naturezaOperacao: t => {
+    if (!t) return { ok: false, erro: 'Informe a natureza da operação' }
+    // O texto vai cru para a nota e para o registro do envio: sem o limite, aceitaria qualquer tamanho.
+    if (t.length > LIMITE_NATUREZA_OPERACAO) return { ok: false, erro: `A natureza da operação aceita no máximo ${LIMITE_NATUREZA_OPERACAO} caracteres.` }
+    return { ok: true, valor: t }
+  },
   cfop: t => {
     const cfop = t.replace(/\D/g, '')
     if (cfop.length !== 4) return { ok: false, erro: 'CFOP precisa ter 4 números' }

@@ -230,12 +230,13 @@ for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
   })
 }
 
-test('chave ligada: o servidor recusa natureza vazia, NCM, CEST e CFOP inválidos antes de gravar o RENAVE, a nota ou chamar a NG (cenário 11)', async () => {
+test('chave ligada: o servidor recusa natureza vazia ou de mais de 60 caracteres, NCM, CEST e CFOP inválidos antes de gravar o RENAVE, a nota ou chamar a NG (cenário 11)', async () => {
   const f = await fixture({ chave: true, categoria: 'ciclomotor' })
   user = f.user
   const net = network<Payload>()
   const bloqueios: [object, string][] = [
     [{ naturezaOperacao: '   ' }, 'Informe a natureza da operação'],
+    [{ naturezaOperacao: 'x'.repeat(61) }, 'A natureza da operação aceita no máximo 60 caracteres.'],
     [{ ncm: '8711601' }, 'NCM precisa ter 8 dígitos'],
     [{ cest: '260010' }, 'CEST precisa ter 7 dígitos (ou ficar vazio)'],
     [{ cfop: '1102' }, 'O CFOP de venda começa com 5 ou 6'],
@@ -1012,6 +1013,19 @@ for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
     assert.deepEqual(registros[0].detalhe.alteracoes, DOS_CINCO)
   })
 }
+
+test('#845: natureza da operação de 60 caracteres vai à nota e ao registro; a de 61 não passa (limite do natOp, achado do bot)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const sessenta = 'N'.repeat(60)
+  assert.equal(erroDe(await transmitir(f, { naturezaOperacao: `${sessenta}N` })), 'A natureza da operação aceita no máximo 60 caracteres.')
+  assert.deepEqual([payloads.length, (await notas(f)).length], [0, 0])
+  const r = await transmitir(f, { naturezaOperacao: ` ${sessenta} ` })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].naturezaOperacao, sessenta)
+  assert.deepEqual((await registrosDoEnvio(f)).map(x => x.detalhe.alteracoes), [[{ campo: 'naturezaOperacao', de: 'Venda', para: sessenta }]])
+})
 
 test('#845: campo igual ao padrão não entra no registro; só o que difere (cenário 2)', async () => {
   const f = await fixture({ chave: true })
