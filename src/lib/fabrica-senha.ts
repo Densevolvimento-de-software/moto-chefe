@@ -9,7 +9,7 @@ export function cifrarSenhaFabrica(senha: string): string {
 
 /**
  * Senha pronta para o login no portal. Aceita ainda a senha em texto puro: as
- * gravadas antes da #292 seguem assim até o scripts/cifrar-senhas-fabrica.ts rodar
+ * gravadas antes da #292 seguem assim até o scripts/cifrar-credenciais.ts rodar
  * no banco, e o deploy pode chegar antes dele.
  */
 export function lerSenhaFabrica(valor: string | null): string | null {
