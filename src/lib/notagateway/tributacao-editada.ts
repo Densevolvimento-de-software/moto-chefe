@@ -303,6 +303,19 @@ export function lerEdicao(entrada: unknown): Leitura {
   return { ok: true, edicao }
 }
 
+/**
+ * O que a nota de um CNPJ sem regra fiscal precisa ter preenchido para sair (#848). A regra em branco os deixa vazios, então só a edição os dá.
+ * É a lista da regra fiscal (`obrigatorios`, `regra-fiscal.ts`) para um destino só, o da venda; lá ela mora no formulário, com os dois destinos.
+ */
+export const OBRIGATORIOS_SEM_REGRA = ['naturezaOperacao', 'cfop', 'cstIcms', 'cstPis', 'cstCofins', 'classTribIbsCbs'] as const satisfies readonly CampoEditavel[]
+
+/**
+ * Os obrigatórios que a nota ainda não tem, na ordem da lista: ausente, nulo ou só espaço. A tela passa o padrão com o rascunho por cima; o
+ * servidor passa a própria edição, porque o padrão em branco é vazio nesses seis. A alíquota do ICMS no CST 00 e na venda com DIFAL é de `conferirIcms`.
+ */
+export const faltasDaNotaSemRegra = (nota: Partial<Record<CampoEditavel, string | null>>): CampoEditavel[] =>
+  OBRIGATORIOS_SEM_REGRA.filter(campo => !nota[campo]?.trim())
+
 /** O padrão da nota só com os campos editáveis. Montado pela lista, não campo a campo: campo novo na lista entra sem mexer na prévia. Nulo vira vazio. */
 export function padraoEditavel(t: Pick<TributacaoNota, CampoEditavel>): PadraoEditavel {
   return Object.fromEntries(CAMPOS_EDITAVEIS.map(campo => [campo, t[campo] ?? ''])) as PadraoEditavel

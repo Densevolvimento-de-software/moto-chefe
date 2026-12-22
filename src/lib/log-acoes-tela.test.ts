@@ -72,10 +72,16 @@ test('NF emitida com a tributação editada: a linha lista o que a nota levou, c
     { campo: 'ncm', de: null, para: '87116010' },
   ])
   assert.equal(texto, 'NF 415 da venda #30041 · Autorizada · alterado nesta nota: CFOP “5102” → “6102”; '
-    + 'Origem fiscal “1 — Estrangeira, importação direta” → “2 — Estrangeira, adquirida no mercado interno”; CEST “2100100” → vazio; NCM vazio → “87116010”')
+    + 'Origem fiscal “1 — Estrangeira, importação direta” → “2 — Estrangeira, adquirida no mercado interno”; CEST “2100100” → vazio; NCM “87116010” (preenchido nesta nota)')
   assert.doesNotMatch(texto, /cfop|origem|cest|ncm|undefined|null/, 'o nome interno do campo não aparece')
   const homologacao = resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Negada', ambiente: 'Homologacao', alteracoes: [{ campo: 'natureza', de: 'a', para: 'b' }, { campo: 'naturezaOperacao', de: 'Venda', para: 'Venda de moto elétrica' }] } }))
   assert.equal(homologacao, 'NF 415 da venda #30041 · Negada · homologação · alterado nesta nota: natureza “a” → “b”; Natureza da operação “Venda” → “Venda de moto elétrica”')
+})
+
+test('NF emitida de CNPJ sem regra: o campo que partiu de vazio diz que foi preenchido nesta nota, e o que já tinha valor segue com de e para (#848)', () => {
+  const nf = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
+  assert.equal(nf([{ campo: 'cfop', de: '', para: '5102' }, { campo: 'cstIcms', de: '', para: '40' }, { campo: 'ncm', de: '87116000', para: '87116010' }]),
+    'NF 415 da venda #30041 · Autorizada · alterado nesta nota: CFOP “5102” (preenchido nesta nota); Código do ICMS “40 · Isenta” (preenchido nesta nota); NCM “87116000” → “87116010”')
 })
 
 test('NF emitida: o texto digitado vai entre aspas, e um " · " dentro dele não vira outro pedaço da linha (#845)', () => {
@@ -96,7 +102,7 @@ test('NF emitida: lista vazia ou malformada não quebra a linha; só o item sem 
   const com = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
   for (const lixo of [[], 'x', 7, {}, [{}], [null], [{ campo: 5, de: 'a', para: 'b' }], [[]]]) assert.equal(com(lixo), antiga, JSON.stringify(lixo))
   // Campo que esta versão não conhece (de uma lista que cresceu depois) aparece pelo nome gravado, e valor fora do texto vira "?".
-  assert.equal(com([{ campo: 'xpto', de: null, para: '1' }]), `${antiga} · alterado nesta nota: xpto vazio → “1”`)
+  assert.equal(com([{ campo: 'xpto', de: null, para: '1' }]), `${antiga} · alterado nesta nota: xpto “1” (preenchido nesta nota)`)
   assert.equal(com([{ campo: 'cfop', de: 5102 }, { campo: 'ncm', de: '87116000', para: '87116010' }]), `${antiga} · alterado nesta nota: CFOP ? → ?; NCM “87116000” → “87116010”`)
   assert.equal(com([{}, { campo: 'cfop', de: '5102', para: '6102' }]), `${antiga} · alterado nesta nota: CFOP “5102” → “6102”`)
   // Nome do protótipo não é rótulo: aparece como veio.

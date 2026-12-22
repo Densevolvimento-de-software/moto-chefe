@@ -8,6 +8,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { emLista } from '@/lib/texto'
 import { faltasParaEmitir, grupoEmissorDaVenda, SEM_CLASSIFICACAO_IBSCBS, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
 import { classificacaoIbsCbsValida } from '@/lib/notagateway/ibscbs'
 import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
@@ -23,11 +24,11 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, edicaoParaGuardar, ehOrigem, lerEdicao, padraoEditavel, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { aplicarEdicao, camposMudados, conferirEdicaoDaNota, edicaoParaGuardar, ehOrigem, faltasDaNotaSemRegra, lerEdicao, padraoEditavel, ROTULO_DO_CAMPO, type EdicaoTributacao, type PadraoEditavel } from '@/lib/notagateway/tributacao-editada'
 import type { RegimeDoIcms } from '@/lib/notagateway/avisos-cadastro'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
-import { tributacaoDaNota, tributacaoPorDestino, type VendaParaTributar } from '@/lib/notagateway/tributacao'
+import { REGRA_EM_BRANCO, tributacaoDaNota, tributacaoPorDestino, type VendaParaTributar } from '@/lib/notagateway/tributacao'
 import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -177,6 +178,8 @@ export type PreviaNfe =
       tributacao: {
         padrao: PadraoEditavel; padraoPorDestino: Record<'interno' | 'interestadual', PadraoEditavel>
         origemDaRegra: boolean; editavel: boolean; regime: RegimeDoIcms | null
+        /** O CNPJ que emite não tem regra fiscal (#848): o padrão vem em branco e os obrigatórios só a edição preenche. */
+        semRegra: boolean
       } | null
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
@@ -249,7 +252,11 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const grupoId = emissor.grupoId
   // O que falta (A1, empresa na Nota Gateway, regra fiscal) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
   const podeAdministrar = podeConfigurarFiscal(usuario.papel)
-  const faltas = await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)
+  // Mesma regra da chave de `nf_ano_revisao`: decide o grupo que emite a NF (#552), não o da loja nem o da sessão (#842).
+  const tributacaoEditavel = await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoId)
+  // Com a chave, quem edita emite por CNPJ sem regra fiscal e preenche a tributação na nota (#848); o vendedor continua parado nela. A1 e empresa param todos.
+  const aceitaSemRegra = tributacaoEditavel && podeOperarNfSaida(usuario.papel)
+  const faltas = (await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)).filter(f => !(aceitaSemRegra && f === SEM_REGRA_FISCAL))
   if (faltas.length) throw new RecusaUsuario(fraseNaoPronto(emissor, faltas, podeAdministrar))
   // Corrida: a linha da config pode sumir entre a leitura das faltas e esta.
   const cfg = await configNotaGatewayDoCnpj(emissor.cnpjGrupoId)
@@ -269,16 +276,17 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const [regraRow] = await db.select().from(regrasFiscaisSaida)
     .where(and(eq(regrasFiscaisSaida.grupoId, grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, emissor.cnpjGrupoId)))
     .limit(1)
-  // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF não sai.
-  if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
-  if (!classificacaoIbsCbsValida(regraRow.classTribIbsCbs)) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_CLASSIFICACAO_IBSCBS], podeAdministrar))
+  // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF só sai pela edição de quem pode editar.
+  if (!regraRow && !aceitaSemRegra) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
+  if (regraRow && !classificacaoIbsCbsValida(regraRow.classTribIbsCbs)) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_CLASSIFICACAO_IBSCBS], podeAdministrar))
+  const semRegra = !regraRow
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
 
   const pendencias = pendenciasDaVendaNaNf(venda, !!ficha)
 
-  const regra: RegraSaida = {
+  const regra: RegraSaida = !regraRow ? REGRA_EM_BRANCO : {
     naturezaOperacao: regraRow.naturezaOperacao,
     cfopInterno: regraRow.cfopInterno,
     cstIcmsInterno: regraRow.cstIcmsInterno,
@@ -310,8 +318,6 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   }
   // A opção vem da chave do grupo que emite a NF (`grupoEmissorDaVenda`, #552), não da coluna da regra (#498).
   const nfAnoRevisao = await liberadaParaGrupo('nf_ano_revisao', grupoId)
-  // Mesma regra da chave acima: decide o grupo que emite a NF (#552), não o da loja nem o da sessão (#842).
-  const tributacaoEditavel = await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoId)
 
   const sugestao: FichaMoto = {
     xProd: ficha?.xProd ?? `${modelo?.marca ?? ''} ${modelo?.modelo ?? ''}`.trim().toUpperCase(),
@@ -339,7 +345,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
 
   return {
     venda, grupoId, emissor, cfg, regra, ficha: ficha ?? null, sugestao, observacao, pagamentosMova, valor, pendencias,
-    renaveExigido, renave, renaveOrigem, dadosObservacao, nfAnoRevisao, tributacaoEditavel,
+    renaveExigido, renave, renaveOrigem, dadosObservacao, nfAnoRevisao, tributacaoEditavel, semRegra,
   }
 }
 
@@ -423,6 +429,12 @@ function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transpo
  */
 async function edicaoDoPedido(e: Emissao, usuario: Usuario, entrada: unknown): Promise<{ ok: true; edicao: EdicaoTributacao } | { ok: false; error: string }> {
   const lida = lerEdicao(entrada)
+  // Só quem edita, com a chave ligada, chega aqui sem regra (`montarEmissao`). O padrão em branco não traz os obrigatórios: sem a edição deles a nota não sai (#848).
+  if (e.semRegra) {
+    if (!lida.ok) return { ok: false, error: lida.erro }
+    const faltam = faltasDaNotaSemRegra(lida.edicao)
+    return faltam.length ? { ok: false, error: `Preencha a tributação desta nota: ${emLista(faltam.map(campo => ROTULO_DO_CAMPO[campo]))}.` } : lida
+  }
   const edita = podeOperarNfSaida(usuario.papel)
   const guardada: EdicaoTributacao = !edita && e.tributacaoEditavel ? ((await recusaAberta(e.venda.id, e.grupoId, e.cfg.ambiente))?.edicao ?? {}) : {}
   if (lida.ok && semCampo(lida.edicao)) return { ok: true, edicao: guardada }
@@ -540,7 +552,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
         const doDestino = (interestadual: boolean) => padraoEditavel(tributacaoPorDestino(dados, e.regra, interestadual))
         tributacao = {
           padrao: padraoEditavel(padrao), padraoPorDestino: { interno: doDestino(false), interestadual: doDestino(true) },
-          origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel), regime,
+          origemDaRegra: e.regra.origemFixa != null, editavel: podeOperarNfSaida(usuario.papel), regime, semRegra: e.semRegra,
         }
       }
       const item = p.itens[0]

@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { TributacaoNota } from './tributacao'
+import { REGRA_EM_BRANCO, tributacaoPorDestino, type TributacaoNota } from './tributacao'
 import {
   aliquotaAoTrocarCodigo, aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, percentualParaDigitar, usoDaAliquota, valorParaTela,
+  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, faltasDaNotaSemRegra, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, percentualParaDigitar, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 
@@ -950,4 +950,45 @@ test('aliquotaAoTrocarCodigo: o código que cobra não herda o 0 de quem não co
   // O ICMS decide pela venda (DIFAL), não por esta regra, e o código que não usa alíquota esconde o campo.
   assert.equal(aliquotaAoTrocarCodigo('cstIcms', '00', '0'), undefined)
   assert.equal(aliquotaAoTrocarCodigo('cstPis', '07', '0'), undefined)
+})
+
+// #848: a nota de um CNPJ sem regra fiscal parte de um padrão em branco, e só a edição o preenche.
+const EM_BRANCO = tributacaoPorDestino({ moto: { ncm: '87116000', cest: '', origem: '0' } }, REGRA_EM_BRANCO, false)
+const SEIS = { naturezaOperacao: 'Venda de moto', cfop: '5102', cstIcms: '40', cstPis: '49', cstCofins: '49', classTribIbsCbs: '000001' }
+
+test('faltasDaNotaSemRegra lista os obrigatórios ausentes ou em branco, na ordem da conferência; completo não falta nada', () => {
+  assert.deepEqual(faltasDaNotaSemRegra(SEIS), [])
+  assert.deepEqual(faltasDaNotaSemRegra({}), ['naturezaOperacao', 'cfop', 'cstIcms', 'cstPis', 'cstCofins', 'classTribIbsCbs'])
+  for (const campo of Object.keys(SEIS)) {
+    assert.deepEqual(faltasDaNotaSemRegra({ ...SEIS, [campo]: undefined }), [campo], `sem ${campo}`)
+    assert.deepEqual(faltasDaNotaSemRegra({ ...SEIS, [campo]: '  ' }), [campo], `${campo} só com espaço`)
+    assert.deepEqual(faltasDaNotaSemRegra({ ...SEIS, [campo]: null }), [campo], `${campo} nulo`)
+  }
+})
+
+test('o padrão em branco não traz nenhum obrigatório: a nota sem regra só os tem pela edição; NCM e origem vêm da ficha', () => {
+  assert.deepEqual(faltasDaNotaSemRegra(EM_BRANCO), Object.keys(SEIS))
+  assert.deepEqual([EM_BRANCO.ncm, EM_BRANCO.origem], ['87116000', '0'])
+})
+
+test('edição completa de nota sem regra: guardar e reler devolve os mesmos 6, sem derivar nada que os apague', () => {
+  const casos: Record<string, string>[] = [
+    SEIS,
+    { ...SEIS, cstIcms: '00', aliquotaIcms: '12', cstPis: '01', aliquotaPis: '1.65', cstCofins: '02', aliquotaCofins: '7.6', cstIbsCbs: '011' },
+    { ...SEIS, cstIcms: '40', aliquotaIcms: '', cstPis: '07', cstCofins: '07', cstIbsCbs: '' },
+  ]
+  for (const entrada of casos) {
+    const lida = lerEdicao(entrada)
+    assert.ok(lida.ok)
+    const conferida = conferirEdicaoDaNota(padraoEditavel(EM_BRANCO), lida.edicao, { exigeDifal: false })
+    assert.ok(conferida.ok)
+    const guardada = edicaoParaGuardar(EM_BRANCO, conferida.edicao, { exigeDifal: false })
+    const relida = lerEdicao(guardada)
+    assert.ok(relida.ok)
+    assert.deepEqual(faltasDaNotaSemRegra(relida.edicao), [], JSON.stringify(entrada))
+    // O reenvio confere a edição guardada de novo (deriva o que a coluna não guarda): a nota é a mesma.
+    const reconferida = conferirEdicaoDaNota(padraoEditavel(EM_BRANCO), relida.edicao, { exigeDifal: false })
+    assert.ok(reconferida.ok)
+    assert.deepEqual(aplicarEdicao(EM_BRANCO, reconferida.edicao), aplicarEdicao(EM_BRANCO, conferida.edicao))
+  }
 })

@@ -975,7 +975,7 @@ const PADRAO_DO_GRUPO = {
   cstIbsCbs: '000', classTribIbsCbs: '000001',
 }
 const tributacaoDoGrupo = (editavel = true) => ({
-  padrao: PADRAO_DO_GRUPO, padraoPorDestino: { interno: PADRAO_DO_GRUPO, interestadual: { ...PADRAO_DO_GRUPO, cfop: '6102' } }, origemDaRegra: false, editavel, regime: null,
+  padrao: PADRAO_DO_GRUPO, padraoPorDestino: { interno: PADRAO_DO_GRUPO, interestadual: { ...PADRAO_DO_GRUPO, cfop: '6102' } }, origemDaRegra: false, editavel, regime: null, semRegra: false,
 })
 const comAbas = (extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({ ...previaSemRenave, tributacao: tributacaoDoGrupo(), ...extra })
 const nomesDasAbas = (container: Element) => [...container.querySelectorAll('[role=tab]')].map(t => t.textContent?.trim())
