@@ -308,9 +308,18 @@ export function camposMudados(
  * trocado, mesmo igual ao padrão. É a regra que o rascunho da tela segue em `lerRascunho`: a alíquota do padrão era a do código antigo, e
  * sem a do par a edição guardada não se basta, porque `conferirTributosComCodigo` a recusa quando o servidor a reaplica no reenvio do vendedor.
  * `edicao` é a já conferida (`conferirEdicaoDaNota`): a alíquota do par sai só dela, um valor que já passou por `lerEdicao` e volta a passar na releitura.
+ * O CST do IBS/CBS segue a classificação trocada: se ela vai guardada, o CST da edição vai junto, igual ao padrão ou não, porque sem ele
+ * a releitura o esvaziaria (`conferirIbsCbs`). O CST vazio não vai: a releitura o deriva, e guardado ele reabriria na recusa como digitado,
+ * com um "Voltar" que não desfaz nada.
+ * A entrada é ESPARSA: campo presente é o que a pessoa pediu ou a conferência pôs, ausente é "não pedido". Nunca `{ ...padrao, ...lidos }`:
+ * com o padrão misturado, "não digitado" e "digitado igual ao padrão" ficam indistinguíveis e o CST da regra iria sempre explícito.
  */
 export function edicaoParaGuardar(padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao): EdicaoTributacao {
   const guardada: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, edicao).map(m => [m.campo, m.para]))
+  if (guardada.classTribIbsCbs !== undefined) {
+    if (edicao.cstIbsCbs) guardada.cstIbsCbs = edicao.cstIbsCbs
+    else delete guardada.cstIbsCbs
+  }
   for (const { cst, aliquota } of [...PARES_DE_CODIGO, ...Object.values(TRIBUTOS_COM_CODIGO)]) {
     const doPar = edicao[aliquota]
     if (guardada[cst] !== undefined && guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar

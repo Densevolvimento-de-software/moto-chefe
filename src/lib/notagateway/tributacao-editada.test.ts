@@ -759,6 +759,63 @@ test('edicaoParaGuardar só leva a alíquota que a edição trouxe, e só com o 
   assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '02', aliquotaPis: '0.65', aliquotaCofins: '3' }), { cstPis: '02', aliquotaPis: '0.65' })
 })
 
+// #851: o CST do IBS/CBS vai junto da classificação trocada, igual ao da regra ou não. O CST vazio não vai: com a classificação trocada a
+// releitura o esvazia (`conferirIbsCbs`), e guardado viraria "digitado" na recusa reaberta, com um "Voltar" que não desfaz nada (achado do bot na #1036).
+test('edicaoParaGuardar guarda o CST do IBS/CBS que veio com a classificação trocada, também igual ao da regra, e a releitura o leva', () => {
+  const padrao = padraoEditavel(PADRAO)
+  for (const [pedido, guardadaEsperada] of [
+    [{ classTribIbsCbs: '200001', cstIbsCbs: '000' }, { classTribIbsCbs: '200001', cstIbsCbs: '000' }],
+    [{ classTribIbsCbs: '200001', cstIbsCbs: '200' }, { classTribIbsCbs: '200001', cstIbsCbs: '200' }],
+    [{ classTribIbsCbs: '200001', cstIbsCbs: '' }, { classTribIbsCbs: '200001' }],
+  ] as const) {
+    const enviada = conferirEdicaoDaNota(padrao, aceita(pedido), SEM_DIFAL)
+    if (!enviada.ok) assert.fail(`${JSON.stringify(pedido)} devia passar no envio: ${enviada.erro}`)
+    const guardada = edicaoParaGuardar(PADRAO, enviada.edicao)
+    assert.deepEqual(guardada, guardadaEsperada, JSON.stringify(pedido))
+    const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+    assert.ok(reaplicada.ok, JSON.stringify(pedido))
+    assert.deepEqual(aplicarEdicao(PADRAO, reaplicada.edicao), aplicarEdicao(PADRAO, enviada.edicao), JSON.stringify(pedido))
+  }
+})
+
+test('edicaoParaGuardar: classificação trocada sem CST no pedido guarda só a classificação, e a releitura deriva o CST vazio; sem a classificação trocada o CST igual ao da regra fica de fora', () => {
+  const padrao = padraoEditavel(PADRAO)
+  const enviada = conferirEdicaoDaNota(padrao, aceita({ classTribIbsCbs: '200001' }), SEM_DIFAL)
+  if (!enviada.ok) assert.fail(enviada.erro)
+  assert.equal(enviada.edicao.cstIbsCbs, '', 'o envio leva o CST vazio que a conferência pôs')
+  const guardada = edicaoParaGuardar(PADRAO, enviada.edicao)
+  assert.deepEqual(guardada, { classTribIbsCbs: '200001' })
+  const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+  assert.ok(reaplicada.ok)
+  assert.deepEqual(reaplicada.edicao, enviada.edicao, 'a releitura chega à mesma edição do envio')
+  assert.equal(aplicarEdicao(PADRAO, reaplicada.edicao).cstIbsCbs, '')
+  // O CST sozinho, igual ao da regra, e a classificação de volta ao padrão não são escolha: nada a guardar.
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '000' }), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { classTribIbsCbs: '000001', cstIbsCbs: '000' }), {})
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstIbsCbs: '200' }), { cstIbsCbs: '200' })
+})
+
+test('edicaoParaGuardar: o CST vazio é escolha quando a classificação não trocou, e sem CST na regra a classificação trocada guarda só ela', () => {
+  // Classificação da regra e CST esvaziado: a releitura não o deriva, então a edição guarda o vazio.
+  const padrao = padraoEditavel(PADRAO)
+  const soOCstVazio = conferirEdicaoDaNota(padrao, aceita({ cstIbsCbs: '' }), SEM_DIFAL)
+  if (!soOCstVazio.ok) assert.fail(soOCstVazio.erro)
+  const guardada = edicaoParaGuardar(PADRAO, soOCstVazio.edicao)
+  assert.deepEqual(guardada, { cstIbsCbs: '' })
+  const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+  assert.ok(reaplicada.ok)
+  assert.deepEqual(reaplicada.edicao, { cstIbsCbs: '' })
+  // Regra sem CST: o vazio já é o padrão, e a conferência o põe de novo na releitura.
+  const semCst: TributacaoNota = { ...PADRAO, cstIbsCbs: '' }
+  const enviada = conferirEdicaoDaNota(padraoEditavel(semCst), aceita({ classTribIbsCbs: '200001' }), SEM_DIFAL)
+  if (!enviada.ok) assert.fail(enviada.erro)
+  const guardadaSemCst = edicaoParaGuardar(semCst, enviada.edicao)
+  assert.deepEqual(guardadaSemCst, { classTribIbsCbs: '200001' })
+  const reaplicadaSemCst = conferirEdicaoDaNota(padraoEditavel(semCst), aceita(guardadaSemCst), SEM_DIFAL)
+  assert.ok(reaplicadaSemCst.ok)
+  assert.deepEqual(aplicarEdicao(semCst, reaplicadaSemCst.edicao), aplicarEdicao(semCst, enviada.edicao))
+})
+
 test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => {
   const regras = [
     { ...PADRAO, aliquotaIcms: '4.00' },
