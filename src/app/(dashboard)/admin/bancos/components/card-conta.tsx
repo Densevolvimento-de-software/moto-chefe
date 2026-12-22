@@ -1,18 +1,18 @@
-import type { ContaBancaria, ContaDeOutroCnpj } from '@/lib/mcpai'
+import type { ContaBancaria, ContaDeOutroTitular } from '@/lib/mcpai'
 import { moeda } from '@/lib/moeda'
 import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { titularParaTela } from '@/lib/documento'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 // Um card por conta. Na conta de outro titular (#577), o documento dele (o mcp.ai não devolve o nome): CNPJ, CPF escondido nas pontas, ou a frase (#918).
-export function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
+export function CardConta({ c }: { c: ContaBancaria | ContaDeOutroTitular }) {
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">{c.banco}</CardTitle>
         <p className="text-xs text-muted-foreground">Conta Corrente — {c.numero}</p>
-        {'cnpj' in c && (
-          <p className="text-xs text-muted-foreground">{titularParaTela(c.cnpj)}</p>
+        {'titularDocumento' in c && (
+          <p className="text-xs text-muted-foreground">{titularParaTela(c.titularDocumento)}</p>
         )}
       </CardHeader>
       <CardContent>
