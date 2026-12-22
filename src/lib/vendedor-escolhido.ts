@@ -12,6 +12,24 @@ export const podeEscolherVendedor = (papel: string): boolean => PAPEIS_QUE_ESCOL
 export const vendedorDaVenda = (usuario: { id: string; papel: string }, escolhido?: string | null): string =>
   podeEscolherVendedor(usuario.papel) && escolhido ? escolhido : usuario.id
 
+// Hoje cada pessoa tem uma loja, a do cadastro. Mais de uma por pessoa é a #152.
+const lojasDaPessoa = (p: { lojaId: string | null }): string[] => (p.lojaId ? [p.lojaId] : [])
+
+/**
+ * De quem vende no grupo, quem esta pessoa pode pôr como vendedor AO LANÇAR (#1046). O aux_adm fica na loja dele,
+ * salvo a opção do grupo; os sócios, no grupo todo. Ela mesma sempre pode, e é quem chama que a acrescenta.
+ */
+export function vendedoresQuePodeEscolher<P extends { lojaId: string | null }>(
+  quemLanca: { papel: string; lojaId: string | null },
+  vendemNoGrupo: readonly P[],
+  auxAdmEscolheDeOutraLoja: boolean,
+): P[] {
+  if (!podeEscolherVendedor(quemLanca.papel)) return []
+  if (quemLanca.papel !== 'aux_adm' || auxAdmEscolheDeOutraLoja) return [...vendemNoGrupo]
+  const minhas = lojasDaPessoa(quemLanca)
+  return vendemNoGrupo.filter(p => lojasDaPessoa(p).some(l => minhas.includes(l)))
+}
+
 export type ResponsavelOpcao = { id: string; nome: string; lojaNome: string | null }
 
 /**
