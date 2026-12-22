@@ -17,7 +17,7 @@ async function lerGrupo(id: string) {
     id: grupos.id, nome: grupos.nome, contaId: grupos.contaId, rede: contas.nome,
     // A URL é senha: daqui só sai se existe, e nunca o valor.
     temUrl: sql<boolean>`coalesce(btrim(${grupos.mcpaiEndpointUrl}), '') <> ''`,
-    // Só o fato: os IDs ficam no Editar grupo, e a troca da URL avisa para conferi-los (grupo convertido não os tem mais lá: `temIdsPix` abaixo).
+    // Só o fato. A troca da URL avisa para conferir os IDs, e só o grupo não convertido ainda os edita no Editar grupo: a tela só recebe `temIdsPix` se não convertido.
     temIdsPix: sql<boolean>`coalesce(cardinality(${grupos.mcpaiContasPixIds}), 0) > 0`,
     // O marcador da conversão é o mesmo fato que o Salvar confere no servidor (`grupoConvertido`, open-finance-respostas.ts): sem ele, a página mostra as
     // perguntas sem aceitar resposta e o botão Converter. A chave do grupo é a chave primária do marcador, então a junção não multiplica linha. O autor
