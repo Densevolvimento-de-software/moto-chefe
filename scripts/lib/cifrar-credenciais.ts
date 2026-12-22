@@ -2,7 +2,7 @@
  * Núcleo puro do scripts/cifrar-credenciais.ts (#1041): quais colunas, em que situação está cada valor e o que gravar. Nada aqui
  * toca o banco (isso é do cifrar-credenciais-banco.ts), e nenhuma saída leva valor: só contagens e o nome tabela.coluna.
  */
-import { cifrar, decifrar, exigirChaveMestra, pacoteCifrado } from '../../src/lib/cripto'
+import { cifrar, decifrar, pacoteCifrado } from '../../src/lib/cripto'
 
 export type AcaoDaColuna = 'cifrar' | 'apagar'
 /** `chave` é a coluna que identifica a linha no update; `reverte` diz se o `--reverter` mexe nela (ver a lista abaixo). */
@@ -34,12 +34,15 @@ export const COLUNAS_CREDENCIAL: readonly ColunaCredencial[] = [
 export const colunasParaReverter = (colunas: readonly ColunaCredencial[]): ColunaCredencial[] => colunas.filter(c => c.reverte)
 
 export const nomeDaColuna = (c: ColunaCredencial): string => `${c.tabela}.${c.coluna}`
+const falhaDeConferencia = (c: ColunaCredencial): Error => new Error(`Conferência falhou em ${nomeDaColuna(c)}; nada gravado`)
 
+/**
+ * A chave mestra é conferida uma vez, no topo de statusDoBanco e de converter (cifrar-credenciais-banco.ts), antes de ler qualquer
+ * valor: sem ela, todo pacote cairia aqui em "não abre", e não é isso que está errado.
+ */
 export function situacaoDoValor(valor: string | null): Situacao {
   if (!valor) return 'vazio'
   if (!pacoteCifrado(valor)) return 'texto-puro'
-  // Sem chave não dá para saber se abre: falha aqui, em vez de chamar de "não abre" um pacote que só está sem a chave.
-  exigirChaveMestra()
   try {
     decifrar(valor)
     return 'cifrado-abre'
@@ -73,7 +76,7 @@ export function planejarAplicar(coluna: ColunaCredencial, linhas: LinhaDaColuna[
     if (situacaoDoValor(valor) !== 'texto-puro') continue
     const novo = cifrar(valor)
     // Pacote que não volta ao mesmo valor não substitui o original.
-    if (decifrar(novo).toString('utf8') !== valor) throw new Error(`Conferência falhou em ${nomeDaColuna(coluna)}; nada gravado`)
+    if (decifrar(novo).toString('utf8') !== valor) throw falhaDeConferencia(coluna)
     passos.push({ id, antigo: valor, novo })
   }
   return passos
@@ -86,7 +89,7 @@ export function planejarReverter(coluna: ColunaCredencial, linhas: LinhaDaColuna
     if (situacaoDoValor(valor) !== 'cifrado-abre') continue
     const novo = decifrar(valor as string).toString('utf8')
     // Texto que ainda parece pacote seria lido como cifrado depois: o valor guardado era um pacote dentro de outro.
-    if (pacoteCifrado(novo)) throw new Error(`Conferência falhou em ${nomeDaColuna(coluna)}; nada gravado`)
+    if (pacoteCifrado(novo)) throw falhaDeConferencia(coluna)
     passos.push({ id, antigo: valor as string, novo })
   }
   return passos
