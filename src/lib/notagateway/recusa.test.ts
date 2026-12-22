@@ -207,3 +207,39 @@ test('o campo que a recusa aponta: CEST, NCM e CFOP; IE da empresa, código sem 
   for (const m of ['209 - Rejeição: IE do emitente', '237 - Rejeição: CPF', '999 - Rejeição: Erro não catalogado', 'sem código', '']) assert.equal(campo(m), null, m)
   assert.equal(campo(null), null)
 })
+
+// O "Por quê?" com a tributação editável (#847): a tela abre a Tributação da nota, então a frase não manda para a configuração.
+const MOTIVOS_DA_CONFIGURACAO = [
+  '678 - Rejeição: CFOP', '518 - Rejeição: CFOP', 'Código: CFOP001\r\nDescrição: x', 'Código: GW3331\r\nDescrição: x',
+  'Código: GW0901\r\nDescrição: x', 'Código: GW3332\r\nDescrição: x', 'Código: GW3333\r\nDescrição: x',
+]
+
+test('com a tributação editável, o "Por quê?" de CFOP e de imposto fala da nota e não da configuração (#847)', () => {
+  for (const motivo of MOTIVOS_DA_CONFIGURACAO) {
+    const frase = fraseDaRecusa(motivo, true)
+    assert.ok(frase, motivo)
+    assert.doesNotMatch(frase, /configura/i, motivo)
+    assert.match(frase, /\bda nota\b/, motivo)
+  }
+})
+
+test('sem a tributação editável, o "Por quê?" de CFOP e de imposto segue falando da configuração, como hoje (#847)', () => {
+  for (const motivo of MOTIVOS_DA_CONFIGURACAO) {
+    assert.match(fraseDaRecusa(motivo) ?? '', /configura/i, motivo)
+    assert.equal(fraseDaRecusa(motivo, false), fraseDaRecusa(motivo), motivo)
+  }
+})
+
+test('com a tributação editável, o "Por quê?" do código de barras (891, 892) diz que se corrige o NCM ou o CEST da nota (#847)', () => {
+  assert.match(fraseDaRecusa('891 - Rejeição: GTIN', true) ?? '', /Corrija o NCM na tributação da nota\./)
+  assert.match(fraseDaRecusa('892 - Rejeição: GTIN', true) ?? '', /Corrija o CEST na tributação da nota\./)
+  assert.equal(fraseDaRecusa('891 - Rejeição: GTIN'), 'O código de barras da moto não combina com o NCM.')
+  assert.equal(fraseDaRecusa('892 - Rejeição: GTIN', false), 'O código de barras da moto não combina com o CEST.')
+})
+
+test('com a tributação editável, o "Por quê?" dos outros códigos não muda (#847)', () => {
+  for (const motivo of ['237 - Rejeição: CPF', '806 - Rejeição: CEST', 'Código: GW7324\r\nDescrição: x', '523 - Rejeição', '209 - Rejeição: IE do emitente']) {
+    assert.equal(fraseDaRecusa(motivo, true), fraseDaRecusa(motivo), motivo)
+  }
+  assert.equal(fraseDaRecusa('999 - Rejeição: Erro não catalogado', true), null)
+})
