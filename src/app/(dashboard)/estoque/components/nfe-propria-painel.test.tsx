@@ -2268,6 +2268,19 @@ test('a edição guardada com um campo que já é o padrão de hoje: o cartão e
   assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
 })
 
+test('reabrir a recusa 678 com o CFOP editado, quem administra: a marca da aba e o selo seguem até a pessoa mudar o CFOP que foi recusado (#846, #847)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa678, { ...SO_O_ADMIN, tributacaoAnterior: EDITADA_ANTES }) }
+  const { container } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'a recusa reabre com o CFOP que foi enviado')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'o CFOP enviado e recusado ainda é o da nota')
+  assert.match(textoDa(painelDaAba(container)), /Tributação\s*Corrigir aqui/)
+
+  await digitar(entradaDe(container, 'cfop')!, '5405')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir') ?? null, null, 'mudou o CFOP recusado: a marca sai')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), /Corrigir aqui/)
+})
+
 test('vendedor reabre a recusa editada: a aba Moto mostra o valor editado, sem cartão, e o reenvio vai só com a correção (cenário 16)', async () => {
   const reenvios = registrarReenvios()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } }) }
