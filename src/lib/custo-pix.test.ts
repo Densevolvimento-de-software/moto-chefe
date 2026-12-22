@@ -119,11 +119,11 @@ test('taxaDoPix: a da conta do PIX no fluxo por conta; sem linha da conta ou for
 })
 
 test('custoDaBuscaDePix: custo igual nas contas com PIX é o de hoje; diferente tira o esperado e fica o maior custo', () => {
-  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0.002)), { esperado: 9980, taxa: 0.002, custosDiferentes: false }, 'fora do fluxo: o do grupo')
-  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0)), { esperado: null, taxa: 0, custosDiferentes: false }, 'sem custo: como hoje')
-  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, {}, [])), { esperado: 9950, taxa: 0.005, custosDiferentes: false }, 'no fluxo sem conta com PIX: o do grupo')
-  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0.002, n: 0 }, [0.002, 0.002])), { esperado: 9980, taxa: 0.002, custosDiferentes: false }, 'a conta com "Não" não conta')
-  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0, z: 0.003 }, [0.002, 0, 0.003])), { esperado: null, taxa: 0.003, custosDiferentes: true })
+  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0.002)), { esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: false }, 'fora do fluxo: o do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, foraDoFluxo(0)), { esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false }, 'sem custo: como hoje')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, {}, [])), { esperado: 9950, taxa: 0.005, custosDiferentes: false, taxaDasContas: false }, 'no fluxo sem conta com PIX: o do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0.002, n: 0 }, [0.002, 0.002])), { esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: true }, 'a conta com "Não" não conta; a taxa é das contas, não a do grupo')
+  assert.deepEqual(custoDaBuscaDePix(10000, comContas(0.005, { x: 0.002, y: 0, z: 0.003 }, [0.002, 0, 0.003])), { esperado: null, taxa: 0.003, custosDiferentes: true, taxaDasContas: true })
 })
 
 test('esperadosDoPix: o crédito de cada conta para um PIX de `valor`; só entra a que difere do esperado do grupo', () => {
@@ -133,9 +133,33 @@ test('esperadosDoPix: o crédito de cada conta para um PIX de `valor`; só entra
 })
 
 test('avisoDeCustoAlto com contas de custos diferentes: compara com o maior custo das contas', () => {
-  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.003, true),
+  const diferentes = { custosDiferentes: true, taxaDasContas: true }
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.003, diferentes),
     'Custo de 40,10% bem acima do maior custo do PIX das contas (0,30%). Confira o valor que entrou.')
-  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.003, true), null)
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.003, diferentes), null)
+})
+
+// Achado U1 do #1031: a taxa que a busca devolve nem sempre é a do grupo; o aviso nomeia de onde ela veio.
+test('avisoDeCustoAlto: a taxa das contas (iguais entre si, diferente da do grupo) é chamada de custo das contas; a do grupo, do grupo', () => {
+  const dasContas = { custosDiferentes: false, taxaDasContas: true }
+  const doGrupo = { custosDiferentes: false, taxaDasContas: false }
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.002, dasContas),
+    'Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.')
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 5990), 0.005, doGrupo),
+    'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.')
+  assert.equal(avisoDeCustoAlto(custoDoPixForcado(10000, 9980), 0.002, dasContas), null)
+})
+
+// O que o servidor devolve, fim a fim na lib: contas iguais a 0,2% com o grupo a 0,5% dão o aviso "das contas (0,20%)".
+test('busca e aviso juntos: contas "Sim" iguais a 0,2% com o grupo a 0,5% avisam com o custo das contas; fora do fluxo ou sem conta "Sim", com o do grupo', () => {
+  const aviso = (custos: CustosDoPix) => {
+    const { taxa, custosDiferentes, taxaDasContas } = custoDaBuscaDePix(10000, custos)
+    return avisoDeCustoAlto(custoDoPixForcado(10000, 5990), taxa, { custosDiferentes, taxaDasContas })
+  }
+  assert.equal(aviso(comContas(0.005, { x: 0.002, y: 0.002 }, [0.002, 0.002])),
+    'Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.')
+  assert.equal(aviso(foraDoFluxo(0.005)), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'fora do fluxo')
+  assert.equal(aviso(comContas(0.005, { n: 0 }, [])), 'Custo de 40,10% bem acima do custo do PIX do grupo (0,50%). Confira o valor que entrou.', 'sem conta "Sim"')
 })
 
 test('percentualDoBruto: pt-BR, uma a duas casas (o custo do PIX costuma ficar abaixo de 0,1%)', () => {

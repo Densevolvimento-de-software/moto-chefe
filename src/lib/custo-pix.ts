@@ -76,14 +76,16 @@ export function esperadoComTaxa(valor: number, taxa: number): number | null {
 /**
  * O que a busca de PIX do alvo devolve do custo (#634, PR8b): `esperado` é o crédito de um PIX de `valor` com o custo único das contas com PIX
  * (null sem custo); com custos diferentes não há um esperado só, e `taxa` é o maior (o que a tela compara no aviso de custo alto).
+ * `taxaDasContas` diz de onde a `taxa` veio: das contas com "Sim" (que podem ter custo diferente do grupo) ou do grupo (fora do fluxo, ou sem conta com "Sim").
  */
-export type CustoDaBusca = { esperado: number | null; taxa: number; custosDiferentes: boolean }
+export type CustoDaBusca = { esperado: number | null; taxa: number; custosDiferentes: boolean; taxaDasContas: boolean }
 
 export function custoDaBuscaDePix(valor: number, custos: CustosDoPix): CustoDaBusca {
-  const taxas = custos.comPix.length > 0 ? custos.comPix : [custos.doGrupo]
+  const taxaDasContas = custos.comPix.length > 0
+  const taxas = taxaDasContas ? custos.comPix : [custos.doGrupo]
   const custosDiferentes = new Set(taxas).size > 1
   const taxa = Math.max(...taxas)
-  return { esperado: custosDiferentes ? null : esperadoComTaxa(valor, taxa), taxa, custosDiferentes }
+  return { esperado: custosDiferentes ? null : esperadoComTaxa(valor, taxa), taxa, custosDiferentes, taxaDasContas }
 }
 
 /**
@@ -128,10 +130,10 @@ export const percentualDoBruto = (valor: number, bruto: number) =>
 // Acima disso o custo da forçada costuma ser erro de digitação no valor que entrou (decisão do Luis registrada na #92).
 const CUSTO_ALTO_NA_FORCADA = 0.01
 
-/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. `custosDiferentes`: a referência é o maior custo das contas, não o do grupo. */
-export function avisoDeCustoAlto(custo: CustoDoPix, taxa: number, custosDiferentes = false): string | null {
+/** Aviso (não bloqueia) quando o custo da forçada de PIX passa de 1% do que o pagamento esperava. `busca` diz de onde veio a taxa: o maior custo das contas, o das contas (iguais entre si) ou o do grupo, a referência que o aviso nomeia. */
+export function avisoDeCustoAlto(custo: CustoDoPix, taxa: number, busca: Pick<CustoDaBusca, 'custosDiferentes' | 'taxaDasContas'> = { custosDiferentes: false, taxaDasContas: false }): string | null {
   if (custo.custoPixTaxa <= CUSTO_ALTO_NA_FORCADA) return null
-  const referencia = custosDiferentes ? 'maior custo do PIX das contas' : 'custo do PIX do grupo'
+  const referencia = busca.custosDiferentes ? 'maior custo do PIX das contas' : busca.taxaDasContas ? 'custo do PIX das contas' : 'custo do PIX do grupo'
   return `Custo de ${percentualDoPix(custo.custoPixTaxa)} bem acima do ${referencia} (${percentualDoPix(taxa)}). Confira o valor que entrou.`
 }
 

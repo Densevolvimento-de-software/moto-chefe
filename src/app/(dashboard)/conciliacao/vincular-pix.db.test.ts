@@ -565,16 +565,16 @@ test('busca no fluxo: o que volta à tela é o de hoje quando as contas com PIX 
   await custoDoGrupo(a.grupoId, 0.005)
   await noFluxo(a)
   usuario = await sessao(a, 'aux_adm')
-  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes] }
-  assert.deepEqual(await resumo(), [9950, 0.005, false], 'nenhuma conta com PIX: o custo do grupo, como hoje')
+  const resumo = async () => { const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000); return [r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas] }
+  assert.deepEqual(await resumo(), [9950, 0.005, false, false], 'nenhuma conta com PIX: o custo do grupo, como hoje')
   await contaComCusto(a, '0.002')
   await contaComCusto(a, '0.003', { pix: false })
   await contaComCusto(a, '0', { pix: false })
-  assert.deepEqual(await resumo(), [9980, 0.002, false], 'o custo da única conta com PIX; as contas com "Não" não contam')
+  assert.deepEqual(await resumo(), [9980, 0.002, false, true], 'o custo da única conta com PIX (0,2%, não o 0,5% do grupo); as contas com "Não" não contam')
   await contaComCusto(a, '0.004', { ausenteDesde: new Date('2026-12-10T12:00:00Z') })
-  assert.deepEqual(await resumo(), [9980, 0.002, false], 'a conta sumida ainda com "Sim" não decide: nem tira o esperado único nem entra no maior custo')
+  assert.deepEqual(await resumo(), [9980, 0.002, false, true], 'a conta sumida ainda com "Sim" não decide: nem tira o esperado único nem entra no maior custo')
   await contaComCusto(a, '0.001')
-  assert.deepEqual(await resumo(), [null, 0.002, true], 'contas com PIX de custo diferente: sem esperado único, e o maior custo')
+  assert.deepEqual(await resumo(), [null, 0.002, true, true], 'contas com PIX de custo diferente: sem esperado único, e o maior custo')
 })
 
 test('busca no fluxo: a mesma conta do mcp.ai na Conta B não muda o esperado, e o alvo de fora do grupo ativo não lista PIX', async () => {
@@ -588,7 +588,7 @@ test('busca no fluxo: a mesma conta do mcp.ai na Conta B não muda o esperado, e
   const deA = await pixDaConta(a.grupoId, x, 9980)
   usuario = await sessao(a, 'aux_adm')
   const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
-  assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, idsDe(r.pix)], [9980, 0.002, false, [deA]])
+  assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas, idsDe(r.pix)], [9980, 0.002, false, true, [deA]])
   assert.ok(!idsDe(r.pix).includes(deB))
   for (const alvo of [{ tipo: 'moto', id: b.alvos.moto }, { tipo: 'os', id: randomUUID() }] as AlvoConciliacao[]) {
     const fora = await actions.buscarPixParaOAlvo(alvo, 10000)
@@ -607,6 +607,6 @@ test('busca fora do fluxo (chave desligada, grupo não convertido ou sem URL pr�
     const doGrupo = await pixDaConta(a.grupoId, x, 9950)
     await pixDaConta(a.grupoId, x, 9980)
     const r = await actions.buscarPixParaOAlvo(ALVO_DA_BUSCA(a), 10000)
-    assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, idsDe(r.pix)], [9950, 0.005, false, [doGrupo]], `sem ${tira}`)
+    assert.deepEqual([r.esperado, r.taxa, r.custosDiferentes, r.taxaDasContas, idsDe(r.pix)], [9950, 0.005, false, false, [doGrupo]], `sem ${tira}`)
   }
 })

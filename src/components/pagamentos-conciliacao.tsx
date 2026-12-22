@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { ChevronDown, Loader2, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PAGAMENTO_PIX, baseDaForcada, estornosDosPagamentos, matchPagamentos, pixDaForcada, precisaConciliar, type EstornoDoAlvo, type PgtoOS } from '@/lib/conciliacao-status'
-import { avisoDeCustoAlto, coberturaComEstaVenda, custoDaForcadaQueConta, esperadoComTaxa, percentualDoPix, textoDoCustoDaForcada, type CoberturaDaVenda, type CustoDoPix } from '@/lib/custo-pix'
+import { avisoDeCustoAlto, coberturaComEstaVenda, custoDaForcadaQueConta, esperadoComTaxa, percentualDoPix, textoDoCustoDaForcada, type CoberturaDaVenda, type CustoDaBusca, type CustoDoPix } from '@/lib/custo-pix'
 import { formatarNumeroBR, parseNumeroBR } from '@/lib/numero-br'
 import { nomeOperadora } from '@/lib/operadoras'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
@@ -108,7 +108,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
   const [candidatosPix, setCandidatosPix] = useState<PixLivre[]>([])
   const [buscaLoading, setBuscaLoading] = useState(false)
   // Só para PIX: o valor esperado no banco (sem o custo do PIX; sem ele se as contas têm custos diferentes, #634) e se o alvo é do grupo ativo.
-  const [contextoPix, setContextoPix] = useState<{ esperado: number | null; taxa: number; custosDiferentes: boolean; noGrupoAtivo: boolean } | null>(null)
+  const [contextoPix, setContextoPix] = useState<{ esperado: number | null; taxa: number; custosDiferentes: boolean; taxaDasContas: boolean; noGrupoAtivo: boolean } | null>(null)
   const [vinculando, setVinculando]     = useState(false)
 
   const [buscaLivre, setBuscaLivre]         = useState('')
@@ -157,11 +157,11 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
       if (ehPix) {
         // PIX entra pela maquininha Mercado Pago (#51) ou pelo banco (#90): procura nas duas. Fora do grupo ativo
         // nenhuma lista: o servidor não vincula o alvo de outro grupo.
-        const [maquininha, { esperado, taxa, custosDiferentes, noGrupoAtivo, pix }] = await Promise.all([
+        const [maquininha, { esperado, taxa, custosDiferentes, taxaDasContas, noGrupoAtivo, pix }] = await Promise.all([
           buscarConciliacoesPorValor(valor, 'pix', alvo),
           buscarPixParaOAlvo(alvo, valor),
         ])
-        setContextoPix({ esperado, taxa, custosDiferentes, noGrupoAtivo })
+        setContextoPix({ esperado, taxa, custosDiferentes, taxaDasContas, noGrupoAtivo })
         setCandidatos(noGrupoAtivo ? maquininha : [])
         setCandidatosPix(pix)
       } else {
@@ -441,7 +441,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
                 <div className="space-y-3 border-t border-border p-3">
                   {forcandoIdx === i ? (
                     <FormularioDoForcado
-                      p={p} i={i} coberto={coberto} taxa={contextoPix?.taxa ?? 0} custosDiferentes={contextoPix?.custosDiferentes ?? false} custoQueConta={custo => (dados.cobertura?.pixDoPedido ?? 0) > 0 ? textoDoCusto(custo) : null} motivo={motivo} onMotivo={setMotivo} recebido={recebido} onRecebido={setRecebido}
+                      p={p} i={i} coberto={coberto} taxa={contextoPix?.taxa ?? 0} origemDaTaxa={{ custosDiferentes: contextoPix?.custosDiferentes ?? false, taxaDasContas: contextoPix?.taxaDasContas ?? false }} custoQueConta={custo => (dados.cobertura?.pixDoPedido ?? 0) > 0 ? textoDoCusto(custo) : null} motivo={motivo} onMotivo={setMotivo} recebido={recebido} onRecebido={setRecebido}
                       salvando={salvando} onCancelar={() => setForcandoIdx(null)} onConfirmar={forcar}
                     />
                   ) : (
@@ -530,10 +530,10 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
 }
 
 // O formulário do Forçar: motivo para todos; para PIX, também o valor que entrou e a conta do custo (#92).
-function FormularioDoForcado({ p, i, coberto, taxa, custosDiferentes, custoQueConta, motivo, onMotivo, recebido, onRecebido, salvando, onCancelar, onConfirmar }: {
+function FormularioDoForcado({ p, i, coberto, taxa, origemDaTaxa, custoQueConta, motivo, onMotivo, recebido, onRecebido, salvando, onCancelar, onConfirmar }: {
   p: PgtoOS; i: number; coberto: number
-  /** O custo do PIX que a busca devolveu (o do grupo ou o das contas que o têm igual); com `custosDiferentes`, o maior custo das contas. */
-  taxa: number; custosDiferentes: boolean
+  /** O custo do PIX que a busca devolveu (o do grupo ou o das contas que o têm igual); com `custosDiferentes`, o maior custo das contas. `origemDaTaxa` diz qual deles, para o aviso nomeá-lo. */
+  taxa: number; origemDaTaxa: Pick<CustoDaBusca, 'custosDiferentes' | 'taxaDasContas'>
   /** Com PIX com custo no pedido: quanto do custo desta forçada conta no líquido (decisão 11 do Luis, #93). */
   custoQueConta: (custoPix: number) => string | null
   motivo: string; onMotivo: (v: string) => void
@@ -543,7 +543,7 @@ function FormularioDoForcado({ p, i, coberto, taxa, custosDiferentes, custoQueCo
   const ehPix = PAGAMENTO_PIX.has(p.tipo)
   const pixForcado = ehPix ? pixDaForcada(p.valor, { valorRecebido: parseNumeroBR(recebido), coberto }) : null
   const podeConfirmar = motivo.trim().length >= 3 && typeof pixForcado !== 'string'
-  const avisoCusto = pixForcado && typeof pixForcado !== 'string' ? avisoDeCustoAlto(pixForcado, taxa, custosDiferentes) : null
+  const avisoCusto = pixForcado && typeof pixForcado !== 'string' ? avisoDeCustoAlto(pixForcado, taxa, origemDaTaxa) : null
   const textoCusto = pixForcado && typeof pixForcado !== 'string' ? custoQueConta(pixForcado.custoPix) : null
   const confirmar = () => onConfirmar(pixForcado && typeof pixForcado !== 'string' ? pixForcado.valorBruto : undefined)
   return (
