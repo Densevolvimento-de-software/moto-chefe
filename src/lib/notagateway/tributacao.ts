@@ -49,8 +49,11 @@ export function origemDeSaida(origemEntrada: string | null | undefined): string 
 /** O que a escolha lê da venda: o destino (UF do emitente e do comprador) e a ficha da moto. */
 export type VendaParaTributar = VendaParaDifal & { moto: Pick<DadosVendaMoto['moto'], 'ncm' | 'cest' | 'origem'> }
 
-export function tributacaoDaNota(venda: VendaParaTributar, regra: RegraSaida): TributacaoNota {
-  const interestadual = ehInterestadual(venda)
+/**
+ * A tributação da nota para um destino dado, sem olhar a UF do comprador. A tela da recusa escolhe o destino do comprador
+ * em correção (#847); a nota sai sempre por `tributacaoDaNota`, que usa o destino da venda gravada.
+ */
+export function tributacaoPorDestino(venda: Pick<VendaParaTributar, 'moto'>, regra: RegraSaida, interestadual: boolean): TributacaoNota {
   return {
     naturezaOperacao: regra.naturezaOperacao,
     cfop: interestadual ? regra.cfopInterestadual : regra.cfopInterno,
@@ -94,3 +97,6 @@ export function tributosAproximados(valor: number, federal: number | undefined, 
     valorTotal: centavos(valorFederal + valorEstadual),
   }
 }
+
+export const tributacaoDaNota = (venda: VendaParaTributar, regra: RegraSaida): TributacaoNota =>
+  tributacaoPorDestino(venda, regra, ehInterestadual(venda))
