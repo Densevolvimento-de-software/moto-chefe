@@ -576,7 +576,8 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, obr
 }) {
   const padrao = tributacao.padrao[campo]
   const digitado = edicao.digitado[campo]
-  // O que a nota leva quando a pessoa não digitou: o CST do IBS/CBS que a troca da classificação esvaziou não é o da regra.
+  // O que a nota leva quando a pessoa não digitou: o da conferência (`lerRascunho`), que pode diferir do padrão, como o CST do IBS/CBS
+  // que a troca da classificação esvaziou. Vale para todo campo, não só o CST.
   const valor = digitado ?? edicao.leitura.edicao?.[campo] ?? padrao
   const erro = edicao.leitura.erros[campo]
   const mudou = edicao.leitura.mudados.some(m => m.campo === campo)
