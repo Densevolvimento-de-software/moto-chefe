@@ -32,8 +32,7 @@ export type ContaBancaria = {
 export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string | null }
 
 type ResultadoSaldos =
-  // `porConta`, só no fluxo por conta: o bloco à parte é "de outro titular" (pode ter CPF), não "de outro CNPJ". Fora dele o campo nem existe: o resultado é o de antes.
-  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[]; porConta?: true }
+  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
   | { ok: false; erro: string }
 
 /**
@@ -804,7 +803,7 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
-    return { ok: true, contas, contasDeOutroCnpj: contasDeOutroCnpjLidas, ...(porConta && { porConta: true as const }) }
+    return { ok: true, contas, contasDeOutroCnpj: contasDeOutroCnpjLidas }
   } catch (e) {
     logTempo({ origem: 'bancos', etapa: 'falhou', total_ms: decorrido(t0), erro: e instanceof Error ? e.name : 'desconhecido' })
     if (e instanceof Error && e.name === 'TimeoutError') {

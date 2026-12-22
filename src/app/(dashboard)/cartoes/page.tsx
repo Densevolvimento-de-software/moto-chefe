@@ -148,7 +148,7 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
       {resultado.cartoes.length > 0 && <GradeDeCartoes cartoes={resultado.cartoes} ativo={conta.accountId} />}
       {resultado.cartoesDeOutroTitular.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Cartões de outro titular</h2>
+          <h2 className="text-sm font-medium text-muted-foreground">Cartões de outro CNPJ</h2>
           <GradeDeCartoes cartoes={resultado.cartoesDeOutroTitular} ativo={conta.accountId} />
         </section>
       )}

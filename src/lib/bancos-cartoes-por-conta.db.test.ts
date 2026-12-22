@@ -1,16 +1,19 @@
 // Bancos e Cartões do grupo convertido (#634, PR7): mostram a lista AO VIVO da URL própria do grupo, de qualquer titular e sem titular, menos o titular que é
 // loja de outra Rede; as respostas de PIX e Despesas não filtram. Fora do fluxo (chave desligada, sem conversão, sem URL própria) a tela segue como hoje.
 // Só o mcp.ai é falso (fetch); a chave, a conversão, as linhas guardadas e o titular de outra Rede rodam no Postgres descartável. O teste chama as mesmas
-// funções que as páginas chamam (`saldosDaTelaBancos`, `faturasDaTelaCartoes`).
+// funções que as páginas chamam (`saldosDaTelaBancos`, `faturasDaTelaCartoes`); só o título dos blocos à parte é conferido na página renderizada.
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import type { ReactElement } from 'react'
+import { prerender } from 'react-dom/static'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearGrupo as semearGrupoNaConta } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { instalarMcpaiFalso, type CenarioMcpai } from '@/test/mcpai-falso'
 import { sessaoDe } from '@/test/sessao'
+import { textoVisivel } from '@/test/texto-visivel'
 import {
   apagarRedesDoTeste, conta, converterGrupoNaBase, novoId, semearLinha, semearRedeComAdmin, urlsAbertas as urlsAbertasDe, type Rede as RedeSemeada, type SementeDaConta,
 } from '@/test/open-finance-sync-semente'
@@ -24,6 +27,8 @@ const GLOBAL = 'https://mcp.invalido.test/global/token-global-ficticio'
 const envOriginal = process.env.MCPAI_ENDPOINT_URL
 
 let cookieGrupo: string | undefined
+// Quem as páginas veem como usuário logado (`getUsuarioLogado`, trocado em `before`).
+let usuarioDaPagina: Record<string, unknown> = {}
 mock.module('next/headers', { namedExports: {
   cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && cookieGrupo ? { value: cookieGrupo } : undefined) }),
 } })
@@ -41,6 +46,8 @@ let execRows: typeof import('@/lib/db')['execRows']
 let schema: Schema
 let saldosDaTelaBancos: typeof import('./bancos-saldos')['saldosDaTelaBancos']
 let faturasDaTelaCartoes: typeof import('./cartoes-da-tela')['faturasDaTelaCartoes']
+let PaginaBancos: typeof import('@/app/(dashboard)/admin/bancos/page')['default']
+let PaginaCartoes: typeof import('@/app/(dashboard)/cartoes/page')['default']
 let soltarTrava: () => Promise<void>
 // Faz a conferência do titular de outra Rede lançar um erro com SQL na mensagem, como o do Drizzle; fora deste caso a leitura é a de verdade.
 let falharTitular = false
@@ -57,6 +64,16 @@ before(async () => {
   } })
   ;({ saldosDaTelaBancos } = await import('./bancos-saldos'))
   ;({ faturasDaTelaCartoes } = await import('./cartoes-da-tela'))
+  // As páginas entram depois da troca do usuário logado; o resto do `auth` e do `navigation` é o de verdade.
+  const auth = await import('@/lib/auth')
+  mock.module('@/lib/auth', { namedExports: { ...auth, getUsuarioLogado: async () => usuarioDaPagina } })
+  const navegacao = await import('next/navigation')
+  mock.module('next/navigation', { namedExports: {
+    ...navegacao, redirect: (destino: string) => { throw new Error(`redirect ${destino}`) },
+    useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams(),
+  } })
+  ;({ default: PaginaBancos } = await import('@/app/(dashboard)/admin/bancos/page'))
+  ;({ default: PaginaCartoes } = await import('@/app/(dashboard)/cartoes/page'))
   soltarTrava = await travarChaveDeTeste()
 })
 
@@ -163,7 +180,6 @@ test('E8 Bancos: corrente de titular fora do MOVA, sem titular e de CPF aparecem
   assert.deepEqual(saldosPedidos(), [propria, fora, semTitular, cpf].sort())
   // R2: a URL global (definida no teste) nunca é aberta; só a própria do grupo.
   assert.deepEqual(urlsAbertas(), [g.url])
-  assert.equal(r.porConta, true)
 })
 
 test('conta com "Não" nas duas respostas e conta nova sem linha guardada aparecem à parte; a sumida não, e nada é gravado', async () => {
@@ -356,11 +372,10 @@ for (const { rotulo, preparar, url } of FORA_DO_FLUXO) {
   })
 }
 
-test('fora do fluxo a tela não ganha o que é do fluxo novo: Bancos não marca o resultado como por conta e Cartões não traz cartão de outro titular', async () => {
+test('fora do fluxo Cartões não traz cartão de outro titular', async () => {
   const g = await rede('g')
   instalar({ contas: { BANK: [conta(novoId('propria'), { titular: g.cnpj })], CREDIT: [cartao('k-g', 'cx-1')] }, cartoes: FATURAS })
 
-  assert.equal((await bancosOk(g)).porConta, undefined)
   assert.deepEqual((await cartoesOk(g)).cartoesDeOutroTitular, [])
 })
 
@@ -452,4 +467,60 @@ test('Conta B não vê dado de A: cada grupo lê só a própria URL e as própri
   assert.deepEqual([ids(deB.contas), ids(deB.contasDeOutroCnpj)], [[], []], 'a linha de B esconde a conta dela')
   assert.deepEqual(urlsAbertas(), [b.url])
   assert.equal(JSON.stringify([deA, deB]).includes(c.cnpj), false)
+})
+
+// ─── Título dos blocos à parte, na página ────────────────────────────────────
+
+const TITULO_CONTAS = 'Contas de outro CNPJ (fora do total)'
+const TITULO_CARTOES = 'Cartões de outro CNPJ'
+const CPF_DO_SOCIO = '52998224725'
+
+/** O texto que a pessoa lê na página, com os blocos já carregados (a página espera o mcp.ai dentro do Suspense). */
+async function textoDaPagina(g: Grupo, pagina: () => Promise<ReactElement>) {
+  cookieGrupo = g.grupoId
+  usuarioDaPagina = { ...g.sessao, papeisExtras: [] }
+  const { prelude } = await prerender(await pagina())
+  return textoVisivel(await new Response(prelude).text())
+}
+const bancosNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaBancos())
+const cartoesNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaCartoes({ searchParams: Promise.resolve({}) }))
+
+test('página de Bancos, grupo no fluxo novo: o bloco à parte se chama "de outro CNPJ", mesmo com o card de um CPF', async () => {
+  const g = await convertida('g')
+  const [propria, fora, cpf] = [novoId('propria'), novoId('fora'), novoId('cpf')]
+  instalar({ contas: { BANK: [conta(propria, { titular: g.cnpj }), conta(fora, { titular: cnpjDeTeste() }), conta(cpf, { titular: CPF_DO_SOCIO })] }, saldos: [saldo(propria), saldo(fora), saldo(cpf)] })
+
+  const tela = await bancosNaTela(g)
+  assert.equal(tela.includes(TITULO_CONTAS), true)
+  assert.equal(tela.includes('CPF •••.982.247-••'), true)
+  assert.equal(/outro titular/i.test(tela), false)
+})
+
+test('página de Bancos, fora do fluxo (chave antiga, grupo sem conversão): o mesmo título "de outro CNPJ", mesmo com o card de um CPF', async () => {
+  const [fora, cpf] = [novoId('fora'), novoId('cpf')]
+  const g = await rede('g', { ids: [`cx-${fora}`, `cx-${cpf}`] })
+  await ligarLiberacao(db, CHAVE_ANTIGA, 'todos')
+  instalar({ contas: { BANK: [conta(fora, { titular: cnpjDeTeste() }), conta(cpf, { titular: CPF_DO_SOCIO })] }, saldos: [saldo(fora), saldo(cpf)] })
+
+  const tela = await bancosNaTela(g)
+  assert.equal(tela.includes(TITULO_CONTAS), true)
+  assert.equal(tela.includes('CPF •••.982.247-••'), true)
+  assert.equal(/outro titular/i.test(tela), false)
+})
+
+test('página de Cartões: no fluxo novo o bloco à parte se chama "Cartões de outro CNPJ"; fora dele o bloco não existe', async () => {
+  const contas = (g: Grupo) => ({ BANK: [naConexao(conta(novoId('c-g'), { titular: g.cnpj }), 'i-g'), naConexao(conta(novoId('c-fora'), { titular: cnpjDeTeste() }), 'i-fora')], CREDIT: [cartao('k-g', 'i-g'), cartao('k-fora', 'i-fora')] })
+
+  const dentro = await convertida('g')
+  instalar({ contas: contas(dentro), cartoes: FATURAS })
+  const telaDentro = await cartoesNaTela(dentro)
+  assert.equal(telaDentro.includes(TITULO_CARTOES), true)
+  assert.equal(/outro titular/i.test(telaDentro), false)
+  falso?.restaurar()
+
+  const fora = await rede('g')
+  instalar({ contas: contas(fora), cartoes: FATURAS })
+  const telaFora = await cartoesNaTela(fora)
+  assert.equal(telaFora.includes('Banco A'), true, 'o cartão do grupo aparece')
+  assert.equal(telaFora.includes('de outro'), false)
 })
