@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conferirEdicaoDaNota, lerEdicao } from '@/lib/notagateway/tributacao-editada'
+import { conferirEdicaoDaNota, edicaoParaGuardar, lerEdicao } from '@/lib/notagateway/tributacao-editada'
 import { lerRascunho } from './rascunho-tributacao'
 
 // Dados fictícios.
@@ -26,6 +26,8 @@ test('classificação de volta ao padrão, e igual à regra nos dois campos, nã
   assert.equal(lerRascunho({ cstIbsCbs: '000', classTribIbsCbs: '000001' }, COM_REGRA, CTX).edicao, undefined, 'igual ao padrão nos dois: o pedido é o de hoje')
 })
 
+// O CST vazio que a troca da classificação deriva não vai no pedido nem na coluna (`edicaoParaGuardar`): o servidor o põe de novo na releitura.
+// O que se prova é que o servidor guarda o que a tela pediu e que reler a guardada chega à mesma edição conferida.
 test('o pedido que a tela monta para o IBS/CBS passa pelo servidor sem mudar (mesma regra nos dois lados, #851)', () => {
   for (const rascunho of [{ classTribIbsCbs: '200001' }, { classTribIbsCbs: '200001', cstIbsCbs: '000' }, { classTribIbsCbs: '200001', cstIbsCbs: '' }, { cstIbsCbs: '200' }]) {
     const tela = lerRascunho(rascunho, COM_REGRA, CTX)
@@ -34,8 +36,18 @@ test('o pedido que a tela monta para o IBS/CBS passa pelo servidor sem mudar (me
     assert.ok(lida.ok, JSON.stringify(rascunho))
     const conferida = conferirEdicaoDaNota(COM_REGRA, lida.edicao, CTX)
     assert.ok(conferida.ok, JSON.stringify(rascunho))
-    assert.deepEqual(conferida.edicao, tela.edicao, JSON.stringify(rascunho))
+    const guardada = edicaoParaGuardar(COM_REGRA, conferida.edicao)
+    assert.deepEqual(guardada, tela.edicao, `o servidor guarda o que a tela pediu: ${JSON.stringify(rascunho)}`)
+    const relida = lerEdicao(guardada)
+    assert.ok(relida.ok, JSON.stringify(rascunho))
+    assert.deepEqual(conferirEdicaoDaNota(COM_REGRA, relida.edicao, CTX), conferida, `a releitura chega à mesma edição: ${JSON.stringify(rascunho)}`)
   }
+})
+
+test('só a classificação trocada: o pedido leva só ela, com a regra com CST ou sem (o CST vazio é derivado, #851)', () => {
+  assert.deepEqual(lerRascunho({ classTribIbsCbs: '200001' }, COM_REGRA, CTX).edicao, { classTribIbsCbs: '200001' })
+  assert.deepEqual(lerRascunho({ classTribIbsCbs: '200001' }, PADRAO, CTX).edicao, { classTribIbsCbs: '200001' }, 'regra sem CST')
+  assert.deepEqual(lerRascunho({ classTribIbsCbs: '200001', cstIbsCbs: '000' }, PADRAO, CTX).edicao, { classTribIbsCbs: '200001', cstIbsCbs: '000' }, 'regra sem CST, CST digitado: vai')
 })
 
 // Uma regra só para a tela e a coluna (#846, `edicaoParaGuardar`): o código trocado de PIS, COFINS e IPI leva a alíquota no pedido,
@@ -67,9 +79,9 @@ test('alíquota digitada num código que a nota deixa de usar não vale e não t
   assert.deepEqual(tela.edicao, { cstCofins: '09', aliquotaCofins: '' })
 })
 
-test('código de PIS e classificação do IBS/CBS trocados juntos: a alíquota do padrão vai com o código, e o CST do IBS/CBS vem vazio ou como foi digitado', () => {
+test('código de PIS e classificação do IBS/CBS trocados juntos: a alíquota do padrão vai com o código, e o CST do IBS/CBS só vai se foi digitado', () => {
   const regra = { ...COM_TRIBUTOS, cstIbsCbs: '000', classTribIbsCbs: '000001' }
   const trocados = { cstPis: '02', classTribIbsCbs: '200001' }
-  assert.deepEqual(lerRascunho(trocados, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500', cstIbsCbs: '' })
+  assert.deepEqual(lerRascunho(trocados, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500' })
   assert.deepEqual(lerRascunho({ ...trocados, cstIbsCbs: '000' }, regra, SEM_DIFAL).edicao, { ...trocados, aliquotaPis: '0.6500', cstIbsCbs: '000' }, 'igual ao da regra, mas digitado: vai')
 })
