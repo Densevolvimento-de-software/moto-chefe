@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
   aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirIbsCbs, conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
+  conferirIbsCbs, conferirTributosComCodigo, edicaoParaGuardar, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 
@@ -729,4 +729,58 @@ test('conferirEdicaoDaNota leva o IBS/CBS no fim da cadeia, sobre a edição já
   assert.deepEqual(conferirEdicaoDaNota(padrao, { cstIcms: '00', aliquotaIcms: '', classTribIbsCbs: '200001' }, { exigeDifal: false }), {
     ok: false, erro: 'Informe a alíquota do ICMS: o CST 00 pede.', campo: 'aliquotaIcms',
   })
+})
+
+// #846: o que a NF guarda para reabrir a recusa tem que passar de novo pela conferência do servidor, que reaplica a edição no reenvio do vendedor.
+
+test('edicaoParaGuardar guarda só o que difere do padrão: campo igual, em outro formato, fica de fora', () => {
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cfop: '5102', ncm: '87116010', aliquotaPis: '0.65', ibptFederal: '' }), { ncm: '87116010' })
+  assert.deepEqual(edicaoParaGuardar(PADRAO, {}), {})
+})
+
+test('edicaoParaGuardar leva a alíquota do par do código trocado, mesmo igual ao padrão: ICMS, PIS, COFINS e IPI', () => {
+  const casos: [string, Parameters<typeof edicaoParaGuardar>[0], Record<string, string>][] = [
+    ['ICMS', { ...PADRAO, aliquotaIcms: '4.00' }, { cstIcms: '00', aliquotaIcms: '4' }],
+    ['PIS', PADRAO, { cstPis: '02', aliquotaPis: '0.65' }],
+    ['COFINS', PADRAO, { cstCofins: '02', aliquotaCofins: '3' }],
+    ['IPI', PADRAO, { cstIpi: '50', aliquotaIpi: '0' }],
+  ]
+  for (const [tributo, padrao, edicao] of casos) assert.deepEqual(edicaoParaGuardar(padrao, edicao), edicao, tributo)
+})
+
+test('edicaoParaGuardar só leva a alíquota que a edição trouxe, e só com o código trocado', () => {
+  // Código igual ao da regra: a alíquota igual ao padrão não é escolha.
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '0.65' }), {})
+  // Código trocado sem alíquota na edição (um código que a aceita sem ela): não inventa uma.
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '99' }), { cstPis: '99' })
+  // Alíquota editada com o código da regra: já é uma mudança, vai como veio.
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '01', aliquotaPis: '1.65' }), { aliquotaPis: '1.65' })
+  // A alíquota de um tributo não vai pelo código de outro.
+  assert.deepEqual(edicaoParaGuardar(PADRAO, { cstPis: '02', aliquotaPis: '0.65', aliquotaCofins: '3' }), { cstPis: '02', aliquotaPis: '0.65' })
+})
+
+test('a edição guardada, relida e conferida de novo, dá a mesma nota', () => {
+  const regras = [
+    { ...PADRAO, aliquotaIcms: '4.00' },
+    PADRAO,
+  ]
+  const edicoes: Record<string, string>[] = [
+    { cstIcms: '00', aliquotaIcms: '4' },
+    { cstPis: '02', aliquotaPis: '0.65' },
+    { cstCofins: '02', aliquotaCofins: '3' },
+    { cstIpi: '50', aliquotaIpi: '0' },
+    { cstPis: '02', aliquotaPis: '0.65', cstCofins: '02', aliquotaCofins: '3', cstIpi: '50', aliquotaIpi: '0', ncm: '87116010' },
+    { cstIcms: '40', cstPis: '07', cstIpi: '' },
+  ]
+  for (const regra of regras) {
+    for (const entrada of edicoes) {
+      const padrao = padraoEditavel(regra)
+      const enviada = conferirEdicaoDaNota(padrao, aceita(entrada), SEM_DIFAL)
+      if (!enviada.ok) assert.fail(`${JSON.stringify(entrada)} devia passar no envio: ${enviada.erro}`)
+      const guardada = edicaoParaGuardar(regra, enviada.edicao)
+      const reaplicada = conferirEdicaoDaNota(padrao, aceita(guardada), SEM_DIFAL)
+      assert.ok(reaplicada.ok, `${JSON.stringify(entrada)} guardada como ${JSON.stringify(guardada)}: ${reaplicada.ok ? '' : reaplicada.erro}`)
+      assert.deepEqual(aplicarEdicao(regra, reaplicada.edicao), aplicarEdicao(regra, enviada.edicao), JSON.stringify(entrada))
+    }
+  }
 })

@@ -304,6 +304,21 @@ export function camposMudados(
 }
 
 /**
+ * A edição que a NF guarda para a recusa reabrir (#846): o que mudou em relação ao padrão (`camposMudados`) mais a alíquota de cada código
+ * trocado, mesmo igual ao padrão. É a regra que o rascunho da tela segue em `lerRascunho`: a alíquota do padrão era a do código antigo, e
+ * sem a do par a edição guardada não se basta, porque `conferirTributosComCodigo` a recusa quando o servidor a reaplica no reenvio do vendedor.
+ * `edicao` é a já conferida (`conferirEdicaoDaNota`): a alíquota do par sai só dela, um valor que já passou por `lerEdicao` e volta a passar na releitura.
+ */
+export function edicaoParaGuardar(padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao): EdicaoTributacao {
+  const guardada: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, edicao).map(m => [m.campo, m.para]))
+  for (const { cst, aliquota } of [...PARES_DE_CODIGO, ...Object.values(TRIBUTOS_COM_CODIGO)]) {
+    const doPar = edicao[aliquota]
+    if (guardada[cst] !== undefined && guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar
+  }
+  return guardada
+}
+
+/**
  * Cruza o código e a alíquota do ICMS, o que a leitura campo a campo (`lerEdicao`) não enxerga. Roda na tela e no servidor, com o
  * padrão já em texto (`padraoEditavel`) e `exigeDifal` da venda (`vendaExigeDifal`).
  * Sem edição de código nem de alíquota, a edição volta igual: a nota sai como a regra manda, inclusive CST 00 sem alíquota (só avisa).

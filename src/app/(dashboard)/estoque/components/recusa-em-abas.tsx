@@ -223,7 +223,8 @@ export function RecusaEmAbas({
         recusa={{
           faixa, abaInicial, apontadas, extra,
           tributacao: { apontada: apontados.includes('tributacao') && !tributacaoMudou, campo: campoDaRecusa(nota.motivoStatus) },
-          cartao: <CartaoDaTributacaoNoReenvio mudancas={leitura.mudados} />,
+          // O reenvio do vendedor não leva a tributação (o servidor reaplica a guardada, #846): o cartão é de quem a manda.
+          cartao: podeAdministrar ? <CartaoDaTributacaoNoReenvio mudancas={leitura.mudados} /> : null,
           rodape: tela.tipo === 'corrigir'
             ? <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">Salvar corrige também {corrigidos}.</p>
             : null,

@@ -1251,3 +1251,253 @@ test('#845, #843: código do ICMS sem alíquota (CST 40) com alíquota no pedido
     { campo: 'aliquotaIcms', de: '4.00', para: '' },
   ]])
 })
+
+// #846: a nota recusada reabre com o que foi editado. A edição mora na coluna `tributacao_editada` da NF: só os campos que o envio levou diferentes do padrão.
+type Rede = ReturnType<typeof network<Payload>>
+/** A Nota Gateway recusa o envio (4xx) sem guardar o id: o reenvio da mesma linha não o acha lá e segue. Conta os envios recusados. */
+const recusarNaNg = (net: Rede) => {
+  const recusados = { envios: 0 }
+  net.responder = (metodo, caminho) => {
+    if (metodo !== 'POST' || !caminho.endsWith('/nf-e')) return undefined
+    recusados.envios++
+    return new Response('corpo de teste', { status: 400 })
+  }
+  return recusados
+}
+const aceitarNaNg = (net: Rede) => { net.responder = undefined }
+/** A coluna de cada NF da venda, da mais antiga à mais nova. */
+const colunasDaEdicao = async (f: Cenario) =>
+  (await rows<{ tributacao_editada: unknown }>(sql`select tributacao_editada from notas_fiscais_saida where venda_id = ${f.saleId} order by criado_em, id`)).map(r => r.tributacao_editada)
+async function previaOk(f: Cenario) {
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(previa.ok, JSON.stringify(previa))
+  return previa
+}
+/** A nota da regra e da ficha da fixture, sem edição: o que sai quando nada da recusa volta. */
+const DO_PADRAO = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 }
+const SO_O_NCM_EDITADO = { ncm: CINCO.ncm }
+/** Uma NF mais nova na venda, com o `criado_em` da anterior recuado: a ordem não depende do relógio. */
+async function nfMaisNova(f: Cenario, status: string, o: { grupoId?: string; coluna?: object | null; motivo?: string } = {}) {
+  const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`update notas_fiscais_saida set criado_em = '2026-12-01T10:00:00Z' where venda_id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload, tributacao_editada)
+    values (${f.saleId}, ${numero}, ${o.grupoId ?? f.grupoId}, ${idExternoNfe(numero, 2, 'Homologacao')}, 'Homologacao', ${status}, ${o.motivo ?? null}, '{}'::jsonb,
+      ${o.coluna ? JSON.stringify(o.coluna) : null}::jsonb)`)
+}
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#846: ${papel} emite com os 5 campos editados e a nota é recusada: a coluna guarda os 5 e a prévia os devolve (cenário 1)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    network<Payload>({ status: 400, corpo: 'corpo de teste' })
+    assert.equal((await transmitir(f, CINCO)).ok, false)
+    assert.deepEqual(await colunasDaEdicao(f), [CINCO])
+    assert.deepEqual((await previaOk(f)).tributacaoAnterior, CINCO)
+  })
+}
+
+test('#846: campo igual ao padrão não vai para a coluna, só o que difere (cenário 2)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  network<Payload>({ status: 400, corpo: 'corpo de teste' })
+  assert.equal((await transmitir(f, { cfop: '5102', ncm: CINCO.ncm })).ok, false)
+  assert.deepEqual(await colunasDaEdicao(f), [SO_O_NCM_EDITADO])
+  assert.deepEqual((await previaOk(f)).tributacaoAnterior, SO_O_NCM_EDITADO)
+})
+
+test('#846: a regra corrigida depois da recusa vale nos campos não editados, e o NCM editado volta (cenário 3)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  recusarNaNg(net)
+  assert.equal((await transmitir(f, SO_O_NCM_EDITADO)).ok, false)
+  await db.execute(sql`update regras_fiscais_saida set cfop_interno = '5405' where grupo_id = ${f.grupoId}`)
+  const previa = await previaOk(f)
+  assert.deepEqual([previa.tributacaoAnterior, previa.tributacao?.padrao.cfop], [SO_O_NCM_EDITADO, '5405'])
+  aceitarNaNg(net)
+  assert.equal((await transmitir(f, previa.tributacaoAnterior)).ok, true)
+  assert.deepEqual(daNota(net.payloads[0]), { ...DO_PADRAO, cfop: '5405', ncm: CINCO.ncm })
+})
+
+const OUTRA_NF_NA_VENDA = [
+  ['uma Cancelada mais nova', (f: Cenario) => nfMaisNova(f, 'Cancelada')],
+  ['uma Descartada mais nova', (f: Cenario) => nfMaisNova(f, 'Descartada')],
+  ['a recusa gravada em Produção, com a configuração em Homologação', async (f: Cenario) => {
+    const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+    await db.execute(sql`update notas_fiscais_saida set ambiente = 'Producao', id_externo = ${idExternoNfe(numero, 1, 'Producao')} where venda_id = ${f.saleId}`)
+  }],
+] as const
+for (const [nome, preparar] of OUTRA_NF_NA_VENDA) {
+  for (const papel of ['aux_adm', 'vendedor']) {
+    test(`#846: ${nome}: a edição da recusa não volta para ${papel}, e o vendedor emite pelo padrão (cenário 4)`, async () => {
+      const f = await fixture({ chave: true })
+      user = f.user
+      const net = network<Payload>()
+      recusarNaNg(net)
+      assert.equal((await transmitir(f, CINCO)).ok, false)
+      await preparar(f)
+      user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+      assert.equal((await previaOk(f)).tributacaoAnterior, null)
+      if (papel === 'aux_adm') return
+      aceitarNaNg(net)
+      assert.equal((await transmitir(f)).ok, true)
+      assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
+    })
+  }
+}
+
+test('#846: a Denegada devolve a edição, e a tentativa nova (linha nova) a grava de novo (cenário 5)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  recusarNaNg(net)
+  assert.equal((await transmitir(f, SO_O_NCM_EDITADO)).ok, false)
+  await db.execute(sql`update notas_fiscais_saida set status = 'Denegada', motivo_status = '301 - Uso Denegado' where venda_id = ${f.saleId}`)
+  const previa = await previaOk(f)
+  assert.deepEqual(previa.tributacaoAnterior, SO_O_NCM_EDITADO)
+  aceitarNaNg(net)
+  assert.equal((await transmitir(f, previa.tributacaoAnterior)).ok, true)
+  assert.deepEqual(await colunasDaEdicao(f), [SO_O_NCM_EDITADO, SO_O_NCM_EDITADO])
+})
+
+for (const via of ['"Salvar e reenviar"', '"Tentar de novo"']) {
+  test(`#846: o vendedor reenvia por ${via} a recusa editada pela administração sem perder a edição (cenário 6)`, async () => {
+    const f = await fixture({ chave: true })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, CINCO)).ok, false)
+    user = await entrar(f, 'vendedor')
+    aceitarNaNg(net)
+    const r = via === '"Salvar e reenviar"' ? await actions.corrigirEReenviarNfAction(f.motoId, {}) : await transmitir(f)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(daNota(net.payloads[0]), { ...CINCO, origem: 2 })
+    assert.deepEqual(await colunasDaEdicao(f), [CINCO])
+  })
+}
+
+test('#846: o vendedor com a recusa editada: a forjada e o "igual ao padrão" num campo editado recusam; o igual à guardada passa (cenário 7)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  const recusados = recusarNaNg(net)
+  assert.equal((await transmitir(f, SO_O_NCM_EDITADO)).ok, false)
+  user = await entrar(f, 'vendedor')
+  assert.equal(erroDe(await transmitir(f, { ncm: '87119000' })), NEGOU_AO_VENDEDOR)
+  // Desfazer a edição é da administração: o vendedor mandar o NCM do padrão é mudar a nota de hoje.
+  assert.equal(erroDe(await transmitir(f, { ncm: '87116000' })), NEGOU_AO_VENDEDOR)
+  assert.deepEqual([recusados.envios, (await notas(f)).length, await colunasDaEdicao(f)], [1, 1, [SO_O_NCM_EDITADO]])
+  aceitarNaNg(net)
+  assert.equal((await transmitir(f, SO_O_NCM_EDITADO)).ok, true)
+  assert.equal(net.payloads[0].itens[0].ncm, CINCO.ncm)
+})
+
+for (const papel of ['aux_adm', 'vendedor']) {
+  test(`#846: chave desligada entre a recusa e o reenvio: ${papel} vê a prévia sem a edição e emite pelo padrão; a coluna grava null (cenário 8)`, async () => {
+    const f = await fixture({ chave: true })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, CINCO)).ok, false)
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    await desligarLiberacao(db, CHAVE)
+    const previa = await previaOk(f)
+    assert.deepEqual([previa.tributacao, previa.tributacaoAnterior], [null, null])
+    aceitarNaNg(net)
+    assert.equal((await transmitir(f)).ok, true)
+    assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
+    assert.deepEqual(await colunasDaEdicao(f), [null])
+  })
+}
+
+for (const papel of ['aux_adm', 'vendedor']) {
+  test(`#846: NF recusada de antes da migração (coluna nula): ${papel} reabre sem edição e reenvia como hoje (cenário 9)`, async () => {
+    const f = await fixture({ chave: true })
+    const net = network<Payload>()
+    await recusar(f)
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    assert.equal((await previaOk(f)).tributacaoAnterior, null)
+    assert.equal((await transmitir(f)).ok, true)
+    assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
+    assert.deepEqual(await colunasDaEdicao(f), [null])
+  })
+}
+
+test('#846: o admin reenvia sem edição depois da recusa editada: a nota sai pelo padrão, a coluna limpa e a reabertura seguinte vem limpa (cenário 10)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  recusarNaNg(network<Payload>())
+  assert.equal((await transmitir(f, CINCO)).ok, false)
+  assert.equal((await transmitir(f)).ok, false)
+  assert.deepEqual((await notas(f)).map(n => daNota(n.payload)), [DO_PADRAO])
+  assert.deepEqual(await colunasDaEdicao(f), [null])
+  assert.equal((await previaOk(f)).tributacaoAnterior, null)
+})
+
+test('#846: a recusa mais nova de grupo de outra Conta não vira a recusa aberta: a edição dela não volta nem é reaplicada (cenário 11)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  const net = network<Payload>()
+  await recusar(a)
+  await nfMaisNova(a, 'Negada', { grupoId: b.grupoId, coluna: { cfop: '6102' }, motivo: '539: Duplicidade de NF-e' })
+  user = a.user
+  assert.equal((await previaOk(a)).tributacaoAnterior, null)
+  user = await entrar(a, 'vendedor')
+  assert.equal((await transmitir(a)).ok, true)
+  assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
+  // A Conta B pedindo a prévia da moto da A recebe o mesmo que para moto inexistente (cenário 17 da #842).
+  user = b.user
+  assert.deepEqual(await actions.previsualizarNfePropriaAction(a.motoId), await actions.previsualizarNfePropriaAction(randomUUID()))
+})
+
+test('#846, #552: moto comprada por outro grupo da Conta: a edição grava e volta pela Conta do emissor (cenário 12)', async () => {
+  const f = await fixture()
+  const entrada = await outroGrupo(f.contaId, { chave: true })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+  user = f.user
+  network<Payload>({ status: 400, corpo: 'corpo de teste' })
+  assert.equal((await transmitir(f, SO_O_NCM_EDITADO)).ok, false)
+  assert.deepEqual(await rows(sql`select grupo_id, tributacao_editada from notas_fiscais_saida where venda_id = ${f.saleId}`),
+    [{ grupo_id: entrada.grupoId, tributacao_editada: SO_O_NCM_EDITADO }])
+  assert.deepEqual((await previaOk(f)).tributacaoAnterior, SO_O_NCM_EDITADO)
+})
+
+test('#846: coluna que a leitura não aceita mais é ignorada, com o motivo no log do servidor: a prévia vem sem edição e o vendedor emite pelo padrão (decidido no plano)', async () => {
+  const f = await fixture({ chave: true })
+  const net = network<Payload>()
+  await recusar(f)
+  await db.execute(sql`update notas_fiscais_saida set tributacao_editada = '{"ncm":"1"}'::jsonb where venda_id = ${f.saleId}`)
+  const erros = mock.method(console, 'error', () => {})
+  user = await entrar(f, 'vendedor')
+  assert.equal((await previaOk(f)).tributacaoAnterior, null)
+  assert.equal((await transmitir(f)).ok, true)
+  assert.deepEqual(daNota(net.payloads[0]), DO_PADRAO)
+  assert.ok(erros.mock.callCount() > 0, 'o motivo vai ao log do servidor')
+})
+
+// Achado do bot no PR da #846: o código trocado com a alíquota igual à da regra ("0.65" é o "0.6500" do PIS). A coluna só guardava o código, e o
+// servidor, ao reaplicá-la no reenvio do vendedor, a recusava: o código que pede alíquota, trocado sem ela, não herda a do código antigo.
+const COM_ALIQUOTA_DA_REGRA = [
+  ['PIS', { cstPis: '02', aliquotaPis: '0.65' }, 'pis', { situacaoTributaria: '02', porAliquota: { aliquota: 0.65 } }],
+  ['COFINS', { cstCofins: '02', aliquotaCofins: '3' }, 'cofins', { situacaoTributaria: '02', porAliquota: { aliquota: 3 } }],
+  ['IPI', { cstIpi: '50', aliquotaIpi: '0' }, 'ipi', { situacaoTributaria: '50', porAliquota: { aliquota: 0 } }],
+] as const
+for (const [tributo, edicao, naNota, esperado] of COM_ALIQUOTA_DA_REGRA) {
+  test(`#846: ${tributo} com o código trocado e a alíquota igual à da regra: a coluna guarda a alíquota do par, e o vendedor reenvia a recusa sem ser barrado (achado do bot)`, async () => {
+    const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, edicao)).ok, false)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+    assert.deepEqual((await previaOk(f)).tributacaoAnterior, edicao)
+    // O vendedor não manda a edição: o servidor reaplica a da coluna e a confere de novo, como a administração a enviou.
+    user = await entrar(f, 'vendedor')
+    aceitarNaNg(net)
+    const r = await transmitir(f)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(tributosDaNota(net.payloads[0])[naNota], esperado)
+    assert.deepEqual(await colunasDaEdicao(f), [edicao])
+  })
+}

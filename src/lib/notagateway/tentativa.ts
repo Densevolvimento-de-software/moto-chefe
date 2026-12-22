@@ -5,7 +5,7 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
-import type { AlteracaoDaNota } from '@/lib/notagateway/tributacao-editada'
+import type { AlteracaoDaNota, EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -46,16 +46,18 @@ export async function escolherTentativa(
  * Grava o envio: linha nova, ou a linha recusada volta a "Enviando" com o payload
  * novo. O número da nota fica; o motivo da recusa anterior está no log
  * nf_emitida daquele envio. Só reaproveita linha recusada do mesmo grupo.
+ * `tributacaoEditada`: o que este envio levou diferente do padrão, com a alíquota de cada código trocado (#846). O reenvio sempre a regrava:
+ * ausente ou nula limpa a do envio anterior.
  */
 export async function gravarEnvio(
   tx: Executor,
   tentativa: Tentativa,
-  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string },
+  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string; tributacaoEditada?: EdicaoTributacao | null },
 ): Promise<string> {
   if (!tentativa.notaId) {
     const [nova] = await tx.insert(notasFiscaisSaida).values({
       vendaId: v.vendaId, vendaNumero: v.vendaNumero, grupoId: v.grupoId, cnpjGrupoId: v.cnpjGrupoId, idExterno: tentativa.idExterno, ambiente: v.ambiente,
-      status: 'Enviando', payload: v.payload, emitidaPor: v.emitidaPor,
+      status: 'Enviando', payload: v.payload, emitidaPor: v.emitidaPor, tributacaoEditada: v.tributacaoEditada ?? null,
     }).returning({ id: notasFiscaisSaida.id })
     return nova.id
   }
@@ -72,7 +74,7 @@ export async function gravarEnvio(
   if (!anterior) throw new RecusaUsuario('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
   const [reenvio] = await tx.update(notasFiscaisSaida)
     .set({
-      status: 'Enviando', motivoStatus: null, payload: v.payload, emitidaPor: v.emitidaPor,
+      status: 'Enviando', motivoStatus: null, payload: v.payload, emitidaPor: v.emitidaPor, tributacaoEditada: v.tributacaoEditada ?? null,
       chave: null, protocolo: null, linkDanfe: null, linkXml: null, dataAutorizacao: null,
       atualizadoEm: sql`now()` as unknown as Date,
     })

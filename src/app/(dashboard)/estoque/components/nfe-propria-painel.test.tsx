@@ -38,6 +38,7 @@ const preview: Extract<PreviaNfe, { ok: true }> = {
   renaveOrigem: {},
   transporteAnterior: null,
   observacaoAnterior: null,
+  tributacaoAnterior: null,
   certificadoBateria: true,
   resumo: {
     cliente: { nome: 'Comprador de teste', documento: '35281765043', endereco: 'Rua de teste, 10', email: null },
@@ -2224,6 +2225,143 @@ test('chave ligada, reenvio com a tributação editada e a nota volta recusada: 
   assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
   await click(/^Salvar e reenviar/)
   assert.deepEqual(reenvios[1][7], { ncm: '87116010' }, 'a edição da tributação sobrevive à releitura')
+})
+
+// ─── #846: a nota recusada reabre com a tributação que foi editada ─────────────────────────────────────────────────────
+// O servidor devolve `tributacaoAnterior` (a edição guardada na recusa em aberto); a abertura a põe no rascunho, uma vez.
+const EDITADA_ANTES = { cfop: '6102' }
+const cartaoDaRecusa = (container: Element) => container.querySelector('[aria-label="Tributação alterada nesta nota"]')
+
+test('reabrir a recusa editada, quem administra: a aba Moto mostra o valor editado, o cartão diz "vai junto no reenvio" e "Salvar e reenviar" o leva (cenário 13)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: EDITADA_ANTES }) }
+  const { container, click } = await abrirPainel()
+  assert.match(cartaoDaRecusa(container)?.textContent ?? '', /vai junto no reenvio/)
+  assert.match(cartaoDaRecusa(container)?.textContent ?? '', /CFOP:\s*5102\s*→\s*mudou para\s*6102/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'o campo do CFOP, que quem administra edita na recusa (#847), vem com o editado')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 8)
+  assert.deepEqual(reenvios[0][7], EDITADA_ANTES)
+})
+
+test('reabrir a recusa editada, ir à conferência e desfazer: o cartão some e o envio sai sem o argumento da tributação (cenário 14)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(duplicidade(), { tributacaoAnterior: EDITADA_ANTES }) }
+  const { container, click } = await abrirPainel()
+  await click(/^Reenviar/)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /CFOP:\s*5102\s*→\s*mudou para\s*6102/)
+  await click(/^Desfazer CFOP$/)
+  assert.equal(cartaoDoQueMudou(container), null)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0], ENVIO_DE_HOJE)
+})
+
+test('a edição guardada com um campo que já é o padrão de hoje: o cartão e o reenvio levam só o que ainda difere (cenário 15)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: { cfop: '5102', ncm: '87116010' } }) }
+  const { container, click } = await abrirPainel()
+  assert.match(cartaoDaRecusa(container)?.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+  assert.doesNotMatch(cartaoDaRecusa(container)?.textContent ?? '', /CFOP/)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
+})
+
+test('reabrir a recusa 678 com o CFOP editado, quem administra: a marca da aba e o selo seguem até a pessoa mudar o CFOP que foi recusado (#846, #847)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa678, { ...SO_O_ADMIN, tributacaoAnterior: EDITADA_ANTES }) }
+  const { container } = await abrirPainel()
+  assert.equal(abaAberta(container), 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '6102', 'a recusa reabre com o CFOP que foi enviado')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), 'o CFOP enviado e recusado ainda é o da nota')
+  assert.match(textoDa(painelDaAba(container)), /Tributação\s*Corrigir aqui/)
+
+  await digitar(entradaDe(container, 'cfop')!, '5405')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir') ?? null, null, 'mudou o CFOP recusado: a marca sai')
+  assert.doesNotMatch(textoDa(painelDaAba(container)), /Corrigir aqui/)
+})
+
+test('vendedor reabre a recusa editada: a aba Moto mostra o valor editado, sem cartão, e o reenvio vai só com a correção (cenário 16)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } }) }
+  const { container, click } = await abrirPainel(false)
+  assert.equal(cartaoDaRecusa(container), null)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116010')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 2, 'só a correção da IE: o servidor reaplica a edição')
+})
+
+test('vendedor volta à conferência com a recusa ainda aberta: a aba Moto mostra o valor que o servidor vai reaplicar, e o envio sai sem tributação (cenário 16)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const empresa: NotaResumo = { ...recusa478, motivoStatus: '209 - Rejeição: dado da empresa' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(empresa, { tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } }) }
+  const { container, click } = await abrirPainel(false)
+  await click(/^Reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0], ENVIO_DE_HOJE)
+})
+
+test('o reenvio volta recusado e a prévia relida traz outra edição: o que foi digitado não é sobrescrito (cenário 17, guarda)', async () => {
+  let leituras = 0
+  const reenvios: unknown[][] = []
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => { leituras++; return leituras === 1 ? comAbas() : comAbas({ tributacaoAnterior: EDITADA_ANTES }) },
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: recusa806Abas }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { reenvios.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(leituras, 2, 'a recusa do envio relê a prévia')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
+})
+
+// Achado do bot no PR da #846: quem não edita lê a tributação da prévia, não de um rascunho que só foi semeado na abertura. O servidor reaplica a
+// edição guardada da recusa em aberto, e a prévia relida (recusa nova, "Reenviar") traz a que ele vai reaplicar.
+test('vendedor reenvia, a nota volta recusada e a prévia relida traz outra edição: a aba Moto mostra a nova (achado do bot)', async () => {
+  const base = comAbas({ tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } })
+  servidorQueGravaNoReenvio(base, recusa478, [recusa806Abas], leitura => (leitura >= 2 ? { tributacaoAnterior: { ncm: '87119000' } } : {}))
+  const { container, click } = await abrirPainel(false)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116010', 'a abertura mostra a edição guardada')
+  await click(/^Salvar e reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87119000', 'a recusa nova mostra o que o servidor vai reaplicar')
+})
+
+test('vendedor reenvia, a nota volta recusada e a prévia relida vem sem edição: a aba Moto volta ao padrão (achado do bot)', async () => {
+  const base = comAbas({ tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } })
+  servidorQueGravaNoReenvio(base, recusa478, [recusa806Abas], leitura => (leitura >= 2 ? { tributacaoAnterior: null } : {}))
+  const { container, click } = await abrirPainel(false)
+  await click(/^Salvar e reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116000')
+})
+
+test('vendedor volta à conferência com "Reenviar" e a prévia lida de novo traz outra edição: a aba Moto mostra a nova (achado do bot)', async () => {
+  const empresa: NotaResumo = { ...recusa478, motivoStatus: '209 - Rejeição: dado da empresa' }
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({
+    tributacao: tributacaoDoGrupo(false), notas: [empresa], tributacaoAnterior: ++leituras === 1 ? { ncm: '87116010' } : { ncm: '87119000' },
+  }) }
+  const { container, click } = await abrirPainel(false)
+  await click(/^Reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87119000')
+})
+
+test('chave desligada, recusa reaberta: nenhum cartão e "Salvar e reenviar" manda os 7 argumentos de hoje (cenário 18, guarda)', async () => {
+  const reenvios = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [recusa478] }) }
+  const { container, click } = await abrirPainel()
+  assert.equal(cartaoDaRecusa(container), null)
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 7)
 })
 
 for (const [falha, leitura] of [
