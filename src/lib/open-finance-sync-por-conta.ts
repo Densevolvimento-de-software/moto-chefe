@@ -1,7 +1,7 @@
 // O que os syncs do Open Finance por conta têm em comum (#634): o do PIX e o de Despesas leem as respostas guardadas em open_finance_contas,
 // conta a conta, pela URL própria do grupo. Só banco e a liberação: a leitura do extrato e a gravação de cada sync ficam com ele.
 import { db } from '@/lib/db'
-import { openFinanceContas } from '@/lib/db/schema'
+import { grupos, openFinanceContas } from '@/lib/db/schema'
 import { and, eq, inArray, lte } from 'drizzle-orm'
 import type { GrupoComConta } from '@/lib/acesso-grupo'
 import { soDigitosDoc } from '@/lib/documento'
@@ -9,31 +9,48 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import type { ContaDaUrl } from '@/lib/mcpai'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
-import { linhaParaGuardar } from '@/lib/open-finance-contas'
+import { guardarLeitura, listarContasDoGrupo } from '@/lib/open-finance-contas'
 import { linhasDaLeitura } from '@/lib/open-finance-leitura'
-import type { SituacaoDaConta } from '@/lib/open-finance-por-conta'
-import { grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
+import { avisosDaLoja, podeAvisar, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-finance-por-conta'
+import { grupoConvertido, titularDeOutraRede, travasEmBoolean } from '@/lib/open-finance-respostas'
 
 /**
- * A URL PRÓPRIA do mcp.ai se o sync deste grupo lê as respostas por conta, senão null. Só com a chave ligada para o grupo, a conversão feita e a URL própria
- * (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito de hoje, sem mudar nada (L5). A URL é lida aqui, uma vez, e vai até a leitura
- * do extrato: relê-la pelo grupo cairia na global se a do grupo fosse removida no meio.
+ * O grupo lê pelo fluxo por conta: chave ligada para ele, conversão feita e URL própria gravada (a global é de outra empresa e não vale). Falta um deles e o grupo segue pelo jeito
+ * de hoje, sem mudar nada (L5). Não decifra a URL, de propósito: a página da loja decide o aviso por aqui e não pode cair porque a chave mestra não abre a URL gravada. Quem decifra
+ * é o sync (`urlDoSyncPorConta`), onde essa falha já aparece. As duas decisões saem desta regra só.
  */
-export async function urlDoSyncPorConta(grupoId: string): Promise<string | null> {
-  if (!await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) || !await grupoConvertido(db, grupoId)) return null
-  return (await credencialMcpDoGrupoPorId(grupoId))?.url ?? null
+export async function grupoNoFluxoPorConta(grupoId: string): Promise<boolean> {
+  if (!await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId) || !await grupoConvertido(db, grupoId)) return false
+  const [grupo] = await db.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+  return !!grupo?.url
 }
 
 /**
- * L1: a conta que a página ainda não leu entra na lista do grupo sem resposta (fora do PIX e de Despesas), para a loja poder ser avisada (PR6). Só insere:
- * a linha que já existe não é reaberta nem reescrita, e a Conta e o grupo vêm do servidor. Id inválido no mcp.ai não anota nada, e não derruba o sync.
+ * A URL PRÓPRIA do mcp.ai se o sync deste grupo lê as respostas por conta (`grupoNoFluxoPorConta`), senão null. A URL é lida aqui, uma vez, e vai até a leitura do extrato: relê-la
+ * pelo grupo cairia na global se a do grupo fosse removida no meio. URL gravada que não abre lança, sem expor a chave (`credencialMcpDoGrupoPorId`).
  */
-async function anotarContasNovas(grupo: GrupoComConta, novas: readonly ContaDaUrl[]) {
-  const lida = linhasDaLeitura([...novas])
+export async function urlDoSyncPorConta(grupoId: string): Promise<string | null> {
+  if (!await grupoNoFluxoPorConta(grupoId)) return null
+  return (await credencialMcpDoGrupoPorId(grupoId))?.url ?? null
+}
+
+/** De onde veio a lista ao vivo: a URL própria que o sync leu e o começo do sync. */
+type OrigemDaLista = { url: string; leituraEm: Date }
+
+/** A lista que o sync lê é a BANK (corrente e poupança): o cartão guardado não veio nela por não ser dela, e não pode ser riscado por isso. */
+const TIPOS_DA_LISTA_BANK = ['corrente', 'poupanca'] as const
+
+/**
+ * T6 (#634, PR6b): o sync grava a lista BANK que acabou de ler, pela mesma gravação da página (`guardarLeitura`): a conta nova entra sem resposta (fora do PIX e de
+ * Despesas), para a loja ser avisada; a que voltou é reaberta, com as respostas de antes; a corrente ou poupança guardada que a lista não trouxe é marcada como sumida.
+ * `leituraEm` é o começo do sync, que antecede o pedido da lista: com a hora de depois dela, uma leitura da página que começou no meio seria descartada (N2). Lista que
+ * falhou ou veio sem conta bancária não chega aqui (E21: sem a lista não dá para saber o que sumiu), e `guardarLeitura` confere que a URL ainda é a do sync. Id inválido no
+ * mcp.ai não grava nada e não derruba o sync.
+ */
+async function guardarListaDoSync(grupo: GrupoComConta, vivas: readonly ContaDaUrl[], { url, leituraEm }: OrigemDaLista) {
+  const lida = linhasDaLeitura([...vivas])
   if (lida.situacao !== 'lida') return
-  const vistaEm = new Date()
-  await db.insert(openFinanceContas).values(lida.linhas.map(l => linhaParaGuardar(grupo, l, vistaEm)))
-    .onConflictDoNothing({ target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai] })
+  await guardarLeitura({ grupoId: grupo.id, url, linhas: lida.linhas, leituraEm, tiposLidos: TIPOS_DA_LISTA_BANK })
 }
 
 /** A linha guardada de uma conta da lista ao vivo, com o que o sync decide a partir do titular. */
@@ -42,15 +59,15 @@ type ContaGuardadaDoSync = typeof openFinanceContas.$inferSelect & SituacaoDaCon
 /**
  * As linhas guardadas das contas da lista ao vivo, para o sync de uma pergunta (`pix` ou `despesa`) decidir quais lê. Só leem-se linhas deste grupo E desta Conta
  * (a mesma conta do mcp.ai pode ter linha em outro grupo). Titular de loja de outra Rede fica fora: o guardado e o que a leitura ao vivo traz agora; só é
- * conferido nas contas com "Sim" naquela pergunta (uma consulta por titular). A conta ao vivo sem linha é anotada sem resposta e não volta nesta lista.
+ * conferido nas contas com "Sim" naquela pergunta (uma consulta por titular). Antes de ler, grava a lista ao vivo (`guardarListaDoSync`): a conta nova entra na lista guardada
+ * sem resposta (fora do PIX e de Despesas), a que voltou é reaberta e a que sumiu é marcada, e só depois as linhas são lidas.
  */
-export async function contasGuardadasDoSync(grupo: GrupoComConta, vivas: readonly ContaDaUrl[], pergunta: 'pix' | 'despesa'): Promise<ContaGuardadaDoSync[]> {
+export async function contasGuardadasDoSync(grupo: GrupoComConta, vivas: readonly ContaDaUrl[], pergunta: 'pix' | 'despesa', origem: OrigemDaLista): Promise<ContaGuardadaDoSync[]> {
   if (vivas.length === 0) return []
+  await guardarListaDoSync(grupo, vivas, origem)
   const guardadas = await db.select().from(openFinanceContas).where(and(
     eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), inArray(openFinanceContas.contaMcpai, vivas.map(v => v.id)),
   ))
-  const conhecidas = new Set(guardadas.map(g => g.contaMcpai))
-  await anotarContasNovas(grupo, vivas.filter(v => !conhecidas.has(v.id)))
 
   const aoVivo = new Map(vivas.map(v => [v.id, soDigitosDoc(v.taxNumber) || null]))
   const contas: ContaGuardadaDoSync[] = []
@@ -87,4 +104,24 @@ export async function marcarContaLida(grupo: GrupoComConta, contaMcpai: string, 
     eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
     eq(openFinanceContas.contaMcpai, contaMcpai), lte(openFinanceContas.respondidoEm, inicio),
   ))
+}
+
+/**
+ * Os avisos do topo da tela da loja (PIX ou Importar do Banco), a partir da lista guardada do grupo (#634, PR6b). Só valem no fluxo novo, pela MESMA decisão do sync
+ * (`grupoNoFluxoPorConta`: chave, conversão e URL própria, sem decifrar): fora dele a conta que "não veio" ou "é nova" não muda nada na tela, e o aviso seria falso. Só leem-se linhas deste
+ * grupo E desta Conta, e só as candidatas pedem as perguntas ao banco (corrente nova, ou sumida com "Sim" nesta tela: quase sempre nenhuma). A trava de outro grupo e o titular
+ * de outra Rede entram como sim ou não: nada do outro grupo, da Rede ou da conta sai daqui (D1), só banco e final da conta do grupo.
+ */
+export async function avisosDaLojaDoGrupo(grupo: GrupoComConta, tela: TelaDaLoja): Promise<string[]> {
+  if (!await grupoNoFluxoPorConta(grupo.id)) return []
+  const candidatas = (await listarContasDoGrupo(grupo.contaId, grupo.id)).filter(c => podeAvisar(tela, c))
+  if (candidatas.length === 0) return []
+  const travas = await travasEmBoolean(grupo.contaId, grupo.id, candidatas.map(c => c.id))
+  const contas = await Promise.all(candidatas.map(async c => ({
+    ...c,
+    titularDeOutraRede: await titularDeOutraRede(db, grupo.contaId, c.titularDocumento),
+    travadaPix: travas.get(c.id)?.pix ?? false,
+    travadaDespesa: travas.get(c.id)?.despesa ?? false,
+  })))
+  return avisosDaLoja(tela, contas)
 }

@@ -231,7 +231,7 @@ async function sincronizarSaidasPorConta(grupo: GrupoComConta, modoSync: ModoSyn
   const resultado = await buscarSaidasOpenFinance(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, [], {
     url,
     escolher: vivas => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao ler as contas do grupo', async () => {
-      const guardadas = await contasGuardadasDoSync(grupo, vivas, 'despesa')
+      const guardadas = await contasGuardadasDoSync(grupo, vivas, 'despesa', { url, leituraEm: inicio })
       const janelas = janelasDeDespesas(vivas, guardadas, modoSync === 'completo')
       for (const conta of guardadas) {
         const desde = janelas.get(conta.contaMcpai)

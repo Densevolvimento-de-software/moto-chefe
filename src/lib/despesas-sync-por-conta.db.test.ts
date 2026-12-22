@@ -179,7 +179,7 @@ test('borda do fuso: o dia da saída é o de Brasília quando a data tem hora, e
   assert.deepEqual(await gravados(g), ids(x, '00h10-do-desde', 'sem-hora-do-desde'))
 })
 
-test('E18: "Não", conta nova, conta sem linha, poupança, cartão e conta que sumiu ficam fora, mesmo com o CNPJ do grupo e a linha por banco de hoje', async () => {
+test('E18: "Não", conta nova, conta sem linha, poupança da lista e conta que sumiu ficam fora, mesmo com o CNPJ do grupo e a linha por banco de hoje; o cartão guardado, que a lista não traz, não é lido nem marcado', async () => {
   const g = await rede('g')
   await converter(g)
   // A regra de hoje leria toda conta do CNPJ do grupo neste banco: a resposta é que manda.
@@ -190,17 +190,54 @@ test('E18: "Não", conta nova, conta sem linha, poupança, cartão e conta que s
   await linha(g, poupancaGuardada, sim({ tipo: 'poupanca' }))
   await linha(g, poupancaAoVivo, sim())
   await linha(g, cartao, sim({ tipo: 'cartao' }))
-  await linha(g, sumida, sim({ ausenteDesde: haDias(2) }))
+  const falta = haDias(2)
+  await linha(g, sumida, sim({ ausenteDesde: falta }))
   await linha(g, recebe, sim())
   const doGrupo = { titular: g.cnpj }
-  instalarContas([nao, nova, semLinha, poupancaGuardada, cartao, sumida, recebe].map(id => conta(id, doGrupo)).concat(conta(poupancaAoVivo, { ...doGrupo, subtype: 'SAVINGS_ACCOUNT' })))
+  // A lista do mcp.ai é quem diz o tipo (o sync o regrava): as duas poupanças vêm dela como poupança, a guardada como corrente também. O cartão e a sumida não vêm na lista BANK.
+  const viva = [nao, nova, semLinha, recebe].map(id => conta(id, doGrupo))
+  instalarContas(viva.concat([poupancaGuardada, poupancaAoVivo].map(id => conta(id, { ...doGrupo, subtype: 'SAVINGS_ACCOUNT' }))))
 
   assert.deepEqual(await sincronizar(g), { ok: true, contasPuladas: [] })
   assert.deepEqual(lidas(), [recebe])
   assert.deepEqual(await gravados(g), ids(recebe, 1))
-  // A conta que a página ainda não leu só é anotada, sem resposta (L1); o que já existia não é reaberto.
+  // A conta que a página ainda não leu é anotada, sem resposta (T6); a sumida segue sumida desde a 1ª falta, e o cartão não é marcado.
   assert.deepEqual(await linhaDa(g, semLinha), { banco: 'Banco A', tipo: 'corrente', final: '3210', titular_documento: g.cnpj, pix: false, despesa: false, respondido_em: null, ausente_desde: null, conta_id: g.contaId })
-  assert.notEqual((await linhaDa(g, sumida)).ausente_desde, null)
+  assert.equal(comoData((await linhaDa(g, sumida)).ausente_desde)?.getTime(), falta.getTime())
+  assert.equal((await linhaDa(g, cartao)).ausente_desde, null)
+})
+
+test('T6: o sync de Despesas também grava a lista do mcp.ai: anota a nova, reabre a que voltou (e a lê), marca a corrente que não veio e nunca o cartão', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [semLinha, voltou, sumiu, cartao] = [novoId('semlinha'), novoId('voltou'), novoId('sumiu'), novoId('cartao')]
+  await linha(g, voltou, sim({ ausenteDesde: haDias(2), despesaLidaEm: haDias(5), banco: 'Banco Guardado' }))
+  await linha(g, sumiu, sim())
+  await linha(g, cartao, sim({ tipo: 'cartao' }))
+  instalarContas([conta(semLinha, { titular: g.cnpj }), conta(voltou)])
+
+  await sincronizar(g)
+  assert.equal((await linhaDa(g, semLinha)).respondido_em, null)
+  const reaberta = await linhaDa(g, voltou)
+  assert.deepEqual([reaberta.ausente_desde, reaberta.despesa, reaberta.banco], [null, true, 'Banco A'])
+  assert.deepEqual(lidas(), [voltou])
+  assert.deepEqual(await gravados(g), ids(voltou, 1))
+  assert.ok(recente(comoData((await linhaDa(g, sumiu)).ausente_desde)))
+  assert.equal((await linhaDa(g, cartao)).ausente_desde, null)
+})
+
+// T6 (revê a T5 do PR5): o tipo guardado não protege a conta da leitura de hoje; a lista do mcp.ai o regrava, como a página já fazia (ver o mesmo teste do PIX).
+test('T6: poupança guardada com "Sim" que a lista traz como corrente vira corrente e é lida', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const voltouCorrente = novoId('poupanca-que-virou-corrente')
+  await linha(g, voltouCorrente, sim({ tipo: 'poupanca' }))
+  instalarContas([conta(voltouCorrente)])
+
+  await sincronizar(g)
+  assert.equal((await linhaDa(g, voltouCorrente)).tipo, 'corrente')
+  assert.deepEqual(lidas(), [voltouCorrente])
+  assert.deepEqual(await gravados(g), ids(voltouCorrente, 1))
 })
 
 test('E10: conta de titular de loja de outra Rede fica fora com "Sim" forjado no banco, e nada dela sai na resposta nem no log', async () => {
@@ -468,7 +505,7 @@ test('C1: falha do banco ao escolher as contas volta como uma frase só: a respo
   const [semLinha, recebe] = [novoId('semlinha'), novoId('recebe')]
   await linha(g, recebe, sim())
   instalarContas([conta(semLinha, { titular: g.cnpj }), conta(recebe)])
-  // O banco recusa justo a anotação da conta nova, que leva o id da conta e o titular nos parâmetros do INSERT.
+  // O banco recusa justo a gravação da conta nova na lista, que leva o id da conta e o titular nos parâmetros do INSERT.
   const desfazer = await falharInsertQuando(db, 'open_finance_contas', `new.conta_mcpai = '${semLinha}'`)
   try {
     const r = await sincronizar(g)

@@ -103,7 +103,7 @@ async function sincronizarPixPorConta(grupo: GrupoComConta, url: string): Promis
   // O início deste pedido é só o piso: cada conta lê desde a janela dela (`janelasDoPix`).
   const resultado = await buscarPixRecebidos(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, {
     url,
-    escolher: vivas => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao ler as contas do grupo', async () => janelasDoPix(vivas, await contasGuardadasDoSync(grupo, vivas, 'pix'))),
+    escolher: vivas => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao ler as contas do grupo', async () => janelasDoPix(vivas, await contasGuardadasDoSync(grupo, vivas, 'pix', { url, leituraEm: inicio }))),
     // Cada conta é gravada e marcada assim que termina: se o sync cair ou estourar o tempo na conta seguinte, o que já foi lido não se perde nem se relê.
     aoLer: (contaMcpai, transacoes) => semDetalheDoBanco(ETIQUETA_DO_LOG, 'Erro ao gravar o PIX do grupo', async () => {
       await gravarPix(grupo.id, transacoes)

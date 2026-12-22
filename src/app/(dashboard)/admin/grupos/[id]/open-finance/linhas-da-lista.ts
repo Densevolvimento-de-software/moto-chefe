@@ -6,7 +6,7 @@ import { dataEAsHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import type { TipoDaConta } from '@/lib/open-finance-leitura'
-import { estadoDaConta, type EstadoDaConta, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
+import { estadoDaConta, FRASE_CONTA_SO_NAO, soAceitaNao, type ContaDoGrupo, type EstadoDaConta, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 
 /** Com que a tela começa cada pergunta: `null` até a conta ser respondida. `custo` é o texto do campo, em % (taxa 0.008 = "0,80"). */
 export type RespostaDaTela = { despesa: boolean | null; desde: string | null; pix: boolean | null; custo: string }
@@ -17,8 +17,14 @@ export type LinhaDaTela = {
   estado: EstadoDaConta
   /** Frase no lugar das duas perguntas (poupança e cartão); `null` nas contas correntes. */
   semPerguntas: string | null
-  /** Texto de cada pergunta, sem Sim/Não nem Salvar (conta que sumiu e titular de outra Rede); `null` quando a conta recebe resposta. */
+  /** Texto de cada pergunta, sem Sim/Não nem Salvar (titular de outra Rede, e a conta que não veio já respondida "Não" nas duas); `null` quando a conta recebe resposta. */
   guardadas: { despesa: string; pix: string } | null
+  /**
+   * A conta que não veio na última leitura só aceita "Não" (`soAceitaNao`, L2) e a linha ainda tem o que responder: `frase` é o porquê, mostrado na linha; `despesa` e `pix` são a nota
+   * do "Sim" guardado de cada pergunta. A pergunta que já é "Não" numa conta respondida fica com `null` e mostra o texto fixo; na conta `semResposta` (nunca respondida) as duas perguntas
+   * ficam abertas para o "Não", sem nota. `null` nas outras contas.
+   */
+  soNao: { frase: string; semResposta: boolean; despesa: string | null; pix: string | null } | null
   /** Texto no lugar de cada pergunta que outro grupo já tem em "Sim", sem Sim/Não ("No PIX de G (Rede R)"); `null` na pergunta que segue respondível. */
   travadas: { despesa: string | null; pix: string | null }
   resposta: RespostaDaTela
@@ -35,7 +41,8 @@ function titularDaTela(documento: string | null, conhecido: TitularConhecido | u
 }
 
 const SEM_PERGUNTAS: Partial<Record<TipoDaConta, string>> = { poupanca: 'poupança fica fora', cartao: 'aparece em Cartões' }
-const NAO_ENTRA = 'Não entra'
+export const NAO_ENTRA = 'Não entra'
+const NAO_ENTRA_NAS_DUAS = { despesa: NAO_ENTRA, pix: NAO_ENTRA }
 const NENHUMA_TRAVADA: LinhaDaTela['travadas'] = { despesa: null, pix: null }
 const SEM_TRAVAS: TravasDaConta = { pix: null, despesa: null }
 
@@ -43,11 +50,17 @@ const travadaEmTexto = (onde: string, o: OutroGrupoComSim | null) => (o ? `${ond
 
 const custoDoCampo = (taxa: string) => percentualDoPix(Number(taxa)).replace('%', '')
 
-// A conta que sumiu mostra o que ficou gravado; a que nunca foi respondida não entra em nada.
-function respostasEmTexto(c: ContaGuardada): { despesa: string; pix: string } {
-  if (!c.respondidoEm) return { despesa: NAO_ENTRA, pix: NAO_ENTRA }
-  const desde = c.despesaDesde ? `Sim, desde ${dataPuraBr(c.despesaDesde)} (guardado)` : 'Sim (guardado)'
-  return { despesa: c.despesa ? desde : NAO_ENTRA, pix: c.pix ? `Sim, custo ${custoDoCampo(c.pixCustoTaxa)}% (guardado)` : NAO_ENTRA }
+// A conta que não veio só aceita "Não" (`soAceitaNao`) e tem o que responder quando nunca foi respondida (o "Não" grava a resposta: sem ela, a conta que voltasse entraria como nova) ou
+// quando ainda tem "Sim" guardado; já respondida "Não" nas duas, não há o que mudar. A nota diz o que o "Não" vai apagar, e o texto do Sim/Não some ao clicar nele.
+function soNaoDaConta(c: ContaGuardada): LinhaDaTela['soNao'] {
+  const semResposta = c.respondidoEm === null
+  if (!semResposta && !c.despesa && !c.pix) return null
+  return {
+    frase: FRASE_CONTA_SO_NAO,
+    semResposta,
+    despesa: !semResposta && c.despesa ? `Guardado: ${c.despesaDesde ? `desde ${dataPuraBr(c.despesaDesde)}` : 'desde o começo'}` : null,
+    pix: !semResposta && c.pix ? `Guardado: custo ${custoDoCampo(c.pixCustoTaxa)}%` : null,
+  }
 }
 
 // "16/12/2026 às 17h19": a hora de Brasília, com "h" entre hora e minuto.
@@ -61,9 +74,11 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
   const linhas: LinhaDaTela[] = contas.map(c => {
     const conhecido = c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined
     const trava = travasPorLinha.get(c.id) ?? SEM_TRAVAS
-    const estado = estadoDaConta({ ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null })
-    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela.
+    const situacao: ContaDoGrupo = { ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null }
+    const estado = estadoDaConta(situacao)
+    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela. Na sumida o "Não" grava mesmo na pergunta que outro grupo tem em "Sim" (`respostaDoPedido`): não há texto de trava.
     const recebeResposta = estado !== 'sumiu' && estado !== 'titular_outra_rede' && estado !== 'sem_perguntas'
+    const soNao = soAceitaNao(situacao) ? soNaoDaConta(c) : null
     return {
       id: c.id,
       rotulo: `${c.banco} · ${TIPO[c.tipo]}${c.final ? ` · final ${c.final}` : ''}`,
@@ -71,7 +86,9 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
       ...titularDaTela(c.titularDocumento, conhecido),
       estado,
       semPerguntas: estado === 'sem_perguntas' ? SEM_PERGUNTAS[c.tipo] ?? null : null,
-      guardadas: estado === 'sumiu' ? respostasEmTexto(c) : estado === 'titular_outra_rede' ? { despesa: NAO_ENTRA, pix: NAO_ENTRA } : null,
+      // A conta que não veio recebe resposta (só "Não") quando nunca foi respondida ou ainda tem "Sim" guardado; respondida "Não" nas duas, não há o que mudar.
+      guardadas: (estado === 'sumiu' && soNao === null) || estado === 'titular_outra_rede' ? NAO_ENTRA_NAS_DUAS : null,
+      soNao,
       travadas: recebeResposta ? { despesa: travadaEmTexto('Em Despesas de', trava.despesa), pix: travadaEmTexto('No PIX de', trava.pix) } : NENHUMA_TRAVADA,
       resposta: { despesa: c.respondidoEm ? c.despesa : null, desde: c.despesaDesde, pix: c.respondidoEm ? c.pix : null, custo: custoDoCampo(c.pixCustoTaxa) },
     }

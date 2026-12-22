@@ -268,11 +268,14 @@ test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no luga
     const linha = (banco: string) => celulas.find(c => c.startsWith(banco))!
     assert.match(linha('Banco Poup'), /poupança fica fora/)
     assert.match(linha('Banco Cart'), /aparece em Cartões/)
-    assert.match(linha('Banco Sumida'), /Sim, desde 01\/01\/2026 \(guardado\) Sim, custo 0,80% \(guardado\)/)
+    // A que não veio e tem "Sim" guardado só aceita "Não" (L2): a frase do porquê, a nota do guardado e o Salvar travado até o "Não".
+    assert.match(linha('Banco Sumida'), /Esta conta não veio na última leitura\. Por enquanto, só dá para responder Não\./)
+    assert.match(linha('Banco Sumida'), /Guardado: desde 01\/01\/2026/)
+    assert.match(linha('Banco Sumida'), /Guardado: custo 0,80%/)
     assert.equal(linha('Banco Alheia').split('Não entra').length - 1, 2)
-    for (const semControle of ['Banco Poup', 'Banco Cart', 'Banco Sumida', 'Banco Alheia']) assert.doesNotMatch(linha(semControle), /Salvar|Sim Não/, semControle)
-    // Só a corrente presente e da própria Rede recebe Salvar (um na tabela e outro no cartão); o selo de "nova" também some depois da resposta.
-    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 2)
+    for (const semControle of ['Banco Poup', 'Banco Cart', 'Banco Alheia']) assert.doesNotMatch(linha(semControle), /Salvar|Sim Não/, semControle)
+    // Recebem Salvar a corrente presente e da própria Rede e a que não veio e ainda tem "Sim" (um na tabela e outro no cartão cada uma); o selo de "nova" também some depois da resposta.
+    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 4)
     assert.doesNotMatch(linha('Banco Corrente'), /nova, sem resposta/)
     assert.match(await arvore(a.grupoId), /"resposta":\{"despesa":false,"desde":null,"pix":true,"custo":"0,25"\}/)
   })

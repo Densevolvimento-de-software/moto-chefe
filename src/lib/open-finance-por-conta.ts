@@ -31,6 +31,14 @@ export function estadoDaConta(c: ContaDoGrupo): EstadoDaConta {
 }
 
 /**
+ * A conta que não veio na última leitura só aceita "Não", com ou sem "Sim" guardado e tenha ou não sido respondida (L2): ler de novo não adianta se ela não voltou. Quem decide é esta
+ * função só: `respostaDoPedido` recusa o "Sim" e a tela oferece o Sim/Não com o "Sim" desabilitado, as duas pela mesma regra.
+ */
+export function soAceitaNao(c: ContaDoGrupo): boolean {
+  return estadoDaConta(c) === 'sumiu'
+}
+
+/**
  * Entra no PIX: "Sim" numa conta respondida e presente. A trava de outro grupo não entra aqui: a conta que já está
  * em dois grupos segue como hoje até a junção (#637), e a trava só barra resposta nova.
  */
@@ -139,7 +147,8 @@ export function custoDaContaDoCampo(texto: string): number | null {
 }
 
 export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
-export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
+// A conta que não veio na última leitura só aceita "Não" (L2): ler de novo não adianta se ela não voltou. A tela mostra a frase na linha; o servidor a devolve ao "Sim" forjado.
+export const FRASE_CONTA_SO_NAO = 'Esta conta não veio na última leitura. Por enquanto, só dá para responder Não.'
 // Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
 // Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
@@ -170,18 +179,20 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
  * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
- * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo; a pergunta travada
+ * se já era nula, e só se responde conta corrente e de titular da própria Rede; a que não veio na última leitura só aceita "Não" (`soAceitaNao`), que grava nas duas perguntas mesmo travadas. "Não" apaga a data e guarda o custo; na conta presente, a pergunta travada
  * por outro grupo mantém o que está guardado.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
   const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
-  const estado = estadoDaConta({ ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null })
-  if (estado === 'sumiu') return recusa(FRASE_CONTA_SUMIU)
+  const situacao: ContaDoGrupo = { ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null }
+  const estado = estadoDaConta(situacao)
   if (estado === 'titular_outra_rede' || estado === 'sem_perguntas') return recusa(FRASE_PEDIDO_INCOMPLETO)
 
   if (typeof pedido !== 'object' || pedido === null) return recusa(FRASE_PEDIDO_INCOMPLETO)
   const { despesa, despesaDesde, pix, custo } = pedido as Record<string, unknown>
   if (typeof despesa !== 'boolean' || typeof pix !== 'boolean') return recusa(FRASE_PEDIDO_INCOMPLETO)
+  const soNao = soAceitaNao(situacao)
+  if (soNao && (despesa || pix)) return recusa(FRASE_CONTA_SO_NAO)
 
   let desde: string | null = null
   if (despesa) {
@@ -195,10 +206,11 @@ export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, gru
     }
   }
 
-  // Pergunta travada por outro grupo: o "Não" que a tela manda nela é só enchimento (ela não mostra Sim/Não), e gravá-lo apagaria o "Sim" guardado da linha
-  // legado (a conta que já estava nos dois grupos). O "Sim" pedido nela já foi recusado: aqui só sobra manter o que está guardado.
-  const travadaPix = grupoComSim.pix !== null
-  const travadaDespesa = grupoComSim.despesa !== null
+  // Pergunta travada por outro grupo, na conta presente: o "Não" que a tela manda nela é só enchimento (ela não mostra Sim/Não), e gravá-lo apagaria o "Sim" guardado da linha
+  // legado (a conta que já estava nos dois grupos). O "Sim" pedido nela já foi recusado: aqui só sobra manter o que está guardado. Na conta que não veio o "Não" é uma escolha (a tela
+  // o oferece nas duas perguntas) e grava: a trava só barra o "Sim" duplicado, e manter o guardado deixaria o "Sim" sem como sair.
+  const travadaPix = !soNao && grupoComSim.pix !== null
+  const travadaDespesa = !soNao && grupoComSim.despesa !== null
   const resposta: RespostaDaConta = {
     despesa: travadaDespesa ? conta.despesa : despesa,
     despesaDesde: travadaDespesa ? conta.despesaDesde : desde,
@@ -231,16 +243,36 @@ function bancoDoAviso(c: ContaDoGrupo): string {
   return c.final ? `${c.banco}, final ${c.final}` : c.banco
 }
 
+const SEM_SITUACAO: SituacaoDaConta = { titularDeOutraRede: false, travadaPix: false, travadaDespesa: false }
+
+/** A conta como a linha guardada a traz, antes de a casca saber o titular e as travas dela. */
+export type ContaSemSituacao = Omit<ContaDoGrupo, keyof SituacaoDaConta>
+
+// A conta nova aparece nas duas telas (está fora delas até a resposta). A que sumiu só aparece onde tinha "Sim": "pararam de chegar" seria falso na outra.
+function tipoDoAviso(tela: TelaDaLoja, c: ContaDoGrupo): 'nova' | 'sumida' | null {
+  const estado = estadoDaConta(c)
+  if (estado === 'nova_sem_resposta') return 'nova'
+  if (estado === 'sumiu' && (tela === 'pix' ? c.pix : c.despesa)) return 'sumida'
+  return null
+}
+
 /**
- * Avisos do topo da tela da loja, na ordem: contas novas e, depois, as que sumiram. A nova aparece nas duas telas
- * (está fora delas até a resposta). A que sumiu só aparece onde tinha "Sim": "pararam de chegar" seria falso na outra.
- * Titular de outra Rede e conta sem perguntas nunca geram aviso.
+ * A conta pode gerar aviso nesta tela, sem olhar o titular nem as travas: é a regra de `avisosDaLoja` até onde a linha guardada alcança. A casca filtra por aqui antes de pedir ao
+ * banco o titular e as travas, que só tiram aviso (titular de outra Rede, trava de outro grupo): nunca criam.
+ */
+export function podeAvisar(tela: TelaDaLoja, c: ContaSemSituacao): boolean {
+  return tipoDoAviso(tela, { ...c, ...SEM_SITUACAO }) !== null
+}
+
+/**
+ * Avisos do topo da tela da loja, na ordem: contas novas e, depois, as que sumiram (`tipoDoAviso`). Titular de outra Rede e conta sem perguntas nunca geram aviso.
  */
 export function avisosDaLoja(tela: TelaDaLoja, contas: ContaDoGrupo[]): string[] {
-  const novas = contas.filter((c) => estadoDaConta(c) === 'nova_sem_resposta')
-  const sumidas = contas.filter((c) => estadoDaConta(c) === 'sumiu' && (tela === 'pix' ? c.pix : c.despesa))
+  const novas = contas.filter((c) => tipoDoAviso(tela, c) === 'nova')
+  const sumidas = contas.filter((c) => tipoDoAviso(tela, c) === 'sumida')
   return [
     ...novas.map((c) => `Conta nova no Open Finance, ainda sem resposta: ${bancoDoAviso(c)}. ${FRASE_DA_NOVA[tela]}`),
     ...sumidas.map((c) => `Conta do Open Finance que não veio mais: ${bancoDoAviso(c)}. ${FRASE_DA_SUMIDA[tela]}`),
   ]
 }
+
