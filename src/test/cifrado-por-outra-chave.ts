@@ -1,4 +1,4 @@
-import { cifrar } from '../lib/cripto'
+import { cifrar } from '@/lib/cripto'
 
 const OUTRA_CHAVE = 'b'.repeat(64)
 
