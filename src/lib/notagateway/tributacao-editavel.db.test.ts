@@ -639,18 +639,18 @@ test('chave ligada: "Sem IPI" tira o bloco do IPI da nota (cenário 9)', async (
   assert.equal('ipi' in payloads[0].itens[0].impostos, false)
 })
 
-test('chave ligada: IPI 53 com alíquota forjada sai sem alíquota, e IPI 50 com alíquota vazia emite só com o código (cenário 10)', async () => {
+test('chave ligada: IPI 53 com alíquota forjada e IPI 50 com alíquota vazia saem com porAliquota 0 (cenário 10)', async () => {
   const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
   user = f.user
   const { payloads } = network<Payload>()
   assert.equal((await transmitir(f, { cstIpi: '53', aliquotaIpi: '5' })).ok, true)
-  assert.deepEqual(payloads[0].itens[0].impostos.ipi, { situacaoTributaria: '53' })
+  assert.deepEqual(payloads[0].itens[0].impostos.ipi, { situacaoTributaria: '53', porAliquota: { aliquota: 0 } })
   // Uma venda para cada caso.
   const g = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
   user = g.user
   const r = await transmitir(g, { cstIpi: '50', aliquotaIpi: '' })
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.deepEqual(payloads[1].itens[0].impostos.ipi, { situacaoTributaria: '50' })
+  assert.deepEqual(payloads[1].itens[0].impostos.ipi, { situacaoTributaria: '50', porAliquota: { aliquota: 0 } })
 })
 
 test('chave ligada: código que pede alíquota trocado sem a alíquota no pedido é recusado, não herda a da regra; com a alíquota a nota sai (cenário 10b)', async () => {
@@ -1405,13 +1405,13 @@ for (const [pedido, guardadaEsperada, nota] of [
 }
 
 // #844: a alíquota vazia que o código trocado deriva (ICMS, PIS, COFINS, IPI) não vai para a coluna: a releitura a deriva de novo, e guardada ela
-// reabriria na recusa como digitada. O vendedor reenvia sem mandar a edição, e a nota sai sem alíquota, como no 1º envio.
+// reabriria na recusa como digitada. O vendedor reenvia sem mandar a edição, e a nota sai sem alíquota, como no 1º envio (o IPI, com porAliquota 0).
 for (const [nome, edicao, naNota, esperado] of [
   ['ICMS 40', { cstIcms: '40' }, (p: Payload) => icmsDaNota(p), { situacaoTributaria: '40', origem: 0 }],
   ['PIS 07 e COFINS 09', { cstPis: '07', cstCofins: '09' }, (p: Payload) => [tributosDaNota(p).pis, tributosDaNota(p).cofins], [{ situacaoTributaria: '07' }, { situacaoTributaria: '09' }]],
-  ['IPI 53', { cstIpi: '53' }, (p: Payload) => tributosDaNota(p).ipi, { situacaoTributaria: '53' }],
+  ['IPI 53', { cstIpi: '53' }, (p: Payload) => tributosDaNota(p).ipi, { situacaoTributaria: '53', porAliquota: { aliquota: 0 } }],
 ] as const) {
-  test(`#844: ${nome} sem alíquota: a coluna guarda só o código, e o vendedor reenvia a recusa com a nota sem alíquota`, async () => {
+  test(`#844: ${nome} sem alíquota: a coluna guarda só o código, e o vendedor reenvia a recusa com a nota sem alíquota (o IPI, com 0)`, async () => {
     const f = await fixture({ chave: true, regra: REGRA_COM_TRIBUTOS })
     user = f.user
     const net = network<Payload>()

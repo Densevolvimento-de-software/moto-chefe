@@ -1429,6 +1429,21 @@ test('recusa reaberta com o PIS trocado para um código sem alíquota: o "Voltar
   assert.equal(reenvios[0][7], undefined, 'o reenvio não leva tributação: a nota sai como a regra manda')
 })
 
+// #844, D2 da Etapa 6: o que o banco guarda tem ponto ("1.65", "32.5"); a tela reaberta mostra como se digita, igual à mesma sessão sem recarregar.
+test('recusa reaberta do banco com PIS e IBPT editados: os percentuais aparecem com vírgula, como na sessão que os digitou, e o reenvio leva o que foi guardado', async () => {
+  const reenvios = registrarReenvios()
+  const guardada = guardadaPeloServidor({ aliquotaPis: '1,65', ibptFederal: '32,5' })
+  assert.deepEqual(guardada, { aliquotaPis: '1.65', ibptFederal: '32.5' }, 'o servidor guarda com ponto')
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa478, { tributacaoAnterior: guardada }) }
+  const { container, click } = await abrirPainel()
+  await irParaSub(container, 'PIS/COFINS')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '1,65')
+  await irPara(container, 'Outros')
+  assert.equal(entradaDe(container, 'ibptFederal')?.value, '32,5')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(reenvios[0][7], guardada)
+})
+
 test('recusa reaberta com o ICMS trocado para um código sem alíquota: o "Voltar" do código volta ao da regra com a alíquota dela, sem erro', async () => {
   const reenvios = registrarReenvios()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComIcms00(guardadaPeloServidor({ cstIcms: '40' }, REGRA_COM_ICMS_00)) }
@@ -1452,7 +1467,7 @@ test('recusa reaberta com a alíquota do par guardada: PIS 01 com 0,65 trocado p
   const { container } = await abrirPainel()
   await irParaSub(container, 'PIS/COFINS')
   assert.equal(codigoDe(container, 'cstPis')?.value, '02')
-  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0.65', 'a alíquota que o código trocado levou, como foi guardada')
+  assert.equal(entradaDe(container, 'aliquotaPis')?.value, '0,65', 'a alíquota que o código trocado levou, como se digita')
   await irPara(container, 'Outros')
   assert.equal(codigoDe(container, 'cstIpi')?.value, '50')
   assert.equal(entradaDe(container, 'aliquotaIpi')?.value, '', 'o IPI 50 sem alíquota foi escolha: fica vazio e a tela avisa')
