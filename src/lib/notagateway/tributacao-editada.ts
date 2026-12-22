@@ -455,12 +455,12 @@ export function conferirEdicaoDaNota(
 }
 
 /**
- * CFOP que não combina com o destino da venda: só avisa, não bloqueia. Texto provisório até a #850 conferir o `idDest`.
- * `interestadual` vem da prévia, do mesmo cálculo da nota (`ehInterestadual`).
+ * CFOP que não combina com o destino da venda: só avisa, não bloqueia. `interestadual` vem da prévia, do mesmo cálculo da nota (`ehInterestadual`).
+ * Na #850 (homologação) a NG só pôs `idDest` 2 com CFOP 6 e outra UF: CFOP 5 sai interna sem o DIFAL e CFOP 6 com o mesmo estado cai na 732.
  */
 function avisosDoCfop(cfop: string, interestadual: boolean): string[] {
-  if (cfop.startsWith('5') && interestadual) return ['CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado.']
-  if (cfop.startsWith('6') && !interestadual) return ['CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado.']
+  if (cfop.startsWith('5') && interestadual) return ['CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado. A nota sai como operação interna e o DIFAL não entra nela. Confira com o contador.']
+  if (cfop.startsWith('6') && !interestadual) return ['CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado. A SEFAZ recusa a nota.']
   return []
 }
 
