@@ -182,7 +182,8 @@ function resumoDasAlteracoes(lista: unknown): string | null {
   const linhas = lista.flatMap(a => {
     if (!ehObjeto(a) || typeof a.campo !== 'string') return []
     const nome = Object.hasOwn(ROTULO_DO_CAMPO, a.campo) ? ROTULO_DO_CAMPO[a.campo as CampoEditavel] : a.campo
-    // Partiu de vazio: o campo foi preenchido nesta nota (CNPJ sem regra fiscal, #848), não trocado por outro valor.
+    // Partiu de vazio (padrão sem valor, como todos os campos da nota sem regra fiscal, #848, ou um CEST/alíquota em branco numa nota com regra):
+    // o campo foi preenchido nesta nota, não trocado por outro valor.
     const preenchido = !a.de && typeof a.para === 'string' && a.para !== ''
     return [preenchido ? `${nome} ${valor(a.campo, a.para)} (preenchido nesta nota)` : `${nome} ${valor(a.campo, a.de)} → ${valor(a.campo, a.para)}`]
   })
