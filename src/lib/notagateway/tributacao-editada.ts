@@ -126,6 +126,16 @@ export const ORIGENS: readonly (readonly [string, string])[] = [
 
 export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor === v)
 
+/**
+ * O valor como a tela o mostra: a origem com o nome e o campo vazio dito por extenso (`null` também é vazio). O cartão, a
+ * recusa e o log da NF usam esta; o log chama com o nome gravado, por isso `campo` é texto.
+ */
+export const valorParaTela = (campo: string, valor: string | null): string =>
+  campo === 'origem' ? (ORIGENS.find(([v]) => v === valor)?.[1] ?? valor ?? 'vazio') : (valor || 'vazio')
+
+/** Uma linha do registro do envio: o nome do campo (a tela do log o traduz), o padrão da regra ou da ficha e o valor que a nota levou. */
+export type AlteracaoDaNota = { campo: string; de: string | null; para: string }
+
 type Leitura = { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo?: CampoEditavel }
 type Campo = { ok: true; valor: string } | { ok: false; erro: string }
 
@@ -154,8 +164,16 @@ const lerCodigo = (tributo: TributoComCodigo) => (texto: string): Campo => {
   return { ok: false, erro: texto ? `${ROTULO_DO_CAMPO[cst]} fora da lista` : `Informe o ${ROTULO_DO_CAMPO[cst]}` }
 }
 
+/** Tamanho máximo do `natOp` (B04) no XML da NF-e: 1 a 60 caracteres (MOC 7.0). */
+const LIMITE_NATUREZA_OPERACAO = 60
+
 const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {
-  naturezaOperacao: t => (t ? { ok: true, valor: t } : { ok: false, erro: 'Informe a natureza da operação' }),
+  naturezaOperacao: t => {
+    if (!t) return { ok: false, erro: 'Informe a natureza da operação' }
+    // O texto vai cru para a nota e para o registro do envio: sem o limite, aceitaria qualquer tamanho.
+    if (t.length > LIMITE_NATUREZA_OPERACAO) return { ok: false, erro: `A natureza da operação aceita no máximo ${LIMITE_NATUREZA_OPERACAO} caracteres.` }
+    return { ok: true, valor: t }
+  },
   cfop: t => {
     const cfop = t.replace(/\D/g, '')
     if (cfop.length !== 4) return { ok: false, erro: 'CFOP precisa ter 4 números' }

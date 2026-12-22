@@ -1,6 +1,9 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, lerEdicao, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel, type EdicaoTributacao,
+  camposMudados, CAMPOS_EDITAVEIS, lerEdicao, ROTULO_DO_CAMPO, valorParaTela, type CampoEditavel, type EdicaoTributacao,
 } from '@/lib/notagateway/tributacao-editada'
+
+// Quem já importava daqui segue importando: a função mora na lib, onde o log da NF a lê também.
+export { valorParaTela }
 
 /** O que a pessoa digitou na tributação, por campo, antes de enviar. Campo ausente = a nota leva o padrão. */
 export type RascunhoDaTributacao = Partial<Record<CampoEditavel, string>>
@@ -15,10 +18,6 @@ export type LeituraDoRascunho = {
   /** O que o envio leva; ausente quando nada muda, para o pedido ser o de hoje. */
   edicao: EdicaoTributacao | undefined
 }
-
-/** O valor como a tela o mostra: a origem com o nome e o campo vazio dito por extenso. */
-export const valorParaTela = (campo: CampoEditavel, valor: string): string =>
-  campo === 'origem' ? (ORIGENS.find(([v]) => v === valor)?.[1] ?? valor) : (valor || 'vazio')
 
 /**
  * Confere o rascunho campo a campo com a mesma função do servidor (`lerEdicao`) e compara com o padrão (`camposMudados`).

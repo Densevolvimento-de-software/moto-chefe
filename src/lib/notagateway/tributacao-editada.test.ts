@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { TributacaoNota } from './tributacao'
 import {
   aplicarEdicao, avisosDaTributacao, camposMudados, CAMPOS_EDITAVEIS, CODIGOS_ICMS, CODIGOS_IPI, CODIGOS_PIS_COFINS, conferirEdicaoDaNota, conferirIcms,
-  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota,
+  conferirTributosComCodigo, ehCodigoIcms, lerEdicao, lerPercentual, ordenarCodigosIcms, ORIGENS, padraoEditavel, usoDaAliquota, valorParaTela,
 } from './tributacao-editada'
 
 // Dados fictícios.
@@ -69,6 +69,8 @@ test('lerEdicao bloqueia, com a frase e o campo, o que a nota não pode levar', 
   const casos: { entrada: Record<string, unknown>; campo: string; erro: string }[] = [
     { entrada: { naturezaOperacao: '' }, campo: 'naturezaOperacao', erro: 'Informe a natureza da operação' },
     { entrada: { naturezaOperacao: '   ' }, campo: 'naturezaOperacao', erro: 'Informe a natureza da operação' },
+    { entrada: { naturezaOperacao: 'x'.repeat(61) }, campo: 'naturezaOperacao', erro: 'A natureza da operação aceita no máximo 60 caracteres.' },
+    { entrada: { naturezaOperacao: `${'x'.repeat(60)} · homologação` }, campo: 'naturezaOperacao', erro: 'A natureza da operação aceita no máximo 60 caracteres.' },
     { entrada: { ncm: '8711600' }, campo: 'ncm', erro: 'NCM precisa ter 8 dígitos' },
     { entrada: { ncm: '871160001' }, campo: 'ncm', erro: 'NCM precisa ter 8 dígitos' },
     { entrada: { cest: '260010' }, campo: 'cest', erro: 'CEST precisa ter 7 dígitos (ou ficar vazio)' },
@@ -86,6 +88,14 @@ test('lerEdicao bloqueia, com a frase e o campo, o que a nota não pode levar', 
     const r = recusa(entrada)
     assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro, campo }, JSON.stringify(entrada))
   }
+})
+
+test('lerEdicao: a natureza da operação vai até 60 caracteres, contados depois de tirar os espaços das pontas (B04 natOp do MOC 7.0)', () => {
+  assert.deepEqual(aceita({ naturezaOperacao: 'x'.repeat(60) }), { naturezaOperacao: 'x'.repeat(60) })
+  assert.deepEqual(aceita({ naturezaOperacao: `  ${'x'.repeat(60)}  ` }), { naturezaOperacao: 'x'.repeat(60) })
+  // Acento conta como 1 caractere, como no XML.
+  assert.deepEqual(aceita({ naturezaOperacao: 'ã'.repeat(60) }), { naturezaOperacao: 'ã'.repeat(60) })
+  assert.equal(recusa({ naturezaOperacao: 'ã'.repeat(61) }).campo, 'naturezaOperacao')
 })
 
 test('lerEdicao: um campo inválido recusa o pedido inteiro, sem aceitar o que veio certo junto', () => {
@@ -574,4 +584,13 @@ test('avisosDaTributacao não avisa quando a alíquota está lá (inclusive 0) o
     assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstPis, aliquotaPis: '', cstIpi, aliquotaIpi: '' }, CONTEXTO), [], `${cstPis} ${cstIpi}`)
   }
   assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstIpi: null, aliquotaIpi: '' }, CONTEXTO), [], 'regra sem IPI')
+})
+
+test('valorParaTela: a origem com o nome, o campo vazio por extenso e o padrão nulo como vazio (#845)', () => {
+  assert.equal(valorParaTela('origem', '2'), '2 — Estrangeira, adquirida no mercado interno')
+  assert.equal(valorParaTela('origem', '9'), '9', 'código fora da tabela aparece como veio')
+  assert.equal(valorParaTela('cest', ''), 'vazio')
+  assert.equal(valorParaTela('cfop', '5102'), '5102')
+  assert.equal(valorParaTela('ncm', null), 'vazio')
+  assert.equal(valorParaTela('origem', null), 'vazio')
 })

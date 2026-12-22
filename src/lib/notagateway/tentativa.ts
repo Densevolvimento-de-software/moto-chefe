@@ -5,6 +5,7 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
+import type { AlteracaoDaNota } from '@/lib/notagateway/tributacao-editada'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -99,7 +100,7 @@ export async function gravarEnvio(
  */
 export async function registrarEnvio(
   tx: Executor,
-  envio: { usuarioId: string; grupoId: string; vendaId: string; numeroVenda: number; ambiente: Ambiente },
+  envio: { usuarioId: string; grupoId: string; vendaId: string; numeroVenda: number; ambiente: Ambiente; alteracoes?: AlteracaoDaNota[] },
   nota: { id: string; numero: string | null; status: string; motivoStatus: string | null },
 ): Promise<void> {
   await registrarAcaoSensivel({
@@ -107,6 +108,8 @@ export async function registrarEnvio(
     detalhe: {
       origem: 'mova', notaId: nota.id, vendaId: envio.vendaId, numeroVenda: envio.numeroVenda, numeroNf: nota.numero,
       ambiente: envio.ambiente, status: nota.status, motivoStatus: nota.motivoStatus,
+      // Só quando a nota levou algo diferente do padrão: o envio sem edição grava o detalhe de sempre.
+      ...(envio.alteracoes?.length ? { alteracoes: envio.alteracoes } : {}),
     },
   }, tx)
 }
