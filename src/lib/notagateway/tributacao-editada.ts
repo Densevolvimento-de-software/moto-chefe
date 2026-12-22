@@ -204,7 +204,7 @@ const lerCodigo = (tributo: TributoComCodigo) => (texto: string): Campo => {
 /** Tamanho máximo do `natOp` (B04) no XML da NF-e: 1 a 60 caracteres (MOC 7.0). */
 const LIMITE_NATUREZA_OPERACAO = 60
 
-// 3 números, como nos exemplos da doc da NG ("011"); a doc não enuncia o formato. Vazio passa: a nota vai sem CST, que a NG não exige (docs/fiscal/ng-ibscbs.md).
+// 3 números, como no único exemplo da doc da NG com CST ("011"); a doc não enuncia o formato. Vazio passa: a nota vai sem CST, que a NG não exige (docs/fiscal/ng-ibscbs.md).
 const CST_IBS_CBS = /^\d{3}$/
 const FRASE_CST_IBS_CBS = `${ROTULO_DO_CAMPO.cstIbsCbs}: use 3 números ou deixe em branco`
 const FRASE_CLASSIFICACAO_IBS_CBS_VAZIA = 'Informe a classificação tributária do IBS/CBS'
