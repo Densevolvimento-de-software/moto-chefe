@@ -19,13 +19,14 @@ const CHAVE = 'open_finance_por_conta'
 const haDias = (n: number) => new Date(Date.now() - n * 86_400_000)
 
 let db: typeof import('@/lib/db')['db']
+let execRows: typeof import('@/lib/db')['execRows']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let avisosDaLojaDoGrupo: typeof import('./open-finance-sync-por-conta')['avisosDaLojaDoGrupo']
 let urlDoSyncPorConta: typeof import('./open-finance-sync-por-conta')['urlDoSyncPorConta']
 let salvarResposta: typeof import('./open-finance-respostas')['salvarResposta']
 let soltarTrava: () => Promise<void>
 before(async () => {
-  ;({ db } = await import('@/lib/db'))
+  ;({ db, execRows } = await import('@/lib/db'))
   ;({ cifrar } = await import('@/lib/cripto'))
   ;({ avisosDaLojaDoGrupo, urlDoSyncPorConta } = await import('./open-finance-sync-por-conta'))
   ;({ salvarResposta } = await import('./open-finance-respostas'))
@@ -72,7 +73,7 @@ test('E19: conta corrente nova, sem resposta, avisa nas duas telas com banco e f
   assert.deepEqual(await avisos(g, 'pix'), [NOVA_PIX('Banco Exemplo', '1234')])
   assert.deepEqual(await avisos(g, 'despesas'), [NOVA_DESPESAS('Banco Exemplo', '1234')])
 
-  const [{ id }] = await db.execute(sql`select id from open_finance_contas where grupo_id = ${g.grupoId} and conta_mcpai = ${nova}`).then(r => (r as unknown as { rows: { id: string }[] }).rows)
+  const [{ id }] = await execRows(sql`select id from open_finance_contas where grupo_id = ${g.grupoId} and conta_mcpai = ${nova}`)
   await salvarResposta({ grupoId: g.grupoId, linhaId: id, pedido: { despesa: false, pix: false }, usuarioId: g.usuario })
   assert.deepEqual(await avisos(g, 'pix'), [])
   assert.deepEqual(await avisos(g, 'despesas'), [])
@@ -219,8 +220,8 @@ test('B1: conta que não veio com "Sim" travado por outro grupo: o "Não" grava 
   const h = await outroGrupo(g, 'h')
   await converterGrupoNaBase(db, g)
   await converterGrupoNaBase(db, h)
-  const idDe = async (grupoId: string, contaMcpai: string) => (await db.execute(sql`select id from open_finance_contas where grupo_id = ${grupoId} and conta_mcpai = ${contaMcpai}`).then(r => (r as unknown as { rows: { id: string }[] }).rows))[0].id
-  const gravado = async (id: string) => (await db.execute(sql`select pix, despesa, despesa_desde::text as despesa_desde, legado_pix, legado_despesa, respondido_por from open_finance_contas where id = ${id}`).then(r => (r as unknown as { rows: Record<string, unknown>[] }).rows))[0]
+  const idDe = async (grupoId: string, contaMcpai: string) => (await execRows(sql`select id from open_finance_contas where grupo_id = ${grupoId} and conta_mcpai = ${contaMcpai}`))[0].id as string
+  const gravado = async (id: string) => (await execRows(sql`select pix, despesa, despesa_desde::text as despesa_desde, legado_pix, legado_despesa, respondido_por from open_finance_contas where id = ${id}`))[0]
   const salvarNao = (linhaId: string) => salvarResposta({ grupoId: g.grupoId, linhaId, pedido: { despesa: false, pix: false }, usuarioId: g.usuario })
 
   const sumida = novoId('sumida-travada')
