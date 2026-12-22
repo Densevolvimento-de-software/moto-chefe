@@ -7,7 +7,7 @@ import { Plus, Trash2, Upload, FileSpreadsheet } from 'lucide-react'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import * as XLSX from 'xlsx'
 import { parseMotosInfCpl, extrairDaNfe, extrairItensDePeca, lerItensDaNfe, ehNcmDeMoto, tagNfe, type ItemPecaNfe } from '@/lib/nfe-entrada'
-import { linhaInicial, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import { escolherPeca, linhaInicial, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 import type { Conferencia } from '@/lib/entrada-pecas'
 import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
@@ -88,12 +88,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
       // Trocar a loja pode trocar a Conta: a escolha de peça do catálogo volta para a
       // sugestão desta Conta, mas quantidade, peça nova e "não dar entrada" ficam.
       setLinhasPecas(prev => notaPecas.itens.map((it, i) => {
-        const nova = linhaInicial(it, r.conferencia.sugestoes[i])
+        const nova = linhaInicial(it, r.conferencia.sugestoes[i], r.conferencia.pecas)
         const antes = prev.length === notaPecas.itens.length ? prev[i] : null
         if (!antes) return nova
         return antes.destino === 'catalogo'
           ? { ...nova, quantidade: antes.quantidade }
-          : { ...antes, pecaId: '' }
+          : { ...antes, ...escolherPeca(r.conferencia.pecas, '') }
       }))
       setLancarRepetida(false)
     })

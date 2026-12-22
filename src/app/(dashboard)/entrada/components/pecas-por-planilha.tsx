@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Download, Upload } from 'lucide-react'
 import { carregarConferenciaPlanilhaPecas, registrarEntradaPlanilhaPecas } from '../actions'
 import { lerPlanilhaPecas, linhaDaPlanilha, MODELO_PLANILHA_PECAS, type ItemPlanilhaPecas } from '@/lib/planilha-pecas'
-import { paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import { escolherPeca, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 import type { ConferenciaPlanilha } from '@/lib/entrada-pecas'
 import { cnpjValido } from '@/lib/documento'
 import { AVISO_ENTRADA_PLANILHA_DE_PECAS_NO_CD } from '@/lib/loja-cd'
@@ -44,10 +44,10 @@ export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistr
       setConferencia(r.conferencia)
       // Como no XML: a peça do catálogo volta para a sugestão desta Conta; o resto fica.
       setLinhas(prev => itens.map((it, i) => {
-        const nova = linhaDaPlanilha(it, r.conferencia.sugestoes[i])
+        const nova = linhaDaPlanilha(it, r.conferencia.sugestoes[i], r.conferencia.pecas)
         const antes = prev.length === itens.length ? prev[i] : null
         if (!antes) return nova
-        return antes.destino === 'catalogo' ? { ...nova, quantidade: antes.quantidade } : { ...antes, pecaId: '' }
+        return antes.destino === 'catalogo' ? { ...nova, quantidade: antes.quantidade } : { ...antes, ...escolherPeca(r.conferencia.pecas, '') }
       }))
       setLancarRepetida(false)
     })

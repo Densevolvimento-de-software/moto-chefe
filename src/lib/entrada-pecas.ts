@@ -14,6 +14,7 @@ import { lojaIdEhCd, podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acess
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import { cnpjValido } from '@/lib/documento'
 import { normalizarCest, normalizarNcm, origemValida } from '@/lib/nfe-fiscal'
+import { ehCfopDeRemessa } from '@/lib/nfe-entrada'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { createHash } from 'node:crypto'
 
@@ -27,7 +28,12 @@ export type LinhaEntradaPeca = {
   custoUnitario: number | null
   /** O que o XML trouxe do item (#992); só a entrada por XML grava. A planilha manda vazio e o servidor ignora. */
   fiscal?: { ncm: string; cest: string; origem: string }
-} & ({ pecaId: string } | { nova: { nome: string; valor: number } })
+  /** CFOP do item no XML (#993); remessa não muda o custo. Só a entrada por XML o usa; vazio na planilha. */
+  cfop?: string
+} & (
+  /** `valor`: preço de venda novo da peça existente; ausente = não muda. */
+  { pecaId: string; valor?: number } | { nova: { nome: string; valor: number } }
+)
 
 export type EntradaPecas = {
   lojaId: string
@@ -52,6 +58,8 @@ export async function conferirLinhasPecas(exec: Executor, lojaId: string, linhas
       erros.push(`${linha.nomeXml}: a quantidade precisa ser um número inteiro maior que zero`)
     } else if ('nova' in linha && !(linha.nova.valor > 0)) {
       erros.push(`${linha.nomeXml}: peça nova precisa de preço de venda`)
+    } else if ('pecaId' in linha && linha.valor !== undefined && !(typeof linha.valor === 'number' && Number.isFinite(linha.valor) && linha.valor > 0)) {
+      erros.push(`${linha.nomeXml}: preço de venda precisa ser maior que zero`)
     } else if ('pecaId' in linha && !(await pecaUsavelNaLoja(exec, lojaId, linha.pecaId))) {
       erros.push(`${linha.nomeXml}: peça não encontrada`)
     }
@@ -102,7 +110,8 @@ async function pecaTemNcm(exec: Executor, contaId: string, pecaId: string): Prom
 
 /**
  * Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes.
- * `comFiscal`: só a entrada por XML grava NCM, CEST e origem; a planilha não tem de onde tirá-los.
+ * `comFiscal`: só a entrada por XML grava NCM, CEST e origem e conhece o CFOP (remessa não muda o custo, #993); a planilha
+ * não tem de onde tirá-los e segue com o custo dela.
  */
 async function gravarLinhas(
   exec: Executor, contaId: string, lojaId: string, linhas: LinhaEntradaPeca[], fornecedorCnpj: string | null, comFiscal: boolean,
@@ -118,8 +127,10 @@ async function gravarLinhas(
     const fiscal = comFiscal ? fiscalParaGravar(linha.fiscal) : {}
     // CEST sem NCM não fica na peça: com o NCM desta nota fora do formato, só vale se a peça já tinha um.
     if (fiscal.cest && !fiscal.ncm && !(await pecaTemNcm(exec, contaId, pecaId))) delete fiscal.cest
+    const remessa = comFiscal && ehCfopDeRemessa(linha.cfop ?? '')
     const campos = {
-      ...(linha.custoUnitario !== null ? { custo: String(linha.custoUnitario) } : {}),
+      ...(linha.custoUnitario !== null && !remessa ? { custo: String(linha.custoUnitario) } : {}),
+      ...('valor' in linha && linha.valor !== undefined ? { valor: String(linha.valor) } : {}),
       ...fiscal,
     }
     if (Object.keys(campos).length) {
