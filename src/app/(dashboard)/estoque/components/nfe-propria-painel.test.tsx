@@ -2321,6 +2321,40 @@ test('o reenvio volta recusado e a prévia relida traz outra edição: o que foi
   assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
 })
 
+// Achado do bot no PR da #846: quem não edita lê a tributação da prévia, não de um rascunho que só foi semeado na abertura. O servidor reaplica a
+// edição guardada da recusa em aberto, e a prévia relida (recusa nova, "Reenviar") traz a que ele vai reaplicar.
+test('vendedor reenvia, a nota volta recusada e a prévia relida traz outra edição: a aba Moto mostra a nova (achado do bot)', async () => {
+  const base = comAbas({ tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } })
+  servidorQueGravaNoReenvio(base, recusa478, [recusa806Abas], leitura => (leitura >= 2 ? { tributacaoAnterior: { ncm: '87119000' } } : {}))
+  const { container, click } = await abrirPainel(false)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116010', 'a abertura mostra a edição guardada')
+  await click(/^Salvar e reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87119000', 'a recusa nova mostra o que o servidor vai reaplicar')
+})
+
+test('vendedor reenvia, a nota volta recusada e a prévia relida vem sem edição: a aba Moto volta ao padrão (achado do bot)', async () => {
+  const base = comAbas({ tributacao: tributacaoDoGrupo(false), tributacaoAnterior: { ncm: '87116010' } })
+  servidorQueGravaNoReenvio(base, recusa478, [recusa806Abas], leitura => (leitura >= 2 ? { tributacaoAnterior: null } : {}))
+  const { container, click } = await abrirPainel(false)
+  await click(/^Salvar e reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87116000')
+})
+
+test('vendedor volta à conferência com "Reenviar" e a prévia lida de novo traz outra edição: a aba Moto mostra a nova (achado do bot)', async () => {
+  const empresa: NotaResumo = { ...recusa478, motivoStatus: '209 - Rejeição: dado da empresa' }
+  let leituras = 0
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({
+    tributacao: tributacaoDoGrupo(false), notas: [empresa], tributacaoAnterior: ++leituras === 1 ? { ncm: '87116010' } : { ncm: '87119000' },
+  }) }
+  const { container, click } = await abrirPainel(false)
+  await click(/^Reenviar/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(valorDa(container, 'NCM'), '87119000')
+})
+
 test('chave desligada, recusa reaberta: nenhum cartão e "Salvar e reenviar" manda os 7 argumentos de hoje (cenário 18, guarda)', async () => {
   const reenvios = registrarReenvios()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [recusa478] }) }

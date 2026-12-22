@@ -80,7 +80,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
-  const leitura = previa?.tributacao ? lerRascunho(rascunho, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal }) : null
+  // Quem não edita lê a tributação da prévia, derivada a cada render: o servidor reaplica a edição guardada da recusa em aberto, e a prévia relida
+  // (recusa nova, "Reenviar") traz a que ele vai reaplicar. O rascunho é a verdade da sessão só de quem edita (#846).
+  const rascunhoDaTela = previa?.tributacao?.editavel ? rascunho : (previa?.tributacaoAnterior ?? {})
+  const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal }) : null
   // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
   const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
   // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
@@ -103,8 +106,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       // "Reenviar" volta à conferência: ali não reabre a recusa.
       const recusa = abrirRecusa ? recusaParaAbrir(r.notas, r.ambiente) : null
       if (recusa) setResultado({ nota: recusa })
-      // A recusa reabre com a tributação que foi editada (#846). Só na abertura: depois, o rascunho é a verdade da sessão, e "Reenviar" não o refaz.
-      if (abrirRecusa && r.tributacao && r.tributacaoAnterior) setRascunho(r.tributacaoAnterior)
+      // A recusa reabre, para quem edita, com a tributação que foi editada (#846). Só na abertura: depois, o rascunho é a verdade da sessão, e "Reenviar" não o refaz.
+      if (abrirRecusa && r.tributacao?.editavel && r.tributacaoAnterior) setRascunho(r.tributacaoAnterior)
     })
   }
 
@@ -289,7 +292,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   // O que as abas mostram da nota é o mesmo na conferência e na recusa (#842): monta-se uma vez, antes de saber qual das duas vai à tela.
   const baseDasAbas: BaseDasAbas | null = r && previa.tributacao && leitura ? {
     resumo: r, vendaNumero: previa.vendaNumero, comprador: previa.correcao.comprador, chassi: previa.observacaoDados.chassi,
-    tributacao: previa.tributacao, edicao: { digitado: rascunho, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao },
+    tributacao: previa.tributacao, edicao: { digitado: rascunhoDaTela, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao },
     teste, podeAdministrar, ano: previa.nfAnoRevisao ? anoDoEnvio : null,
     exigeEntrega, transporte, onTransporte: atualizar => setTransporte(prev => atualizar(prev)),
     // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
