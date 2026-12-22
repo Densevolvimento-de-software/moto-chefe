@@ -22,18 +22,20 @@ mapear(['comprador', 'empresa'], '523 732 733')
 // Tipo/espécie do veículo (veicProd, tpVeic e espVeic): tabelas da NT 2021.004. Ver docs/fiscal/ng-veiculo-transporte.md.
 mapear(['veiculo'], '841 842 843')
 
-/** O campo da tributação que a recusa aponta, para a tela levar o foco até ele (#847). Código sem campo (ou que não é de tributação): nulo. */
+/**
+ * O campo da tributação que a recusa aponta, para a tela levar o foco até ele (#847). Código sem campo (ou que não é de tributação): nulo.
+ * 891 e 892 (GTIN x NCM, GTIN x CEST): o MOVA não manda GTIN, então o que se troca é o NCM ou o CEST.
+ */
 const CAMPO_DA_RECUSA = new Map<string, CampoEditavel>(([
-  ['cest', '806 446 CEST001'],
-  ['ncm', '471 777 778 NCM001 E008 GW99223'],
+  ['cest', '806 446 892 CEST001'],
+  ['ncm', '471 777 778 891 NCM001 E008 GW99223'],
   ['cfop', '678 518 GW7324 CFOP001 523 732 733'],
 ] as const).flatMap(([campo, codigos]) => codigos.split(' ').map(c => [c, campo] as const)))
 
 /**
  * As recusas que a Tributação da nota corrige: as de CEST, NCM e CFOP (com campo) e as de código de imposto (frase de ICMS, PIS
  * ou COFINS acima). Com a tributação editável, o grupo delas (`empresa` ou `moto`) vira `tributacao`: NCM e CEST valem só para a
- * nota e o servidor não deixa corrigir a ficha pela recusa. IE e regime da empresa seguem na configuração, e o código de barras
- * (891, 892) segue na moto.
+ * nota e o servidor não deixa corrigir a ficha pela recusa. IE e regime da empresa seguem na configuração.
  */
 const DA_TRIBUTACAO = new Set([...CAMPO_DA_RECUSA.keys(), ...'GW3331 GW0901 GW3332 GW3333'.split(' ')])
 
