@@ -1115,3 +1115,17 @@ test('#845, #552: moto comprada por outro grupo da Conta: o registro leva o padr
   assert.deepEqual(registros.map(r => [r.grupo_id, r.conta_id, r.detalhe.alteracoes]),
     [[entrada.grupoId, f.contaId, [{ campo: 'naturezaOperacao', de: 'Venda pelo emissor', para: 'Venda de moto elétrica' }]]])
 })
+
+test('#845, #843: código do ICMS sem alíquota (CST 40) com alíquota no pedido: a nota sai sem alíquota e o registro traz a alíquota zerada, não a enviada (rebase sobre o PR2 da #843)', async () => {
+  // Interestadual a contribuinte: o padrão da regra é CST 00 com 4%, e sem DIFAL o CST 40 não pede alíquota.
+  const f = await fixture({ chave: true, uf: 'SP', contribuinte: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { cstIcms: '40', aliquotaIcms: '12' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(icmsDaNota(payloads[0]), { situacaoTributaria: '40', origem: 0 })
+  assert.deepEqual((await registrosDoEnvio(f)).map(r => r.detalhe.alteracoes), [[
+    { campo: 'cstIcms', de: '00', para: '40' },
+    { campo: 'aliquotaIcms', de: '4.00', para: '' },
+  ]])
+})
