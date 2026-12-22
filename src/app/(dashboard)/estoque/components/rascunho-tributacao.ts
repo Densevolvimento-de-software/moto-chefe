@@ -18,6 +18,8 @@ export type LeituraDoRascunho = {
   erros: Partial<Record<CampoEditavel, string>>
   /** O que o envio leva: o que mudou, mais a alíquota do par de cada código trocado e o CST do IBS/CBS digitado junto da classificação trocada (mesmo iguais ao padrão). Ausente quando nada muda, para o pedido ser o de hoje. */
   edicao: EdicaoTributacao | undefined
+  /** O que a nota leva por cima do padrão, com o que o servidor deriva (o CST do IBS/CBS vazio da classificação trocada, a alíquota vazia do código que não a usa), que o pedido não leva. A tela mostra o campo daqui, nunca do pedido. */
+  conferida: EdicaoTributacao
   /** As alíquotas que a nota não usa com o código que leva (`PARES_DE_CODIGO`): a tela não mostra o campo, e o que sobrou digitado nele não vale. */
   aliquotasEscondidas: CampoEditavel[]
 }
@@ -59,10 +61,8 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
     campo: m.campo, rotulo: ROTULO_DO_CAMPO[m.campo], de: valorParaTela(m.campo, m.de), para: valorParaTela(m.campo, m.para),
   }))
   // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS digitado junto da classificação trocada: o cartão ("mudados") continua só com o que mudou.
-  // O CST vazio que a conferência põe numa regra sem CST não foi digitado e é igual ao padrão: o servidor o põe de novo, o pedido leva só a classificação.
-  const { cstIbsCbs: cstPosto, ...semCstPosto } = edicaoConferida
-  const doPedido = lidos.cstIbsCbs === undefined && cstPosto === padrao.cstIbsCbs ? semCstPosto : edicaoConferida
-  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, doPedido) : undefined, aliquotasEscondidas }
+  // O que o servidor deriva de novo na releitura fica fora do pedido (`edicaoParaGuardar`) e dentro da `conferida`, de onde a tela lê o que a nota leva.
+  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida) : undefined, conferida: edicaoConferida, aliquotasEscondidas }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */

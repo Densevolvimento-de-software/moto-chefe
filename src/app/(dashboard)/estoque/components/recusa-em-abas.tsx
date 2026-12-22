@@ -95,7 +95,7 @@ export function RecusaEmAbas({
   const original = previa.correcao
   const compradorMudou = mudouAlgum(comprador, original.comprador)
   // A tributação mudou quando o que a nota leva (o padrão do destino com a edição por cima) difere do que foi na tentativa recusada.
-  const naNota = { ...padrao, ...leitura.edicao }
+  const naNota = { ...padrao, ...leitura.conferida }
   const [naNotaEnviada] = useState(naNota)
   const tributacaoMudou = mudouAlgum(naNota, naNotaEnviada)
   // O RENAVE do painel sobrevive ao reenvio: a releitura da prévia (#991) troca só a `previa`, não ele, e `previa.renave` é o que o servidor leu,

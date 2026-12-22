@@ -127,7 +127,7 @@ type Mudanca = {
 
 /** Os avisos de cada campo, para a nota que vai (o padrão com o digitado por cima): a aba os mostra junto do campo, e o cartão, junto do "de → para". */
 function avisosDaNota(p: Pick<Props, 'tributacao' | 'edicao' | 'resumo'>): ReturnType<typeof avisosDaTributacao> {
-  const lida = p.edicao.leitura.edicao
+  const lida = p.edicao.leitura.conferida
   return avisosDaTributacao({ ...p.tributacao.padrao, ...lida }, {
     interestadual: p.resumo.interestadual, regime: p.tributacao.regime, icmsEditado: lida?.cstIcms !== undefined || lida?.aliquotaIcms !== undefined,
   })
@@ -487,7 +487,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   // só lê o que a nota leva, o padrão com a edição por cima: para quem não edita, a edição é a da recusa em aberto, que o servidor reaplica
   // no reenvio (#846), também na conferência.
   const edita = tributacao.editavel && !somenteLeitura
-  const valorDoEnvio = (campo: CampoEditavel) => leitura.edicao?.[campo] ?? t[campo]
+  const valorDoEnvio = (campo: CampoEditavel) => leitura.conferida[campo] ?? t[campo]
   const valorDe = (campo: CampoEditavel) => {
     const valor = valorDoEnvio(campo)
     return valor === '' && campo !== 'cstIpi' && !ehPercentual(campo) ? '—' : valorParaTela(campo, valor)
@@ -597,8 +597,8 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, emB
   const padrao = tributacao.padrao[campo]
   const digitado = edicao.digitado[campo]
   // O que a nota leva quando a pessoa não digitou: o da conferência (`lerRascunho`), que pode diferir do padrão, como o CST do IBS/CBS
-  // que a troca da classificação esvaziou. Vale para todo campo, não só o CST.
-  const daNota = edicao.leitura.edicao?.[campo] ?? padrao
+  // que a troca da classificação esvaziou. Vale para todo campo, não só o CST. Vem da `conferida`, não do pedido: o pedido não leva o que o servidor deriva.
+  const daNota = edicao.leitura.conferida[campo] ?? padrao
   // O percentual que veio do banco ("0.6500", "4.00") aparece como se digita ("0,65", "4"); o que a pessoa digitou fica como foi.
   const valor = digitado ?? (ehPercentual(campo) ? percentualParaDigitar(daNota) : daNota)
   const erro = edicao.leitura.erros[campo]
