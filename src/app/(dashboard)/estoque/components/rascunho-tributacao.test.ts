@@ -36,7 +36,7 @@ test('o pedido que a tela monta para o IBS/CBS passa pelo servidor sem mudar (me
     assert.ok(lida.ok, JSON.stringify(rascunho))
     const conferida = conferirEdicaoDaNota(COM_REGRA, lida.edicao, CTX)
     assert.ok(conferida.ok, JSON.stringify(rascunho))
-    const guardada = edicaoParaGuardar(COM_REGRA, conferida.edicao)
+    const guardada = edicaoParaGuardar(COM_REGRA, conferida.edicao, CTX)
     assert.deepEqual(guardada, tela.edicao, `o servidor guarda o que a tela pediu: ${JSON.stringify(rascunho)}`)
     const relida = lerEdicao(guardada)
     assert.ok(relida.ok, JSON.stringify(rascunho))
@@ -66,9 +66,10 @@ test('código trocado leva a alíquota que a tela mostra, igual ao padrão ou n�
   assert.deepEqual(cofins.edicao, { cstCofins: '02', aliquotaCofins: '7.6' })
 })
 
-test('código que não usa alíquota: a nota leva a alíquota vazia, o cartão mostra a que sai e a tela esconde o campo', () => {
+test('código que não usa alíquota: a nota leva a alíquota vazia, o cartão mostra a que sai, a tela esconde o campo e o pedido leva só o código', () => {
   const tela = lerRascunho({ cstPis: '07', cstIpi: '53' }, COM_TRIBUTOS, SEM_DIFAL)
-  assert.deepEqual(tela.edicao, { cstPis: '07', aliquotaPis: '', cstIpi: '53', aliquotaIpi: '' })
+  assert.deepEqual(tela.edicao, { cstPis: '07', cstIpi: '53' }, 'a alíquota vazia é derivada: o servidor a põe de novo')
+  assert.deepEqual(tela.conferida, { cstPis: '07', aliquotaPis: '', cstIpi: '53', aliquotaIpi: '' }, 'a nota a leva vazia')
   assert.deepEqual(tela.mudados.map(m => m.campo), ['cstPis', 'aliquotaPis', 'cstIpi', 'aliquotaIpi'])
   assert.deepEqual(tela.aliquotasEscondidas, ['aliquotaIcms', 'aliquotaPis', 'aliquotaIpi'], 'o ICMS 60 do padrão também não usa alíquota')
 })
@@ -76,7 +77,8 @@ test('código que não usa alíquota: a nota leva a alíquota vazia, o cartão m
 test('alíquota digitada num código que a nota deixa de usar não vale e não trava', () => {
   const tela = lerRascunho({ cstCofins: '09', aliquotaCofins: '1000' }, COM_TRIBUTOS, SEM_DIFAL)
   assert.deepEqual(tela.erros, {})
-  assert.deepEqual(tela.edicao, { cstCofins: '09', aliquotaCofins: '' })
+  assert.deepEqual(tela.edicao, { cstCofins: '09' })
+  assert.deepEqual(tela.conferida, { cstCofins: '09', aliquotaCofins: '' })
 })
 
 test('código de PIS e classificação do IBS/CBS trocados juntos: a alíquota do padrão vai com o código, e o CST do IBS/CBS só vai se foi digitado', () => {

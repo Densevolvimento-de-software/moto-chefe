@@ -340,19 +340,27 @@ export function camposMudados(
  * `edicao` é a já conferida (`conferirEdicaoDaNota`): a alíquota do par sai só dela, um valor que já passou por `lerEdicao` e volta a passar na releitura.
  * O CST do IBS/CBS segue a classificação trocada: se ela vai guardada, o CST da edição vai junto, igual ao padrão ou não, porque sem ele
  * a releitura o esvaziaria (`conferirIbsCbs`). O CST vazio não vai: a releitura o deriva, e guardado ele reabriria na recusa como digitado,
- * com um "Voltar" que não desfaz nada.
+ * com um "Voltar" que não desfaz nada. A alíquota vazia do código que não a usa também não vai, pelo mesmo motivo (`conferirIcms` e
+ * `conferirTributosComCodigo` a derivam de novo); a alíquota digitada, a do par do código trocado e a vazia digitada num código que a pede vão.
  * A entrada é ESPARSA: campo presente é o que a pessoa pediu ou a conferência pôs, ausente é "não pedido". Nunca `{ ...padrao, ...lidos }`:
  * com o padrão misturado, "não digitado" e "digitado igual ao padrão" ficam indistinguíveis e o CST da regra iria sempre explícito.
  */
-export function edicaoParaGuardar(padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao): EdicaoTributacao {
+export function edicaoParaGuardar(
+  padrao: Pick<TributacaoNota, CampoEditavel>, edicao: EdicaoTributacao, ctx: { exigeDifal: boolean },
+): EdicaoTributacao {
   const guardada: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, edicao).map(m => [m.campo, m.para]))
   if (guardada.classTribIbsCbs !== undefined) {
     if (edicao.cstIbsCbs) guardada.cstIbsCbs = edicao.cstIbsCbs
     else delete guardada.cstIbsCbs
   }
-  for (const { cst, aliquota } of PARES_DE_CODIGO) {
+  for (const { cst, aliquota, usa } of PARES_DE_CODIGO) {
+    if (guardada[cst] === undefined) continue
     const doPar = edicao[aliquota]
-    if (guardada[cst] !== undefined && guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar
+    // A alíquota vazia de um código que a nota não usa é derivada, como o CST vazio da classificação trocada: a releitura a põe de novo
+    // (`conferirIcms`, `conferirTributosComCodigo`), e guardada ela reabriria na recusa como digitada. Com DIFAL o ICMS usa a alíquota em
+    // qualquer código: o vazio é escolha, e a conferência o recusa. A alíquota vazia digitada num código que a pede também é escolha e fica.
+    if (doPar === '' && !usa(guardada[cst], ctx)) delete guardada[aliquota]
+    else if (guardada[aliquota] === undefined && doPar !== undefined) guardada[aliquota] = doPar
   }
   return guardada
 }

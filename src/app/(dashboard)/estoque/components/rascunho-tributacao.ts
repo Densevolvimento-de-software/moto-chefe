@@ -51,7 +51,7 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
   for (const { cst, aliquota } of PARES_DE_CODIGO) {
     if (lidos[cst] !== undefined && lidos[aliquota] === undefined) entrada[aliquota] = padrao[aliquota]
   }
-  const edicaoDoPedido = edicaoParaGuardar(padrao, entrada)
+  const edicaoDoPedido = edicaoParaGuardar(padrao, entrada, ctx)
   const conferida = conferirEdicaoDaNota(padrao, edicaoDoPedido, ctx)
   // O erro do próprio campo (número fora de 0 a 100) fica: é o que a pessoa precisa corrigir primeiro.
   if (!conferida.ok) erros[conferida.campo] ??= conferida.erro
@@ -62,7 +62,7 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
   }))
   // Só o pedido leva a alíquota igual ao padrão e o CST do IBS/CBS digitado junto da classificação trocada: o cartão ("mudados") continua só com o que mudou.
   // O que o servidor deriva de novo na releitura fica fora do pedido (`edicaoParaGuardar`) e dentro da `conferida`, de onde a tela lê o que a nota leva.
-  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida) : undefined, conferida: edicaoConferida, aliquotasEscondidas }
+  return { mudados, erros, edicao: mudados.length ? edicaoParaGuardar(padrao, edicaoConferida, ctx) : undefined, conferida: edicaoConferida, aliquotasEscondidas }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */

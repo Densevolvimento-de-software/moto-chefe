@@ -926,7 +926,7 @@ export async function transmitirNfePropriaAction(
     // O log (#845) lista só o que mudou. A coluna da NF (#846) é o que a recusa devolve ao reabrir e o servidor reaplica no reenvio do vendedor:
     // leva também a alíquota do código trocado, para a edição guardada passar de novo pela conferência.
     const alteracoes = camposMudados(t.padrao, t.edicao)
-    const guardada = edicaoParaGuardar(t.padrao, t.edicao)
+    const guardada = edicaoParaGuardar(t.padrao, t.edicao, { exigeDifal: vendaExigeDifal(dados) })
     const tributacaoEditada: EdicaoTributacao | null = semCampo(guardada) ? null : guardada
 
     // A linha da NF e o RENAVE gravam na mesma transação, antes do envio à Nota Gateway: a recusa do

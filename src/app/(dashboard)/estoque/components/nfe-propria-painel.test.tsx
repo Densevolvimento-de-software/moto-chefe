@@ -2910,7 +2910,7 @@ test('venda com DIFAL: trocar o código mantendo a alíquota da regra também ma
   assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '4.00' })
 })
 
-test('a regra sem alíquota e o código trocado para um que não a leva: o pedido leva a alíquota vazia (cenário 27)', async () => {
+test('a regra sem alíquota e o código trocado para um que não a leva: o pedido leva só o código, o servidor deriva a alíquota vazia (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '60', aliquotaIcms: '' }) }
   const { container, click } = await abrirPainel()
@@ -2918,10 +2918,10 @@ test('a regra sem alíquota e o código trocado para um que não a leva: o pedid
   await escolher(codigoIcms(container)!, '40')
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40' })
 })
 
-test('trocar para um código que não leva alíquota mostra a alíquota que sai e manda a edição já sem ela (cenário 27)', async () => {
+test('trocar para um código que não leva alíquota mostra a alíquota que sai e manda só o código, que o servidor deriva sem ela (cenário 27)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comIcms({ cstIcms: '00', aliquotaIcms: '18' }) }
   const { container, click } = await abrirPainel()
@@ -2935,7 +2935,7 @@ test('trocar para um código que não leva alíquota mostra a alíquota que sai 
   assert.equal(valorDa(container, 'Base do ICMS'), undefined, 'sem alíquota, sem base')
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { cstIcms: '40', aliquotaIcms: '' })
+  assert.deepEqual(chamadas[0][6], { cstIcms: '40' })
 })
 
 // A alíquota que a troca do código tira não foi digitada: o cartão a mostra, mas o "Desfazer" é um só, o do código, e leva as duas linhas.
@@ -3254,7 +3254,7 @@ const guardadaPeloServidor = (pedido: Record<string, string>, padrao: typeof PAD
   if (!lida.ok) assert.fail(lida.erro)
   const conferida = conferirEdicaoDaNota(padrao, lida.edicao, { exigeDifal: false })
   if (!conferida.ok) assert.fail(conferida.erro)
-  return edicaoParaGuardar(padrao, conferida.edicao)
+  return edicaoParaGuardar(padrao, conferida.edicao, { exigeDifal: false })
 }
 
 test('recusa reaberta com a classificação trocada guardada pelo servidor: o CST que ela esvazia não ganha um "Voltar" que não desfaz nada', async () => {
@@ -3333,7 +3333,7 @@ test('PIS 01 sem alíquota na regra: o campo diz que a nota sai sem a alíquota,
   assert.equal(botao(container, /Transmitir teste/)?.disabled, false, 'o aviso não trava')
 })
 
-test('PIS 07 sobre a regra 01 com 0,65: o pedido leva o código e a alíquota vazia, e o cartão mostra as duas linhas (P12)', async () => {
+test('PIS 07 sobre a regra 01 com 0,65: o pedido leva só o código, e o cartão mostra as duas linhas, a alíquota que sai também (P12)', async () => {
   const chamadas = pedidoDeTransmitir()
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
   const { container, click } = await abrirPainel()
@@ -3345,7 +3345,7 @@ test('PIS 07 sobre a regra 01 com 0,65: o pedido leva o código e a alíquota va
   assert.match(cartao, /Alíquota do PIS:\s*0,65%\s*→\s*mudou para\s*sem alíquota/)
   await marcarConferido(container)
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { cstPis: '07', aliquotaPis: '' })
+  assert.deepEqual(chamadas[0][6], { cstPis: '07' })
 })
 
 test('PIS 01 com 0,65 para 02 mantendo a alíquota, e IPI 99 com 0 para 50 digitando 0: o pedido leva a alíquota igual à do padrão, e o cartão só o código', async () => {
