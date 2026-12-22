@@ -9,7 +9,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
-import { avisosDoCfop, CAMPOS_DO_PRODUTO, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import {
+  avisosDaTributacao, CAMPOS_DO_ICMS, CAMPOS_DO_PRODUTO, ehPercentual, ORIGENS, PARES_DE_CODIGO, ROTULO_DO_CAMPO, type CampoEditavel,
+} from '@/lib/notagateway/tributacao-editada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -43,6 +45,28 @@ const ABAS = [
 ] as const
 export type AbaId = (typeof ABAS)[number]['id']
 export const nomeDaAba = (id: AbaId) => ABAS.find(a => a.id === id)?.nome ?? id
+
+/**
+ * As sub-abas da Tributação, dentro da aba Moto e tributação: uma por grupo de campos editáveis (#843). Quem abre um grupo novo (a #844,
+ * com PIS/COFINS e Outros) acrescenta uma linha aqui e os campos dele na lista de `tributacao-editada.ts`; a barra e as marcas não mudam.
+ */
+const SUBABAS = [
+  { id: 'produto', nome: 'Produto', campos: CAMPOS_DO_PRODUTO },
+  { id: 'icms', nome: 'ICMS', campos: CAMPOS_DO_ICMS },
+] as const satisfies readonly { id: string; nome: string; campos: readonly CampoEditavel[] }[]
+type SubAbaId = (typeof SUBABAS)[number]['id']
+
+type TipoDaMarca = 'erro' | 'mudanca'
+
+/** Triângulo de alerta para o que bloqueia, lápis para o que mudou: a cor sozinha não separa os dois (WCAG 1.4.1). */
+function Marca({ tipo }: { tipo: TipoDaMarca | null }) {
+  if (!tipo) return null
+  return (
+    <span role="img" aria-label={tipo === 'erro' ? 'tem campo a corrigir' : 'tem mudança'} className={tipo === 'erro' ? 'text-destructive' : 'text-warning'}>
+      {tipo === 'erro' ? <TriangleAlert className="size-3.5" /> : <Pencil className="size-3.5" />}
+    </span>
+  )
+}
 
 /** O que impede de emitir, por assunto. O rodapé e a marca de cada aba leem daqui, então as duas concordam. */
 export type Faltas = {
@@ -86,7 +110,21 @@ function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number): stri
   return `Conferi ${itens.join(', ')} e o que mudou nesta nota (${campos(mudancas)}).`
 }
 
-type Mudanca = { chave: string; rotulo: string; de: string; para: string; desfazer: () => void; aviso?: string }
+type Mudanca = {
+  chave: string; rotulo: string; de: string; para: string; aviso?: string
+  /** Falta na linha que a pessoa não digitou (a alíquota que a troca do código tira): quem a desfaz é o "Desfazer" da linha de `junto`. */
+  desfazer?: () => void
+  /** A chave da linha que leva esta junto quando é desfeita. */
+  junto?: string
+}
+
+/** Os avisos de cada campo, para a nota que vai (o padrão com o digitado por cima): a aba os mostra junto do campo, e o cartão, junto do "de → para". */
+function avisosDaNota(p: Pick<Props, 'tributacao' | 'edicao' | 'resumo'>): ReturnType<typeof avisosDaTributacao> {
+  const lida = p.edicao.leitura.edicao
+  return avisosDaTributacao({ ...p.tributacao.padrao, ...lida }, {
+    interestadual: p.resumo.interestadual, regime: p.tributacao.regime, icmsEditado: lida?.cstIcms !== undefined || lida?.aliquotaIcms !== undefined,
+  })
+}
 
 /** "de → para" do cartão, com a frase para o leitor de tela (a seta sozinha não diz nada). */
 export function DePara({ de, para }: { de: string; para: string }) {
@@ -234,12 +272,17 @@ export function ConferenciaEmAbas(p: Props) {
   const lida = observacaoDaNota(p.observacao.editada, p.observacao.padrao)
   const observacaoMudou = p.observacao.editada != null && !(lida.ok && lida.texto === p.observacao.padrao)
   const { mudados } = p.edicao.leitura
+  const avisos = avisosDaNota(p)
   const mudancas: Mudanca[] = [
-    ...mudados.map(m => ({
-      chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, desfazer: () => p.edicao.onVoltar(m.campo),
-      // O aviso do CFOP também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
-      aviso: m.campo === 'cfop' ? avisosDoCfop(p.edicao.leitura.edicao?.cfop ?? '', p.resumo.interestadual)[0] : undefined,
-    })),
+    ...mudados.map(m => {
+      // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar): o "Desfazer" do código o leva junto.
+      const junto = p.edicao.digitado[m.campo] === undefined ? PARES_DE_CODIGO.find(par => par.aliquota === m.campo)?.cst : undefined
+      return {
+        chave: m.campo, rotulo: m.rotulo, de: m.de, para: m.para, junto, desfazer: junto ? undefined : () => p.edicao.onVoltar(m.campo),
+        // O aviso do campo também vai no cartão, para quem confere a nota ver que a SEFAZ pode recusar.
+        aviso: avisos[m.campo]?.join(' '),
+      }
+    }),
     ...(observacaoMudou ? [{ chave: 'observacao', rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }] : []),
   ]
 
@@ -248,6 +291,15 @@ export function ConferenciaEmAbas(p: Props) {
   const cartao = useRef<HTMLDivElement>(null)
   const conferi = useRef<HTMLInputElement>(null)
   const focoDoDesfazer = useRef<{ indice: number; restantes: number } | null>(null)
+  // Só as linhas com botão contam para o lugar do foco, e as que saem junto com esta (a alíquota do código) não ficam.
+  const desfazerLinha = (i: number) => {
+    const m = mudancas[i]
+    focoDoDesfazer.current = {
+      indice: mudancas.slice(0, i).filter(x => x.desfazer).length,
+      restantes: mudancas.filter(x => x.chave !== m.chave && x.junto !== m.chave).length,
+    }
+    m.desfazer?.()
+  }
   useEffect(() => {
     const alvo = focoDoDesfazer.current
     focoDoDesfazer.current = null
@@ -259,7 +311,7 @@ export function ConferenciaEmAbas(p: Props) {
 
   // `administracao` não diz qual das três (RENAVE, ano, DIFAL) a administração tem de corrigir. Com a aba DIFAL na nota ela é a que leva
   // a marca; sem ela, o que sobra (RENAVE e ano) mora na aba Moto e tributação.
-  const marca = (id: AbaId): 'erro' | 'mudanca' | null => {
+  const marca = (id: AbaId): TipoDaMarca | null => {
     if (p.recusa?.apontadas.includes(id)) return 'erro'
     switch (id) {
       case 'moto':
@@ -284,12 +336,7 @@ export function ConferenciaEmAbas(p: Props) {
               return (
                 <TabsTrigger key={a.id} value={a.id} className="px-3">
                   {a.nome}
-                  {/* Triângulo de alerta para o que bloqueia, lápis para o que mudou: a cor sozinha não separa os dois (WCAG 1.4.1). */}
-                  {m && (
-                    <span role="img" aria-label={m === 'erro' ? 'tem campo a corrigir' : 'tem mudança'} className={m === 'erro' ? 'text-destructive' : 'text-warning'}>
-                      {m === 'erro' ? <TriangleAlert className="size-3.5" /> : <Pencil className="size-3.5" />}
-                    </span>
-                  )}
+                  <Marca tipo={m} />
                 </TabsTrigger>
               )
             })}
@@ -300,7 +347,7 @@ export function ConferenciaEmAbas(p: Props) {
 
         <TabsContent value="venda" className="space-y-1 py-4"><AbaVenda {...p} />{p.recusa?.extra.venda}</TabsContent>
         <TabsContent value="comprador" className="space-y-1 py-4">{p.recusa?.extra.comprador ?? <AbaComprador {...p} />}</TabsContent>
-        <TabsContent value="moto" className="space-y-1 py-4"><AbaMoto {...p} />{p.recusa?.extra.moto}</TabsContent>
+        <TabsContent value="moto" className="space-y-1 py-4"><AbaMoto {...p} avisos={avisos} />{p.recusa?.extra.moto}</TabsContent>
         <TabsContent value="entrega" className="space-y-3 py-4"><AbaEntrega {...p} />{p.recusa?.extra.entrega}</TabsContent>
         {p.difal && <TabsContent value="difal" className="space-y-3 py-4"><AbaDifal {...p} difal={p.difal} />{p.recusa?.extra.difal}</TabsContent>}
         <TabsContent value="observacao" className="space-y-2 py-4"><AbaObservacao {...p} />{p.recusa?.extra.observacao}</TabsContent>
@@ -329,10 +376,11 @@ export function ConferenciaEmAbas(p: Props) {
                 <div key={m.chave} className="pt-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> <DePara de={m.de} para={m.para} /></span>
-                    <Button
-                      type="button" variant="ghost" className="min-h-11 shrink-0"
-                      onClick={() => { focoDoDesfazer.current = { indice: i, restantes: mudancas.length - 1 }; m.desfazer() }}
-                    >Desfazer<span className="sr-only"> {m.rotulo}</span></Button>
+                    {m.desfazer && (
+                      <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
+                        Desfazer<span className="sr-only"> {m.rotulo}</span>
+                      </Button>
+                    )}
                   </div>
                   {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
                 </div>
@@ -405,16 +453,39 @@ function AbaComprador({ resumo, comprador, teste, podeAdministrar }: Props) {
   )
 }
 
-function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo, recusa }: Props) {
+const idDoAviso = (campo: CampoEditavel, i: number) => `tributacao-${campo}-aviso-${i}`
+
+type AvisosPorCampo = ReturnType<typeof avisosDaTributacao>
+type Opcao = { valor: string; nome: string }
+
+function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo, recusa, avisos }: Props & { avisos: AvisosPorCampo }) {
+  const [sub, setSub] = useState<SubAbaId>('produto')
   const t = tributacao.padrao
+  const { leitura } = edicao
   // Quem administra também edita na recusa (#847): o campo mostra o digitado, e o reenvio leva o que ele muda no padrão. Quem não edita
   // só lê o que a nota leva: o rascunho ou o padrão.
   const edita = tributacao.editavel && !somenteLeitura
-  const valorDoEnvio = (campo: CampoEditavel) => (recusa ? edicao.leitura.edicao?.[campo] : undefined) ?? t[campo]
-  const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, valorDoEnvio(campo)) : valorDoEnvio(campo) || '—')
-  // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
-  const avisos = avisosDoCfop(edicao.leitura.edicao?.cfop ?? t.cfop, resumo.interestadual)
-  const idsDosAvisos = avisos.map((_, i) => `tributacao-cfop-aviso-${i}`)
+  const valorDoEnvio = (campo: CampoEditavel) => (edita || recusa ? leitura.edicao?.[campo] : undefined) ?? t[campo]
+  const valorDe = (campo: CampoEditavel) => {
+    const valor = valorDoEnvio(campo)
+    return valor === '' && campo !== 'aliquotaIcms' ? '—' : valorParaTela(campo, valor)
+  }
+  const marcaDoGrupo = (campos: readonly CampoEditavel[]): TipoDaMarca | null =>
+    campos.some(c => leitura.erros[c]) ? 'erro' : campos.some(c => leitura.mudados.some(m => m.campo === c)) ? 'mudanca' : null
+  // O código da regra que não está na lista continua escolhido (a nota o leva) e aparece primeiro, para a pessoa poder voltar a ele.
+  const opcoesDe = (campo: CampoEditavel): readonly Opcao[] | undefined => {
+    if (campo === 'origem') return ORIGENS.map(([valor, nome]) => ({ valor, nome }))
+    const codigos = PARES_DE_CODIGO.find(p => p.cst === campo)?.codigos(tributacao.regime)
+    if (!codigos) return undefined
+    return [
+      ...(codigos.some(c => c.codigo === t[campo]) ? [] : [{ valor: t[campo], nome: `${t[campo]} (da regra)` }]),
+      ...codigos.map(c => ({ valor: c.codigo, nome: valorParaTela(campo, c.codigo) })),
+    ]
+  }
+  const levaAliquota = valorDoEnvio('aliquotaIcms') !== ''
+  const aliquotaEscondida = leitura.aliquotasEscondidas.includes('aliquotaIcms')
+  // Sem o campo (o código não a usa), quem edita ainda vê a alíquota que a nota leva: a da regra na interestadual de hoje, ou nenhuma.
+  const aliquotaSoLida = edita && aliquotaEscondida
   return (
     <>
       <dl>
@@ -423,22 +494,52 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         {ano && <Linha rotulo="Ano fabricação/modelo">{ano.anoFabricacao}/{ano.anoModelo}</Linha>}
       </dl>
       <h3 className="flex items-center gap-2 pt-3 font-medium">Tributação{edita && recusa?.tributacao?.apontada && <SeloCorrigirAqui />}</h3>
-      {edita && (
-        <>
-          <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>
-          <div className="grid gap-x-3 gap-y-2 pt-1 sm:grid-cols-2">
-            {CAMPOS_DO_PRODUTO.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
-          </div>
-        </>
-      )}
+      {edita && <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>}
+      <Tabs value={sub} onValueChange={v => setSub(v as SubAbaId)} className="gap-0 pt-1">
+        {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
+        <div className="overflow-x-auto overflow-y-hidden border-b border-border pb-[5px]">
+          <TabsList variant="line" aria-label="Partes da tributação" activateOnFocus className="group-data-horizontal/tabs:h-11">
+            {SUBABAS.map(s => (
+              <TabsTrigger key={s.id} value={s.id} className="px-3">{s.nome}<Marca tipo={marcaDoGrupo(s.campos)} /></TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        {SUBABAS.map(s => (
+          <TabsContent key={s.id} value={s.id} className="space-y-1 py-3">
+            {edita ? (
+              <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+                {s.campos.filter(campo => !leitura.aliquotasEscondidas.includes(campo)).map(campo => (
+                  <CampoDaTributacao
+                    key={campo} campo={campo} tributacao={tributacao} edicao={edicao} opcoes={opcoesDe(campo)}
+                    descritoPor={(avisos[campo] ?? []).map((_, i) => idDoAviso(campo, i))}
+                  />
+                ))}
+              </div>
+            ) : (
+              <dl>{s.campos.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}</dl>
+            )}
+            {s.campos.flatMap(campo => (avisos[campo] ?? []).map((texto, i) => (
+              <p key={idDoAviso(campo, i)} id={idDoAviso(campo, i)} className="border-l-2 border-l-warning pl-3 text-sm">{texto}</p>
+            )))}
+            {s.id === 'icms' && (
+              <>
+                {(aliquotaSoLida || levaAliquota) && (
+                  <dl>
+                    {aliquotaSoLida && <Linha rotulo={ROTULO_DO_CAMPO.aliquotaIcms}>{valorDe('aliquotaIcms')}</Linha>}
+                    {levaAliquota && <Linha rotulo="Base do ICMS">{brl(resumo.valor)}</Linha>}
+                  </dl>
+                )}
+                {aliquotaSoLida && !levaAliquota && <Nota>Com este código a nota sai sem alíquota e sem base do ICMS.</Nota>}
+              </>
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
       <dl>
-        {!edita && CAMPOS_DO_PRODUTO.map(campo => <Linha key={campo} rotulo={ROTULO_DO_CAMPO[campo]}>{valorDe(campo)}</Linha>)}
-        <Linha rotulo="CST do ICMS">{resumo.produto.cst}</Linha>
         <Linha rotulo="PIS">{resumo.tributos.pis}</Linha>
         <Linha rotulo="COFINS">{resumo.tributos.cofins}</Linha>
         {resumo.tributos.aproximado != null && <Linha rotulo="Tributos aproximados (IBPT)">{brl(resumo.tributos.aproximado)}</Linha>}
       </dl>
-      {avisos.map((a, i) => <p key={a} id={idsDosAvisos[i]} className="border-l-2 border-l-warning pl-3 text-sm">{a}</p>)}
       {!tributacao.editavel && <Nota>Para mudar a tributação, peça à administração.</Nota>}
       {veiculo && (
         <div className="space-y-1 pt-3 text-sm">
@@ -455,12 +556,19 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   )
 }
 
-/** De onde vem o padrão de cada campo: a regra do CNPJ ou a ficha da moto (a origem fiscal depende de a regra fixá-la). */
+/** Os campos cujo padrão vem da ficha da moto; os outros vêm da regra do CNPJ (a origem fiscal depende de a regra fixá-la). */
+const CAMPOS_DA_FICHA: readonly CampoEditavel[] = ['ncm', 'cest']
 const fonteDoPadrao = (campo: CampoEditavel, origemDaRegra: boolean) =>
-  campo === 'naturezaOperacao' || campo === 'cfop' || (campo === 'origem' && origemDaRegra) ? 'Na regra' : 'Na ficha da moto'
+  CAMPOS_DA_FICHA.includes(campo) || (campo === 'origem' && !origemDaRegra) ? 'Na ficha da moto' : 'Na regra'
 
-/** `descritoPor`: ids de outros elementos da aba que também descrevem o campo (o aviso do CFOP mora fora da grade, no fim da aba). */
-function CampoDaTributacao({ campo, tributacao, edicao, descritoPor }: { campo: CampoEditavel; tributacao: Tributacao; edicao: Props['edicao']; descritoPor: string[] }) {
+/**
+ * `descritoPor`: ids de outros elementos da aba que também descrevem o campo (o aviso mora fora da grade, no fim da sub-aba).
+ * `opcoes`: o campo é uma lista (`<select>` nativo, como a origem da ficha). `obrigatorio`: marca o campo com asterisco e `aria-required`;
+ * ninguém o liga ainda, a #848 passa a ligar nas sub-abas de sempre sem mexer no layout.
+ */
+function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, obrigatorio }: {
+  campo: CampoEditavel; tributacao: Tributacao; edicao: Props['edicao']; descritoPor: string[]; opcoes?: readonly Opcao[]; obrigatorio?: boolean
+}) {
   const padrao = tributacao.padrao[campo]
   const digitado = edicao.digitado[campo]
   const valor = digitado ?? padrao
@@ -474,19 +582,22 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor }: { campo: 
   const voltar = () => { edicao.onVoltar(campo); raiz.current?.querySelector<HTMLElement>('input, select')?.focus() }
   return (
     <div ref={raiz} className={cn('space-y-1', campo === 'naturezaOperacao' && 'sm:col-span-2')}>
-      <Label htmlFor={id}>{rotulo}</Label>
-      {campo === 'origem' ? (
+      <Label htmlFor={id} className={obrigatorio ? 'gap-0.5' : undefined}>{rotulo}{obrigatorio && <span aria-hidden="true" className="text-destructive">*</span>}</Label>
+      {opcoes ? (
         // <select> nativo, como a origem da ficha: o Select do design system mostra o valor cru quando difere do texto.
+        // Escolher o valor do padrão é voltar a ele: o código da regra fora da lista não tem como ir ao servidor.
         <select
-          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} aria-describedby={descricao}
+          id={id} value={valor} aria-describedby={descricao} aria-required={obrigatorio || undefined}
+          onChange={e => (e.target.value === padrao ? edicao.onVoltar(campo) : edicao.onMudar(campo, e.target.value))}
           className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base sm:text-sm dark:bg-input/30"
         >
-          {ORIGENS.map(([v, nome]) => <option key={v} value={v}>{nome}</option>)}
+          {opcoes.map(o => <option key={o.valor} value={o.valor}>{o.nome}</option>)}
         </select>
       ) : (
         <Input
           id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className="h-11" autoComplete="off"
-          inputMode={campo === 'naturezaOperacao' ? undefined : 'numeric'} aria-invalid={erro ? true : undefined} aria-describedby={descricao}
+          inputMode={ehPercentual(campo) ? 'decimal' : campo === 'naturezaOperacao' ? undefined : 'numeric'}
+          aria-invalid={erro ? true : undefined} aria-required={obrigatorio || undefined} aria-describedby={descricao}
         />
       )}
       <div className="flex min-h-5 items-center justify-between gap-2 text-xs">

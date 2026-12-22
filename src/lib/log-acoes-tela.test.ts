@@ -86,6 +86,8 @@ test('NF emitida: o texto digitado vai entre aspas, e um " · " dentro dele não
   // "vazio" sem aspas é a palavra da tela; o texto "vazio" digitado leva aspas e se distingue dela.
   assert.equal(nf([{ campo: 'naturezaOperacao', de: 'vazio', para: 'x' }, { campo: 'cest', de: '2100100', para: '' }]),
     'NF 415 da venda #30041 · Autorizada · alterado nesta nota: Natureza da operação “vazio” → “x”; CEST “2100100” → vazio')
+  assert.equal(nf([{ campo: 'cstIcms', de: '60', para: '00' }, { campo: 'aliquotaIcms', de: '18', para: '' }]),
+    'NF 415 da venda #30041 · Autorizada · alterado nesta nota: Código do ICMS “60 · ICMS cobrado anteriormente por substituição tributária” → “00 · Tributada integralmente”; Alíquota do ICMS “18%” → sem alíquota')
 })
 
 test('NF emitida: lista vazia ou malformada não quebra a linha; só o item sem nome de campo some (#845)', () => {

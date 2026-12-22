@@ -8,7 +8,7 @@ const PADRAO = { naturezaOperacao: 'Venda de mercadoria', cfop: '5102', ncm: '87
 
 test('a alíquota que a conferência da tela aceita é a que o servidor aceita ao ler o pedido enviado', () => {
   for (const digitado of ['1,234', '12,345', '99,999', '12,5', '7']) {
-    const tela = lerRascunho({ aliquotaIcms: digitado }, PADRAO)
+    const tela = lerRascunho({ aliquotaIcms: digitado }, PADRAO, { exigeDifal: false })
     assert.deepEqual(tela.erros, {}, `a tela devia aceitar ${digitado}`)
     assert.ok(tela.edicao, `a tela devia enviar ${digitado}`)
     const servidor = lerEdicao(tela.edicao)
