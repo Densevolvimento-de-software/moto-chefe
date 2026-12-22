@@ -49,8 +49,11 @@ let faturasDaTelaCartoes: typeof import('./cartoes-da-tela')['faturasDaTelaCarto
 let PaginaBancos: typeof import('@/app/(dashboard)/admin/bancos/page')['default']
 let PaginaCartoes: typeof import('@/app/(dashboard)/cartoes/page')['default']
 let soltarTrava: () => Promise<void>
-// Faz a conferência do titular de outra Rede lançar um erro com SQL na mensagem, como o do Drizzle; fora deste caso a leitura é a de verdade.
+// Fazem uma leitura do banco lançar um erro com SQL na mensagem, como o do Drizzle: a conferência do titular de outra Rede, a conversão do grupo e a URL própria dele;
+// fora de cada caso a leitura é a de verdade.
 let falharTitular = false
+let falharConversao = false
+let falharUrlPropria = false
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
@@ -60,6 +63,18 @@ before(async () => {
     titularDeOutraRede: (...args: Parameters<typeof respostas.titularDeOutraRede>) => {
       if (falharTitular) throw new Error(ERRO_COM_SQL)
       return respostas.titularDeOutraRede(...args)
+    },
+    grupoConvertido: (...args: Parameters<typeof respostas.grupoConvertido>) => {
+      if (falharConversao) throw new Error(ERRO_COM_SQL)
+      return respostas.grupoConvertido(...args)
+    },
+  } })
+  const credencial = await import('@/lib/mcpai-credencial')
+  mock.module('@/lib/mcpai-credencial', { namedExports: {
+    ...credencial,
+    credencialMcpDoGrupoPorId: (...args: Parameters<typeof credencial.credencialMcpDoGrupoPorId>) => {
+      if (falharUrlPropria) throw new Error(ERRO_COM_SQL)
+      return credencial.credencialMcpDoGrupoPorId(...args)
     },
   } })
   ;({ saldosDaTelaBancos } = await import('./bancos-saldos'))
@@ -87,6 +102,8 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   falharTitular = false
+  falharConversao = false
+  falharUrlPropria = false
   falso?.restaurar()
   falso = undefined
   mock.restoreAll()
@@ -444,6 +461,27 @@ test('erro do banco ao conferir o titular: frase genérica na tela, sem SQL, tit
   const visto = JSON.stringify([resultados, logs.map(m => m.mock.calls.map(c => c.arguments))])
   for (const segredo of ['select "id"', '99887766000155', x, g.url!]) assert.equal(visto.includes(segredo), false, segredo)
 })
+
+// A decisão de ler por conta também é leitura do banco (liberação, conversão, URL própria), dentro do mesmo `try` que devolve a mensagem do erro à tela.
+const FALHAS_DA_DECISAO: { rotulo: string; falhar: () => void }[] = [
+  { rotulo: 'conversão do grupo', falhar: () => { falharConversao = true } },
+  { rotulo: 'URL própria do grupo', falhar: () => { falharUrlPropria = true } },
+]
+for (const { rotulo, falhar } of FALHAS_DA_DECISAO) {
+  test(`erro do banco ao decidir se o grupo lê por conta (${rotulo}): frase genérica na tela, sem SQL, titular nem URL, e o log só leva o nome do erro`, async () => {
+    const g = await convertida('g')
+    const x = novoId('x')
+    const logs = [mock.method(console, 'log', () => {}), mock.method(console, 'error', () => {})]
+    instalar({ contas: { BANK: [conta(x, { titular: cnpjDeTeste() })], CREDIT: [cartao('k-1', `cx-${x}`)] }, saldos: [saldo(x)], cartoes: FATURAS })
+    falhar()
+
+    const resultados = [await bancos(g), await cartoes(g)]
+    assert.deepEqual(resultados, [{ ok: false, erro: FRASE_DO_BANCO }, { ok: false, erro: FRASE_DO_BANCO }])
+    const visto = JSON.stringify([resultados, logs.map(m => m.mock.calls.map(c => c.arguments))])
+    for (const segredo of ['select "id"', '99887766000155', x, g.url!]) assert.equal(visto.includes(segredo), false, segredo)
+    assert.deepEqual(urlsAbertas(), [], 'sem decidir, o mcp.ai nem é chamado')
+  })
+}
 
 // ─── Isolamento ──────────────────────────────────────────────────────────────
 

@@ -8,7 +8,7 @@ import { soDigitosDoc } from '@/lib/documento'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import type { ContaDaUrl, TelaPorConta } from '@/lib/mcpai'
-import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
+import { ChaveDoGrupoNaoAbreError, credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { guardarLeitura, listarContasDoGrupo } from '@/lib/open-finance-contas'
 import { linhasDaLeitura, titularesPorConexao } from '@/lib/open-finance-leitura'
 import { avisosDaLoja, podeAvisar, type SituacaoDaConta, type TelaDaLoja } from '@/lib/open-finance-por-conta'
@@ -113,21 +113,25 @@ export async function ocultarDaLoja(grupo: GrupoComConta, vivas: readonly ContaD
 
 /**
  * Bancos e Cartões no fluxo por conta: a URL própria, pela mesma decisão do PIX, de Despesas e dos avisos (`urlDoSyncPorConta`), e quem esconder; null se o grupo está fora
- * do fluxo e a tela fica como era. O erro do banco sai só como a frase genérica (o do Drizzle traz o SQL e o titular), e o log leva o nome do erro sob a `etiqueta` da tela.
+ * do fluxo e a tela fica como era. A decisão e o `ocultar` leem o banco dentro do `try` da busca, que devolve a mensagem do erro à tela: o erro do banco sai só como a frase
+ * genérica (o do Drizzle traz o SQL e o titular), e o log leva o nome do erro sob a `etiqueta` da tela. A chave que não abre segue com a mensagem dela (`semDetalheDoBanco`).
  */
 export async function telaPorConta(grupo: GrupoComConta, etiqueta: string): Promise<TelaPorConta | null> {
-  const url = await urlDoSyncPorConta(grupo.id)
-  return url ? { url, ocultar: vivas => semDetalheDoBanco(etiqueta, 'Erro ao ler as contas do grupo', () => ocultarDaLoja(grupo, vivas)) } : null
+  const frase = 'Erro ao ler as contas do grupo'
+  const url = await semDetalheDoBanco(etiqueta, frase, () => urlDoSyncPorConta(grupo.id))
+  return url ? { url, ocultar: vivas => semDetalheDoBanco(etiqueta, frase, () => ocultarDaLoja(grupo, vivas)) } : null
 }
 
 /**
  * Erro de banco dentro da leitura do mcp.ai: `listarTransacoesBrutas` devolve a mensagem do erro como `erro`, que a rota manda à tela, e a do Drizzle traz o SQL
- * e os parâmetros (conta, titular, pagador). Daqui sai só a frase; o log leva o nome do erro, sob a etiqueta do sync que chamou.
+ * e os parâmetros (conta, titular, pagador). Daqui sai só a frase; o log leva o nome do erro, sob a etiqueta do sync que chamou. Só passa como está o erro feito para a tela
+ * (`ChaveDoGrupoNaoAbreError`: a mensagem dele manda cadastrar a chave de novo e não traz a chave).
  */
 export async function semDetalheDoBanco<T>(etiqueta: string, frase: string, fazer: () => Promise<T>): Promise<T> {
   try {
     return await fazer()
   } catch (e) {
+    if (e instanceof ChaveDoGrupoNaoAbreError) throw e
     console.error(etiqueta, frase, e instanceof Error ? e.name : 'desconhecido')
     throw new Error(frase)
   }
