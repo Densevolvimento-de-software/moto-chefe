@@ -127,7 +127,8 @@ async function gravarLinhas(
     const fiscal = comFiscal ? fiscalParaGravar(linha.fiscal) : {}
     // CEST sem NCM não fica na peça: com o NCM desta nota fora do formato, só vale se a peça já tinha um.
     if (fiscal.cest && !fiscal.ncm && !(await pecaTemNcm(exec, contaId, pecaId))) delete fiscal.cest
-    const remessa = comFiscal && ehCfopDeRemessa(linha.cfop ?? '')
+    // `cfop` vem do navegador: o que não é texto conta como desconhecido (custo atualiza), não estoura na conferência.
+    const remessa = comFiscal && typeof linha.cfop === 'string' && ehCfopDeRemessa(linha.cfop)
     const campos = {
       ...(linha.custoUnitario !== null && !remessa ? { custo: String(linha.custoUnitario) } : {}),
       // Só a peça existente muda de preço aqui: `valor` solto numa linha `nova` não passa pela conferência e não pode trocar o `nova.valor`.

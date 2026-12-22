@@ -205,6 +205,21 @@ test('CFOP vazio, ausente, desconhecido ou de venda fora da lista (6922): atuali
   })
 })
 
+test('pedido forjado com CFOP que não é texto (número, objeto, lista, booleano): a nota entra e o custo atualiza, sem exceção', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const [base] = linhasDoXml(NOTA_PECAS_REMESSA, [a.pecaId, a.outraId]) // custo 188,40
+    const forjados = [6910, { codigo: '6910' }, ['6910'], true]
+    for (const [i, cfop] of forjados.entries()) {
+      await tx.execute(sql`update pecas_catalogo set custo = 30 where id = ${a.pecaId}`)
+      // `as unknown as string`: o tipo diz texto, o corpo do pedido (JSON do navegador) não garante.
+      await entrar(tx, a, [{ ...base, cfop: cfop as unknown as string }])
+      assert.equal((await peca(tx, a.pecaId)).custo, 188.4, `caso ${i}`)
+    }
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), forjados.length)
+  })
+})
+
 test('a planilha segue com o custo da planilha mesmo com um CFOP de remessa forjado, e grava o preço mexido', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
