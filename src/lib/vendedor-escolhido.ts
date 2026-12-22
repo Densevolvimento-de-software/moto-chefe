@@ -7,7 +7,7 @@ export const podeEscolherVendedor = (papel: string): boolean => PAPEIS_QUE_ESCOL
 
 /**
  * Em nome de quem a venda sai: o escolhido, se quem registra pode escolher; senão, quem registra.
- * O id escolhido ainda precisa ser conferido no servidor (vendedorDaConta, na moto; o grupo da loja, na peça).
+ * O id escolhido ainda precisa ser conferido no servidor (vendedorDoLancamento).
  */
 export const vendedorDaVenda = (usuario: { id: string; papel: string }, escolhido?: string | null): string =>
   podeEscolherVendedor(usuario.papel) && escolhido ? escolhido : usuario.id
