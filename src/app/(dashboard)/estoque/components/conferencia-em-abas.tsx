@@ -463,9 +463,10 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   const t = tributacao.padrao
   const { leitura } = edicao
   // Quem administra também edita na recusa (#847): o campo mostra o digitado, e o reenvio leva o que ele muda no padrão. Quem não edita
-  // só lê o que a nota leva: o rascunho ou o padrão.
+  // só lê o que a nota leva: o rascunho ou o padrão. Na conferência também, porque o rascunho pode ser a edição da recusa em aberto, que
+  // o servidor reaplica no reenvio (#846).
   const edita = tributacao.editavel && !somenteLeitura
-  const valorDoEnvio = (campo: CampoEditavel) => (edita || recusa ? leitura.edicao?.[campo] : undefined) ?? t[campo]
+  const valorDoEnvio = (campo: CampoEditavel) => leitura.edicao?.[campo] ?? t[campo]
   const valorDe = (campo: CampoEditavel) => {
     const valor = valorDoEnvio(campo)
     return valor === '' && campo !== 'aliquotaIcms' ? '—' : valorParaTela(campo, valor)

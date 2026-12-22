@@ -103,6 +103,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       // "Reenviar" volta à conferência: ali não reabre a recusa.
       const recusa = abrirRecusa ? recusaParaAbrir(r.notas, r.ambiente) : null
       if (recusa) setResultado({ nota: recusa })
+      // A recusa reabre com a tributação que foi editada (#846). Só na abertura: depois, o rascunho é a verdade da sessão, e "Reenviar" não o refaz.
+      if (abrirRecusa && r.tributacao && r.tributacaoAnterior) setRascunho(r.tributacaoAnterior)
     })
   }
 
