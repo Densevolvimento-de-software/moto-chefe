@@ -555,15 +555,18 @@ const TITULO_CONTAS = 'Contas de outro CNPJ (fora do total)'
 const TITULO_CARTOES = 'Cartões de outro CNPJ'
 const CPF_DO_SOCIO = '52998224725'
 
-/** O texto que a pessoa lê na página, com os blocos já carregados (a página espera o mcp.ai dentro do Suspense). */
-async function textoDaPagina(g: Grupo, pagina: () => Promise<ReactElement>) {
+/** O HTML da página, com os blocos já carregados (a página espera o mcp.ai dentro do Suspense). */
+async function htmlDaPagina(g: Grupo, pagina: () => Promise<ReactElement>) {
   cookieGrupo = g.grupoId
   usuarioDaPagina = { ...g.sessao, papeisExtras: [] }
   const { prelude } = await prerender(await pagina())
-  return textoVisivel(await new Response(prelude).text())
+  return new Response(prelude).text()
 }
+/** O texto que a pessoa lê na página: o HTML sem as tags e sem os atributos. */
+const textoDaPagina = async (g: Grupo, pagina: () => Promise<ReactElement>) => textoVisivel(await htmlDaPagina(g, pagina))
 const bancosNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaBancos())
-const cartoesNaTela = (g: Grupo) => textoDaPagina(g, () => PaginaCartoes({ searchParams: Promise.resolve({}) }))
+const paginaDeCartoes = () => PaginaCartoes({ searchParams: Promise.resolve({}) })
+const cartoesNaTela = (g: Grupo) => textoDaPagina(g, paginaDeCartoes)
 
 test('página de Bancos, grupo no fluxo novo: o bloco à parte se chama "de outro CNPJ", mesmo com o card de um CPF', async () => {
   const g = await convertida('g')
@@ -596,6 +599,8 @@ test('página de Cartões: no fluxo novo o bloco à parte se chama "Cartões de 
   const telaDentro = await cartoesNaTela(dentro)
   assert.equal(telaDentro.includes(TITULO_CARTOES), true)
   assert.equal(/outro titular/i.test(telaDentro), false)
+  // O cartão de outro titular também vai para o grupo "Outro CNPJ" do seletor; só o HTML cru traz o atributo.
+  assert.equal((await htmlDaPagina(dentro, paginaDeCartoes)).includes('<optgroup label="Outro CNPJ">'), true)
   falso?.restaurar()
 
   const fora = await rede('g')
