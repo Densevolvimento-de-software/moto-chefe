@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cifrar, decifrar, exigirChaveMestra, lerSegredo, pacoteCifrado } from './cripto'
+import { cifradoPorOutraChave } from '@/test/cifrado-por-outra-chave'
 
 // 32 bytes em hex — o formato que CERT_MASTER_KEY tem que ter.
 const CHAVE = 'a'.repeat(64)
@@ -50,9 +51,8 @@ test('lerSegredo abre o pacote, devolve o texto puro como está e trata vazio co
 })
 
 test('lerSegredo com pacote de outra chave falha, e texto puro não precisa de chave', () => {
-  process.env.CERT_MASTER_KEY = 'b'.repeat(64)
-  const deOutraChave = cifrar('segredo')
   process.env.CERT_MASTER_KEY = CHAVE
+  const deOutraChave = cifradoPorOutraChave('segredo')
   assert.throws(() => lerSegredo(deOutraChave))
   delete process.env.CERT_MASTER_KEY
   assert.equal(lerSegredo('texto-puro-antigo'), 'texto-puro-antigo')
