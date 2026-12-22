@@ -9,6 +9,7 @@ import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { erroDe, network } from '@/test/nota-gateway-rede'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR, CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
@@ -85,6 +86,8 @@ type Opcoes = {
   chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string; contribuinte?: boolean; regra?: RegraTributos
   /** O CST do IBS/CBS da regra; sem dizer, a regra guarda só a classificação (000001) e o CST fica nulo. */
   cstIbsCbs?: string
+  /** O CNPJ que emite não tem regra fiscal (#848): o resto (A1, empresa) fica pronto. */
+  semRegra?: boolean
 }
 
 /** Grupo que emite: credencial, empresa, A1 válido e a regra fiscal (CFOP 5102 e 6102, CST 00); a chave só quando pedida. */
@@ -95,7 +98,7 @@ async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   const t = o.regra ?? {}
-  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+  if (!o.semRegra) await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, aliquota_pis, cst_cofins, aliquota_cofins,
     cst_ipi, ibpt_federal, ibpt_estadual, cst_ibscbs, class_trib_ibscbs, origem_fixa)
     values (${grupoId}, ${o.natureza ?? 'Venda'}, '5102', '00', '6102', '00', '4.00', ${t.cstPis ?? '49'}, ${t.aliquotaPis ?? null},
@@ -297,11 +300,11 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
   user = f.user
   const admin = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(admin.ok)
-  assert.deepEqual(admin.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: true, regime: null })
+  assert.deepEqual(admin.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: true, regime: null, semRegra: false })
   user = await entrar(f, 'vendedor')
   const vendedor = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(vendedor.ok)
-  assert.deepEqual(vendedor.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: false, regime: null })
+  assert.deepEqual(vendedor.tributacao, { padrao, padraoPorDestino, origemDaRegra: true, editavel: false, regime: null, semRegra: false })
 
   const daFicha = await fixture({ chave: true })
   user = daFicha.user
@@ -310,7 +313,7 @@ test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave
   const daFichaPadrao = { ...padrao, origem: '0' }
   assert.deepEqual(previa.tributacao, {
     padrao: daFichaPadrao, padraoPorDestino: { interno: daFichaPadrao, interestadual: { ...padraoPorDestino.interestadual, origem: '0' } },
-    origemDaRegra: false, editavel: true, regime: null,
+    origemDaRegra: false, editavel: true, regime: null, semRegra: false,
   })
 })
 
@@ -1550,3 +1553,193 @@ for (const [tributo, edicao, naNota, esperado] of COM_ALIQUOTA_DA_REGRA) {
     assert.deepEqual(await colunasDaEdicao(f), [edicao])
   })
 }
+
+// #848: CNPJ sem regra fiscal. Com a chave, quem edita emite com a tributação preenchida na nota; o vendedor para na frase de sempre.
+const OK = { naturezaOperacao: 'Venda de moto elétrica', cfop: '5102', cstIcms: '40', cstPis: '49', cstCofins: '49', classTribIbsCbs: '000001' }
+const SEM_REGRA = { chave: true, semRegra: true }
+const OBRIGATORIOS: [keyof typeof OK, string][] = [
+  ['naturezaOperacao', 'Natureza da operação'], ['cfop', 'CFOP'], ['cstIcms', 'Código do ICMS'], ['cstPis', 'CST do PIS'], ['cstCofins', 'CST da COFINS'],
+  ['classTribIbsCbs', 'Classificação tributária do IBS/CBS'],
+]
+const TODOS_OS_SEIS = 'Preencha a tributação desta nota: Natureza da operação, CFOP, Código do ICMS, CST do PIS, CST da COFINS e Classificação tributária do IBS/CBS.'
+const semCampo = (edicao: object, campo: string) => Object.fromEntries(Object.entries(edicao).filter(([k]) => k !== campo))
+/** A frase de "CNPJ não pronto" para quem não configura o fiscal (vendedor e aux_adm), com o que o servidor diz que falta. */
+async function naoPronto(f: Cenario, faltam: string) {
+  const [{ cnpj }] = await rows<{ cnpj: string }>(sql`select cnpj from cnpjs_grupo where grupo_id = ${f.grupoId} limit 1`)
+  return `A NF desta moto sai pelo CNPJ ${formatarCpfCnpj(cnpj)}, que ainda não está pronto para emitir: ${faltam}. Peça à administração.`
+}
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#848 CNPJ sem regra: ${papel} preenche os 6 obrigatórios e a nota sai com eles e com o NCM da ficha; nenhuma regra é gravada (cenário 4)`, async () => {
+    const f = await fixture(SEM_REGRA)
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const r = await transmitir(f, OK)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    const item = payloads[0].itens[0]
+    assert.deepEqual(
+      [payloads[0].naturezaOperacao, item.cfop, item.ncm, item.impostos.icms.situacaoTributaria, item.impostos.pis, item.impostos.cofins, item.impostos.ibsCbs],
+      ['Venda de moto elétrica', '5102', '87116000', '40', { situacaoTributaria: '49' }, { situacaoTributaria: '49' }, { classificacaoTributaria: '000001' }],
+    )
+    assert.deepEqual((await fichaERegra(f)).regra, [])
+  })
+}
+
+test('#848 falta um dos 6 obrigatórios, ou a edição inteira: recusa dizendo o que falta, sem nota e sem chamar a Nota Gateway (cenário 5)', async () => {
+  const f = await fixture(SEM_REGRA)
+  user = f.user
+  const net = network<Payload>()
+  for (const [campo, rotulo] of OBRIGATORIOS) {
+    assert.equal(erroDe(await transmitir(f, semCampo(OK, campo))), `Preencha a tributação desta nota: ${rotulo}.`, campo)
+  }
+  for (const vazia of [undefined, null, {}, { ncm: '87116010' }]) assert.equal(erroDe(await transmitir(f, vazia)), TODOS_OS_SEIS, JSON.stringify(vazia))
+  // "Salvar e reenviar" também confere antes de gravar a correção do cadastro.
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, semCampo(OK, 'cfop'))), 'Preencha a tributação desta nota: CFOP.')
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+})
+
+test('#848 CST 00 sem alíquota, e venda com DIFAL com ICMS 40 sem alíquota: recusa pela alíquota do ICMS, sem nota e sem envio (cenário 6)', async () => {
+  const interna = await fixture(SEM_REGRA)
+  const interestadual = await fixture({ ...SEM_REGRA, uf: 'SP' })
+  const net = network<Payload>()
+  user = interna.user
+  assert.equal(erroDe(await transmitir(interna, { ...OK, cstIcms: '00' })), 'Informe a alíquota do ICMS: o CST 00 pede.')
+  user = interestadual.user
+  assert.equal(erroDe(await transmitir(interestadual, { ...OK, cfop: '6102' }, DIFAL)), 'Informe a alíquota do ICMS: a venda leva DIFAL.')
+  assert.deepEqual([net.payloads.length, (await notas(interna)).length, (await notas(interestadual)).length], [0, 0, 0])
+})
+
+test('#848 venda com DIFAL: a alíquota digitada na nota é a interestadual e a do DIFAL (cenário 7)', async () => {
+  const f = await fixture({ ...SEM_REGRA, uf: 'SP' })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { ...OK, cfop: '6102', cstIcms: '00', aliquotaIcms: '12' }, DIFAL)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const icms = icmsDaNota(payloads[0])
+  assert.deepEqual([icms.aliquota, icms.aliquotaInterestadualDifal, icms.valorUFDestinoDifal], [12, 12, 60])
+})
+
+test('#848 IBS/CBS da nota sem regra: o CST digitado vai com a classificação; sem CST a nota sai só com a classificação (cenário 8)', async () => {
+  const { payloads } = network<Payload>()
+  for (const edicao of [{ ...OK, cstIbsCbs: '011' }, OK]) {
+    const f = await fixture(SEM_REGRA)
+    user = f.user
+    assert.equal((await transmitir(f, edicao)).ok, true)
+  }
+  assert.deepEqual(payloads.map(ibsCbsDaNota), [{ situacaoTributaria: '011', classificacaoTributaria: '000001' }, { classificacaoTributaria: '000001' }])
+})
+
+test('#848 vendedor com a chave ligada e o CNPJ sem regra: prévia, transmitir (sem edição e com tudo forjado) e "Salvar e reenviar" param na frase de sempre (cenário 10)', async () => {
+  const f = await fixture(SEM_REGRA)
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  const frase = await naoPronto(f, 'sem regra fiscal')
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), frase)
+  assert.equal(erroDe(await transmitir(f)), frase)
+  assert.equal(erroDe(await transmitir(f, OK)), frase)
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, OK)), frase)
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+})
+
+test('#848 sem A1 ou sem empresa na Nota Gateway, mesmo com a chave, ninguém emite, e a frase cita só o que para, não a regra (cenário 11)', async () => {
+  const semA1 = await fixture(SEM_REGRA)
+  await db.execute(sql`delete from certificados_digitais where grupo_id = ${semA1.grupoId}`)
+  const semEmpresa = await fixture(SEM_REGRA)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${semEmpresa.grupoId}`)
+  const semOsDois = await fixture(SEM_REGRA)
+  await db.execute(sql`delete from certificados_digitais where grupo_id = ${semOsDois.grupoId}`)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${semOsDois.grupoId}`)
+  const net = network<Payload>()
+  for (const [f, faltam] of [[semA1, 'sem certificado A1 válido'], [semEmpresa, 'sem empresa na Nota Gateway'], [semOsDois, 'sem certificado A1 válido e sem empresa na Nota Gateway']] as const) {
+    user = f.user
+    assert.equal(erroDe(await transmitir(f, OK)), await naoPronto(f, faltam), faltam)
+    assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), await naoPronto(f, faltam), faltam)
+  }
+  assert.deepEqual([net.payloads.length, (await notas(semA1)).length], [0, 0])
+})
+
+test('#848 chave desligada: o CNPJ sem regra segue parando quem edita, com a frase de hoje, e a prévia não abre (cenário 12)', async () => {
+  const f = await fixture({ semRegra: true })
+  user = f.user
+  const net = network<Payload>()
+  assert.equal(erroDe(await transmitir(f, OK)), await naoPronto(f, 'sem regra fiscal'))
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), await naoPronto(f, 'sem regra fiscal'))
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+})
+
+test('#848 recusada (4xx) e "Tentar de novo": a coluna guarda o que foi preenchido, a prévia o devolve e o reenvio usa o mesmo id e a mesma linha (cenário 13)', async () => {
+  const f = await fixture(SEM_REGRA)
+  user = f.user
+  const net = network<Payload>()
+  recusarNaNg(net)
+  assert.equal((await transmitir(f, OK)).ok, false)
+  assert.deepEqual(await colunasDaEdicao(f), [OK])
+  const previa = await previaOk(f)
+  assert.deepEqual(previa.tributacaoAnterior, OK)
+  aceitarNaNg(net)
+  const r = await transmitir(f, previa.tributacaoAnterior)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal((await notas(f)).length, 1)
+  assert.deepEqual(await fichaERegra(f).then(x => x.regra), [])
+  // O vendedor também só reenvia o que a administração preencheu: a coluna volta pela mesma conferência. Mas a frase dele é a de CNPJ sem regra.
+  user = await entrar(f, 'vendedor')
+  assert.equal(erroDe(await transmitir(f)), await naoPronto(f, 'sem regra fiscal'))
+})
+
+test('#848 a prévia do CNPJ sem regra diz que a nota está em branco: os 6 obrigatórios vazios, NCM e origem da ficha, e a edição é de quem edita (cenário 14)', async () => {
+  network<Payload>()
+  const f = await fixture(SEM_REGRA)
+  user = f.user
+  const padrao = {
+    naturezaOperacao: '', cfop: '', ncm: '87116000', cest: '', origem: '0', cstIcms: '', aliquotaIcms: '',
+    cstPis: '', aliquotaPis: '', cstCofins: '', aliquotaCofins: '', cstIpi: '', aliquotaIpi: '0', ibptFederal: '', ibptEstadual: '',
+    cstIbsCbs: '', classTribIbsCbs: '',
+  }
+  const previa = await previaOk(f)
+  assert.deepEqual(previa.tributacao, { padrao, padraoPorDestino: { interno: padrao, interestadual: padrao }, origemDaRegra: false, editavel: true, regime: null, semRegra: true })
+})
+
+test('#848 Conta B transmitindo na moto da Conta A sem regra recebe a resposta de moto inexistente, e nada é gravado (cenário 15)', async () => {
+  const a = await fixture(SEM_REGRA)
+  const b = await fixture({ chave: true })
+  user = b.user
+  const net = network<Payload>()
+  const inexistente = { ...a, motoId: randomUUID() }
+  assert.equal(erroDe(await transmitir(a, OK)), SEM_VENDA)
+  assert.deepEqual(await transmitir(a, OK), await transmitir(inexistente, OK))
+  assert.deepEqual(await actions.previsualizarNfePropriaAction(a.motoId), await actions.previsualizarNfePropriaAction(inexistente.motoId))
+  assert.deepEqual([net.payloads.length, (await notas(a)).length], [0, 0])
+})
+
+test('#848, #552: vale o CNPJ que emite, não o da loja da venda: emissor sem regra abre a nota em branco, e emissor com regra emite pela regra dele (cenário 16)', async () => {
+  const { payloads, empresas } = network<Payload>()
+  const comprada = async (f: Cenario, emissor: { grupoId: string }) => {
+    await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+    await db.execute(sql`update motos set grupo_entrada_id = ${emissor.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${emissor.grupoId}) where id = ${f.motoId}`)
+  }
+  // A loja da venda tem regra e chave; quem comprou a moto não tem regra.
+  const f = await fixture({ chave: true, natureza: 'Venda da loja' })
+  const semRegra = await outroGrupo(f.contaId, SEM_REGRA)
+  await comprada(f, semRegra)
+  user = f.user
+  assert.equal(erroDe(await transmitir(f)), TODOS_OS_SEIS)
+  assert.equal((await transmitir(f, OK)).ok, true)
+  assert.deepEqual([empresas[0], payloads[0].naturezaOperacao], [semRegra.empresa, 'Venda de moto elétrica'])
+  // O inverso: a loja da venda não tem regra e quem comprou tem; a nota sai sem edição, pela regra do emissor.
+  const g = await fixture(SEM_REGRA)
+  const comRegra = await outroGrupo(g.contaId, { chave: true, natureza: 'Venda pelo emissor' })
+  await comprada(g, comRegra)
+  user = g.user
+  assert.equal((await transmitir(g)).ok, true)
+  assert.deepEqual([empresas[1], payloads[1].naturezaOperacao], [comRegra.empresa, 'Venda pelo emissor'])
+})
+
+test('#848 a lista de CNPJs traz a chave de cada grupo na linha, e o selo diz o mesmo com ela ou sem ela (cenário 17)', async () => {
+  const { linhasDosGrupos } = await import('./notas-fiscais-tela')
+  const comChave = await fixture(SEM_REGRA)
+  const semChave = await fixture({ semRegra: true })
+  const linhaDe = async (f: Cenario) => (await linhasDosGrupos([f.grupoId], f.contaId))[0].cnpjs[0]
+  const [a, b] = [await linhaDe(comChave), await linhaDe(semChave)]
+  assert.deepEqual([a.tributacaoEditavel, b.tributacaoEditavel], [true, false])
+  assert.deepEqual([a.faltas, b.faltas], [['sem regra fiscal'], ['sem regra fiscal']])
+})

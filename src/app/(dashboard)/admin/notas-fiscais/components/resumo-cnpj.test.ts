@@ -1,12 +1,12 @@
 // Textos e tons da lista de CNPJs de Notas fiscais (#628): o que cada linha escreve a partir do que o leitor entrega.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SEM_CERTIFICADO_A1, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { SEM_CERTIFICADO_A1, SEM_CLASSIFICACAO_IBSCBS, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
-import { avisoDeVencimento, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
+import { avisoDeVencimento, detalheDasFaltas, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
 
 const linha = (o: Partial<LinhaCnpj> = {}): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, classificacaoIbsCbs: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, classificacaoIbsCbs: false, tributacaoEditavel: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 test('selo: sem falta é "Pronto para emitir"; com falta conta os itens no singular e no plural', () => {
@@ -20,6 +20,15 @@ test('o que falta, depois de "Falta:", sai sem o "sem" das frases da emissão e 
   assert.equal(textoDasFaltas([SEM_REGRA_FISCAL]), 'regra fiscal')
   assert.equal(textoDasFaltas([SEM_CERTIFICADO_A1, SEM_REGRA_FISCAL]), 'certificado A1 válido e regra fiscal')
   assert.equal(textoDasFaltas([SEM_CERTIFICADO_A1, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL]), 'certificado A1 válido, empresa na Nota Gateway e regra fiscal')
+})
+
+test('o detalhe do painel diz o que acontece sem a regra só com a chave da tributação editável, e só quando a regra é a que falta (#848)', () => {
+  const PREENCHE = 'a tributação é preenchida a cada nota e o vendedor não emite.'
+  assert.equal(detalheDasFaltas([SEM_REGRA_FISCAL], true), `Falta: regra fiscal. Sem ela, ${PREENCHE}`)
+  assert.equal(detalheDasFaltas([SEM_CERTIFICADO_A1, SEM_REGRA_FISCAL], true), `Falta: certificado A1 válido e regra fiscal. Sem a regra fiscal, ${PREENCHE}`)
+  assert.equal(detalheDasFaltas([SEM_REGRA_FISCAL], false), 'Falta: regra fiscal.')
+  assert.equal(detalheDasFaltas([SEM_CERTIFICADO_A1], true), 'Falta: certificado A1 válido.')
+  assert.equal(detalheDasFaltas([SEM_CLASSIFICACAO_IBSCBS], true), 'Falta: classificação tributária do IBS/CBS na regra fiscal.')
 })
 
 test('A1: sem A1 é "Não cadastrado"; valendo mostra o mês e o ano; vencido diz que venceu', () => {

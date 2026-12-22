@@ -40,6 +40,8 @@ export type LinhaCnpj = {
   regra: boolean
   /** A regra tem a classificação do IBS/CBS: sem ela o CNPJ não emite, e a coluna da regra diz "Incompleta". */
   classificacaoIbsCbs: boolean
+  /** A edição da tributação por nota está ligada no grupo do CNPJ: sem regra fiscal, quem edita ainda emite (#848). */
+  tributacaoEditavel: boolean
   /** Os valores da regra como o formulário do painel os mostra; nulo sem regra. */
   valoresDaRegra: RegraDoCnpj | null
   siteDanfe: string | null
@@ -153,6 +155,7 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       ambienteGravado: r.ambiente === null ? null : ambienteDaNg(r.ambiente),
       regra: e.regra,
       classificacaoIbsCbs: e.classificacaoIbsCbs,
+      tributacaoEditavel: false,
       valoresDaRegra: regras.get(r.cnpjGrupoId) ?? null,
       siteDanfe: r.siteDanfe,
       logoEnviadaEm: r.logoEnviadaEm?.toISOString() ?? null,

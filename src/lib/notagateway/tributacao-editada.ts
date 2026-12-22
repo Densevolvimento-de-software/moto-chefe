@@ -303,6 +303,10 @@ export function lerEdicao(entrada: unknown): Leitura {
   return { ok: true, edicao }
 }
 
+/** Esqueleto (#848): a conferência real vem no commit seguinte. */
+export const OBRIGATORIOS_SEM_REGRA = [] as const satisfies readonly CampoEditavel[]
+export const faltasDaNotaSemRegra = (_nota: Partial<Record<CampoEditavel, string | null>>): CampoEditavel[] => []
+
 /** O padrão da nota só com os campos editáveis. Montado pela lista, não campo a campo: campo novo na lista entra sem mexer na prévia. Nulo vira vazio. */
 export function padraoEditavel(t: Pick<TributacaoNota, CampoEditavel>): PadraoEditavel {
   return Object.fromEntries(CAMPOS_EDITAVEIS.map(campo => [campo, t[campo] ?? ''])) as PadraoEditavel

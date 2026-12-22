@@ -68,6 +68,9 @@ export function seloDaLinha(faltas: readonly string[]): { pronto: boolean; texto
 // As faltas vêm escritas para a frase da recusa da emissão ("sem regra fiscal"); depois de "Falta:" o "sem" sobra.
 export const textoDasFaltas = (faltas: readonly string[]) => emLista(faltas.map(f => f.replace(/^sem /, '')))
 
+/** Esqueleto (#848): o texto com a chave vem no commit seguinte. */
+export const detalheDasFaltas = (faltas: readonly string[], _tributacaoEditavel: boolean) => `Falta: ${textoDasFaltas(faltas)}.`
+
 export function resumoDoGrupo(cnpjs: readonly LinhaCnpj[]): string {
   if (cnpjs.length === 0) return 'Sem CNPJ cadastrado'
   const prontos = cnpjs.filter(c => c.faltas.length === 0).length

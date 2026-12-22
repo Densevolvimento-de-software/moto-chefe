@@ -98,5 +98,15 @@ export function tributosAproximados(valor: number, federal: number | undefined, 
   }
 }
 
+/**
+ * A regra de um CNPJ que não tem regra fiscal: tudo vazio, para a nota partir de um padrão em branco que só a edição preenche (#848).
+ * NCM, CEST e origem não vêm daqui, vêm da ficha da moto. O `crt` não é lido na emissão; o 0 não é um regime válido de propósito.
+ */
+export const REGRA_EM_BRANCO: RegraSaida = {
+  naturezaOperacao: '', cfopInterno: '', cstIcmsInterno: '', cfopInterestadual: '', cstIcmsInterestadual: '', aliquotaIcmsInterestadual: null,
+  cstPis: '', aliquotaPis: null, cstCofins: '', aliquotaCofins: null, cstIpi: null, cstIbsCbs: null, classTribIbsCbs: null,
+  crt: 0, origemFixa: null, ibptFederal: null, ibptEstadual: null,
+}
+
 export const tributacaoDaNota = (venda: VendaParaTributar, regra: RegraSaida): TributacaoNota =>
   tributacaoPorDestino(venda, regra, ehInterestadual(venda))
