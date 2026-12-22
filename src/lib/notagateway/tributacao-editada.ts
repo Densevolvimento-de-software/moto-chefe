@@ -62,18 +62,6 @@ export const codigoIcmsPedeAliquota = (codigo: string): boolean => CODIGOS_ICMS.
  */
 export const icmsUsaAliquota = (cst: string, exigeDifal: boolean): boolean => codigoIcmsPedeAliquota(cst) || exigeDifal
 
-/** Um campo de código e o campo da alíquota que ele decide. */
-type ParDeCodigo = { cst: CampoEditavel; aliquota: CampoEditavel }
-
-/**
- * Os pares código e alíquota. Quando o código muda, a alíquota do par vai no pedido junto, mesmo igual ao padrão: a do padrão era do código
- * antigo, e o servidor não pode confundi-la com uma escolha (a #844 recusa o código que pede alíquota trocado sem ela). Campo de código novo
- * entra aqui, com o campo da alíquota dele.
- */
-export const PARES_DE_CODIGO: readonly ParDeCodigo[] = [
-  { cst: 'cstIcms', aliquota: 'aliquotaIcms' },
-]
-
 /** A lista para a tela: os códigos do regime da empresa na NG primeiro; sem regime conhecido, a ordem da lista. */
 export function ordenarCodigosIcms(regime: RegimeDoIcms | null): readonly CodigoIcms[] {
   if (!regime) return CODIGOS_ICMS
@@ -128,6 +116,24 @@ const TRIBUTOS = Object.keys(TRIBUTOS_COM_CODIGO) as TributoComCodigo[]
 /** O que o código do tributo diz da alíquota. Código fora da lista (o da regra do CNPJ, quando não é um destes) a deixa livre. */
 export const usoDaAliquota = (tributo: TributoComCodigo, cst: string): UsoDaAliquota =>
   TRIBUTOS_COM_CODIGO[tributo].codigos.find(c => c.codigo === cst)?.aliquota ?? 'opcional'
+
+type ParDeCodigo = {
+  cst: CampoEditavel
+  aliquota: CampoEditavel
+  /** Os códigos da lista, na ordem da tela (o regime da empresa na NG pode reordenar). */
+  codigos: (regime: RegimeDoIcms | null) => readonly { codigo: string }[]
+  /** A nota leva a alíquota com este código? Se não, a tela esconde o campo e o que sobrou digitado nele não vale. */
+  usa: (codigo: string, ctx: { exigeDifal: boolean }) => boolean
+}
+
+/**
+ * Os pares código e alíquota, uma entrada por campo de código. Quando o código muda, a alíquota do par vai no pedido junto, mesmo igual ao
+ * padrão: a do padrão era do código antigo, e o servidor não pode confundi-la com uma escolha (a #844 recusa o código que pede alíquota
+ * trocado sem ela). A tela lê daqui a lista do código e quando esconder a alíquota. Campo de código novo entra como uma entrada nova.
+ */
+export const PARES_DE_CODIGO: readonly ParDeCodigo[] = [
+  { cst: 'cstIcms', aliquota: 'aliquotaIcms', codigos: ordenarCodigosIcms, usa: (cst, { exigeDifal }) => icmsUsaAliquota(cst, exigeDifal) },
+]
 
 /** Origem da mercadoria (tabela da NF-e): a ficha da moto e a edição da nota usam esta lista. */
 export const ORIGENS: readonly (readonly [string, string])[] = [
@@ -234,7 +240,7 @@ const TIPO_DO_CAMPO: Record<CampoEditavel, 'texto' | 'percentual'> = {
   cstPis: 'texto', aliquotaPis: 'percentual', cstCofins: 'texto', aliquotaCofins: 'percentual',
   cstIpi: 'texto', aliquotaIpi: 'percentual', ibptFederal: 'percentual', ibptEstadual: 'percentual',
 }
-const ehPercentual = (campo: CampoEditavel) => TIPO_DO_CAMPO[campo] === 'percentual'
+export const ehPercentual = (campo: CampoEditavel) => TIPO_DO_CAMPO[campo] === 'percentual'
 
 /**
  * Lê o que o navegador mandou: só os campos editáveis, por nome, e confere cada um. O resto do objeto nunca chega à nota (#891).

@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
 import {
-  avisosDaTributacao, CAMPOS_DO_ICMS, CAMPOS_DO_PRODUTO, ehCodigoIcms, ordenarCodigosIcms, ORIGENS, ROTULO_DO_CAMPO, type CampoEditavel,
+  avisosDaTributacao, CAMPOS_DO_ICMS, CAMPOS_DO_PRODUTO, ehPercentual, ORIGENS, PARES_DE_CODIGO, ROTULO_DO_CAMPO, type CampoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
@@ -455,14 +455,15 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   // O código da regra que não está na lista continua escolhido (a nota o leva) e aparece primeiro, para a pessoa poder voltar a ele.
   const opcoesDe = (campo: CampoEditavel): readonly Opcao[] | undefined => {
     if (campo === 'origem') return ORIGENS.map(([valor, nome]) => ({ valor, nome }))
-    if (campo !== 'cstIcms') return undefined
+    const codigos = PARES_DE_CODIGO.find(p => p.cst === campo)?.codigos(tributacao.regime)
+    if (!codigos) return undefined
     return [
-      ...(ehCodigoIcms(t.cstIcms) ? [] : [{ valor: t.cstIcms, nome: `${t.cstIcms} (da regra)` }]),
-      ...ordenarCodigosIcms(tributacao.regime).map(c => ({ valor: c.codigo, nome: valorParaTela('cstIcms', c.codigo) })),
+      ...(codigos.some(c => c.codigo === t[campo]) ? [] : [{ valor: t[campo], nome: `${t[campo]} (da regra)` }]),
+      ...codigos.map(c => ({ valor: c.codigo, nome: valorParaTela(campo, c.codigo) })),
     ]
   }
   const levaAliquota = valorDoEnvio('aliquotaIcms') !== ''
-  const aliquotaEscondida = !leitura.usaAliquotaIcms
+  const aliquotaEscondida = leitura.aliquotasEscondidas.includes('aliquotaIcms')
   // Sem o campo (o código não a usa), quem edita ainda vê a alíquota que a nota leva: a da regra na interestadual de hoje, ou nenhuma.
   const aliquotaSoLida = edita && aliquotaEscondida
   return (
@@ -487,7 +488,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
           <TabsContent key={s.id} value={s.id} className="space-y-1 py-3">
             {edita ? (
               <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-                {s.campos.filter(campo => campo !== 'aliquotaIcms' || !aliquotaEscondida).map(campo => (
+                {s.campos.filter(campo => !leitura.aliquotasEscondidas.includes(campo)).map(campo => (
                   <CampoDaTributacao
                     key={campo} campo={campo} tributacao={tributacao} edicao={edicao} opcoes={opcoesDe(campo)}
                     descritoPor={(avisos[campo] ?? []).map((_, i) => idDoAviso(campo, i))}
@@ -535,9 +536,10 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   )
 }
 
-/** De onde vem o padrão de cada campo: a regra do CNPJ ou a ficha da moto (a origem fiscal depende de a regra fixá-la). */
+/** Os campos cujo padrão vem da ficha da moto; os outros vêm da regra do CNPJ (a origem fiscal depende de a regra fixá-la). */
+const CAMPOS_DA_FICHA: readonly CampoEditavel[] = ['ncm', 'cest']
 const fonteDoPadrao = (campo: CampoEditavel, origemDaRegra: boolean) =>
-  campo === 'naturezaOperacao' || campo === 'cfop' || campo === 'cstIcms' || campo === 'aliquotaIcms' || (campo === 'origem' && origemDaRegra) ? 'Na regra' : 'Na ficha da moto'
+  CAMPOS_DA_FICHA.includes(campo) || (campo === 'origem' && !origemDaRegra) ? 'Na ficha da moto' : 'Na regra'
 
 /**
  * `descritoPor`: ids de outros elementos da aba que também descrevem o campo (o aviso mora fora da grade, no fim da sub-aba).
@@ -574,7 +576,7 @@ function CampoDaTributacao({ campo, tributacao, edicao, descritoPor, opcoes, obr
       ) : (
         <Input
           id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className="h-11" autoComplete="off"
-          inputMode={campo === 'naturezaOperacao' ? undefined : campo === 'aliquotaIcms' ? 'decimal' : 'numeric'}
+          inputMode={ehPercentual(campo) ? 'decimal' : campo === 'naturezaOperacao' ? undefined : 'numeric'}
           aria-invalid={erro ? true : undefined} aria-required={obrigatorio || undefined} aria-describedby={descricao}
         />
       )}

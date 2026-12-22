@@ -1365,7 +1365,7 @@ async function abasPedindoAdministracao(difal: boolean) {
   const nada = () => {}
   await act(async () => root!.render(createElement(ConferenciaEmAbas, {
     resumo: previaSemRenave.resumo!, vendaNumero: 1, comprador: previaSemRenave.correcao.comprador, chassi: null,
-    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, usaAliquotaIcms: false }, onMudar: nada, onVoltar: nada },
+    tributacao: tributacaoDoGrupo(false), edicao: { digitado: {}, leitura: { mudados: [], erros: {}, edicao: undefined, aliquotasEscondidas: ['aliquotaIcms'] }, onMudar: nada, onVoltar: nada },
     teste: true, somenteLeitura: false, pedeAdministracao: true, podeAdministrar: false,
     ano: null, veiculo: null, exigeEntrega: false, transporte: { modalidade: '' }, onTransporte: nada,
     difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,

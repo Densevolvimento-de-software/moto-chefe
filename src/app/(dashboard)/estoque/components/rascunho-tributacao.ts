@@ -1,5 +1,5 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, conferirIcms, icmsUsaAliquota, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
+  camposMudados, CAMPOS_EDITAVEIS, conferirIcms, lerEdicao, PARES_DE_CODIGO, ROTULO_DO_CAMPO, valorParaTela,
   type CampoEditavel, type EdicaoTributacao, type PadraoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 
@@ -18,8 +18,8 @@ export type LeituraDoRascunho = {
   erros: Partial<Record<CampoEditavel, string>>
   /** O que o envio leva: o que mudou, mais a alíquota do par de cada código trocado (mesmo igual ao padrão). Ausente quando nada muda, para o pedido ser o de hoje. */
   edicao: EdicaoTributacao | undefined
-  /** A nota usa alíquota do ICMS (o código pede ou a venda leva DIFAL): só então a tela mostra o campo, e o que sobrou digitado nele não vale. */
-  usaAliquotaIcms: boolean
+  /** As alíquotas que a nota não usa com o código que leva (`PARES_DE_CODIGO`): a tela não mostra o campo, e o que sobrou digitado nele não vale. */
+  aliquotasEscondidas: CampoEditavel[]
 }
 
 /**
@@ -38,8 +38,8 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
     else erros[campo] = lido.erro
   }
   // A alíquota que a nota não usa não vale: o campo some da tela, e um valor que sobrou digitado nele não pode travar o Emitir.
-  const usaAliquotaIcms = icmsUsaAliquota(lidos.cstIcms ?? padrao.cstIcms, ctx.exigeDifal)
-  if (!usaAliquotaIcms) { delete lidos.aliquotaIcms; delete erros.aliquotaIcms }
+  const aliquotasEscondidas = PARES_DE_CODIGO.filter(p => !p.usa(lidos[p.cst] ?? padrao[p.cst], ctx)).map(p => p.aliquota)
+  for (const campo of aliquotasEscondidas) { delete lidos[campo]; delete erros[campo] }
 
   const soMudados: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, lidos).map(m => [m.campo, lidos[m.campo]]))
   const icms = conferirIcms(padrao, soMudados, ctx)
@@ -57,7 +57,7 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditav
       if (edicao[cst] !== undefined && edicao[aliquota] === undefined) edicao[aliquota] = edicaoDoIcms[aliquota] ?? lidos[aliquota] ?? padrao[aliquota]
     }
   }
-  return { mudados, erros, edicao, usaAliquotaIcms }
+  return { mudados, erros, edicao, aliquotasEscondidas }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */
