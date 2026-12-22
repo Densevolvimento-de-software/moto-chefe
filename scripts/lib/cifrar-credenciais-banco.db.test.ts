@@ -59,6 +59,7 @@ const lerCifrar = () => sql<{ segredo: string | null; outro: string | null; fixa
   select segredo, outro, fixa from ${sql(`${esquema}.a_cifrar`)} order by segredo nulls last, outro nulls last`
 const lerApagar = () => sql<{ id: string; token: string | null }[]>`select id, token from ${sql(`${esquema}.a_apagar`)} order by id`
 const fotografia = async () => JSON.stringify([await lerCifrar(), await lerApagar()])
+const decifrarOuNull = (valor: string | null): string | null => (valor && pacoteCifrado(valor) ? decifrar(valor).toString('utf8') : null)
 
 test('as colunas da lista existem no schema real: chave e coluna, esta como text', async () => {
   for (const c of COLUNAS_CREDENCIAL) {
@@ -109,10 +110,6 @@ test('--aplicar cifra só o texto puro, apaga a coluna de apagar e rodar de novo
   assert.equal(await fotografia(), fotoDepois)
   assert.deepEqual((await statusDoBanco(sql, COLUNAS)).map(s => s.contagem.textoPuro), [0, 0, 0, 0])
 })
-
-function decifrarOuNull(valor: string | null): string | null {
-  return valor && pacoteCifrado(valor) ? decifrar(valor).toString('utf8') : null
-}
 
 test('linha trocada enquanto o script roda fica como está: o update confere o valor antigo', async () => {
   await sql`insert into ${sql(`${esquema}.a_cifrar`)} (id, segredo) values ('00000000-0000-0000-0000-0000000000a1', 'valor-lido-1041')`
