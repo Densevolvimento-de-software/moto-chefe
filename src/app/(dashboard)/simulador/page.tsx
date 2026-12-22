@@ -3,7 +3,8 @@ import { precificacaoLoja } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
+import { pixDoSimulador } from '@/lib/custo-pix'
+import { custosDoPixDoGrupo } from '@/lib/custo-pix-da-conta'
 import { SEM_TAXAS, lojaDaTelaDeTaxas, taxasDaLoja, taxasDeVenda } from '@/lib/taxas-da-loja'
 import { asc, eq, and } from 'drizzle-orm'
 import { SeletorDeLoja } from '@/components/seletor-de-loja'
@@ -24,17 +25,17 @@ export default async function SimuladorPage({ searchParams }: { searchParams?: P
   const { lojas, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
   const lojaEscolhida = lojas.find(l => l.id === lojaId)
 
-  const [taxasRow, modelos, custoPixTaxa] = await Promise.all([
+  const [taxasRow, modelos, custosDoPix] = await Promise.all([
     lojaId ? taxasDaLoja(lojaId) : undefined,
     // O preço também é da loja escolhida (#882).
     lojaId ? db.select().from(precificacaoLoja).where(and(eq(precificacaoLoja.lojaId, lojaId), eq(precificacaoLoja.ativo, true))).orderBy(asc(precificacaoLoja.nome)) : [],
-    // O custo do PIX é do grupo (#634), não da loja.
-    custoPixTaxaDoGrupo(grupo.id),
+    // O custo do PIX é do grupo, não da loja (#634): o da Precificação ou, no fluxo por conta, o das contas do PIX do grupo.
+    custosDoPixDoGrupo(grupo),
   ])
 
   // A loja do frete é a escolhida acima (o seletor próprio do frete sai); simularFreteAction confere a loja de novo a cada cálculo.
   const lojasFrete = lojaEscolhida ? [lojaEscolhida] : []
-  const taxas = { ...(taxasDeVenda(taxasRow) ?? SEM_TAXAS), custoPixTaxa }
+  const taxas = { ...(taxasDeVenda(taxasRow) ?? SEM_TAXAS), custoPix: pixDoSimulador(custosDoPix) }
 
   return (
     <div className="space-y-6">

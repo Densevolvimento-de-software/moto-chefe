@@ -13,7 +13,10 @@ import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 import { lojaIdEhCd, podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import { cnpjValido } from '@/lib/documento'
+import { normalizarCest, normalizarNcm, origemValida } from '@/lib/nfe-fiscal'
+import { ehCfopDeRemessa } from '@/lib/nfe-entrada'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
+import { podeEditarLapis } from '@/app/(dashboard)/pecas/papeis'
 import { createHash } from 'node:crypto'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
@@ -24,7 +27,14 @@ export type LinhaEntradaPeca = {
   quantidade: number
   /** `null` só na planilha sem custo: não sobrescreve o custo que a peça já tem. */
   custoUnitario: number | null
-} & ({ pecaId: string } | { nova: { nome: string; valor: number } })
+  /** O que o XML trouxe do item (#992); só a entrada por XML grava. A planilha manda vazio e o servidor ignora. */
+  fiscal?: { ncm: string; cest: string; origem: string }
+  /** CFOP do item no XML (#993); remessa não muda o custo. Só a entrada por XML o usa; vazio na planilha. */
+  cfop?: string
+} & (
+  /** `valor`: preço de venda novo da peça existente; ausente = não muda. Só quem tem o lápis (`podeEditarLapis`) o manda. */
+  { pecaId: string; valor?: number } | { nova: { nome: string; valor: number } }
+)
 
 export type EntradaPecas = {
   lojaId: string
@@ -40,15 +50,22 @@ export class EntradaPecasRecusada extends Error {}
  * O que impede cada linha de entrar, sem gravar nada. Peça de outra Conta e id
  * inexistente recebem a mesma frase. O CD não recebe peça (ADR-0030, #631): com ao menos uma linha, a lista é só a
  * frase dele, sem as de cada linha; nota sem linha de peça entra com as motos. Quem chama já conferiu o acesso à loja.
+ * `papel`: quem registra a entrada. O preço de venda da peça existente é de quem tem o lápis; `valor` vindo de outro
+ * papel recusa a nota (a tela dele nem mostra o campo), antes de olhar a peça, para a frase não revelar se ela existe.
  */
-export async function conferirLinhasPecas(exec: Executor, lojaId: string, linhas: LinhaEntradaPeca[]): Promise<string[]> {
+export async function conferirLinhasPecas(exec: Executor, lojaId: string, linhas: LinhaEntradaPeca[], papel: string): Promise<string[]> {
   if (linhas.length > 0 && (await lojaIdEhCd(lojaId, exec))) return [FRASE_CD_SO_MOTO]
   const erros: string[] = []
+  const mudaPreco = podeEditarLapis(papel)
   for (const linha of linhas) {
     if (!Number.isInteger(linha.quantidade) || linha.quantidade <= 0) {
       erros.push(`${linha.nomeXml}: a quantidade precisa ser um número inteiro maior que zero`)
     } else if ('nova' in linha && !(linha.nova.valor > 0)) {
       erros.push(`${linha.nomeXml}: peça nova precisa de preço de venda`)
+    } else if ('pecaId' in linha && linha.valor !== undefined && !mudaPreco) {
+      erros.push(`${linha.nomeXml}: só a administração muda o preço de venda`)
+    } else if ('pecaId' in linha && linha.valor !== undefined && !(typeof linha.valor === 'number' && Number.isFinite(linha.valor) && linha.valor > 0)) {
+      erros.push(`${linha.nomeXml}: preço de venda precisa ser maior que zero`)
     } else if ('pecaId' in linha && !(await pecaUsavelNaLoja(exec, lojaId, linha.pecaId))) {
       erros.push(`${linha.nomeXml}: peça não encontrada`)
     }
@@ -71,11 +88,41 @@ async function lojaDeDestino(exec: Executor, usuario: EntradaPecas['usuario'], l
 
 const MENSAGEM_PECA_SO_NA_PROPRIA_LOJA = 'Peças só entram na própria loja'
 
-/** Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes. */
+/**
+ * NCM, CEST e origem que a linha traz do XML, campo a campo (#992). Cada um só entra no formato da NF-e; fora dele a peça
+ * mantém o que tinha (avise, não bloqueie: a trava da prévia da NF é do #996). CEST vazio é nota sem CEST e limpa o da peça.
+ */
+function fiscalParaGravar(fiscal: LinhaEntradaPeca['fiscal']) {
+  const campos: { ncm?: string; cest?: string | null; origem?: string } = {}
+  if (typeof fiscal?.ncm === 'string') {
+    const ncm = normalizarNcm(fiscal.ncm)
+    if (ncm.ok) campos.ncm = ncm.ncm
+  }
+  if (typeof fiscal?.cest === 'string') {
+    const cest = normalizarCest(fiscal.cest)
+    if (cest.ok && (cest.cest || !fiscal.cest.trim())) campos.cest = cest.cest
+  }
+  if (typeof fiscal?.origem === 'string' && origemValida(fiscal.origem)) campos.origem = fiscal.origem
+  return campos
+}
+
+async function pecaTemNcm(exec: Executor, contaId: string, pecaId: string): Promise<boolean> {
+  const [peca] = await exec.select({ ncm: pecasCatalogo.ncm }).from(pecasCatalogo)
+    .where(and(eq(pecasCatalogo.id, pecaId), eq(pecasCatalogo.contaId, contaId)))
+    // Mesma trava do Editar (fiscalDaPeca): um Editar que limpe o NCM no meio não deixa CEST sem NCM.
+    .for('update')
+  return Boolean(peca?.ncm)
+}
+
+/**
+ * Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes.
+ * `comFiscal`: só a entrada por XML grava NCM, CEST e origem e conhece o CFOP (remessa não muda o custo, #993); a planilha
+ * não tem de onde tirá-los e segue com o custo dela.
+ */
 async function gravarLinhas(
-  exec: Executor, contaId: string, lojaId: string, linhas: LinhaEntradaPeca[], fornecedorCnpj: string | null,
+  exec: Executor, contaId: string, lojaId: string, linhas: LinhaEntradaPeca[], fornecedorCnpj: string | null, comFiscal: boolean, papel: string,
 ) {
-  const erros = await conferirLinhasPecas(exec, lojaId, linhas)
+  const erros = await conferirLinhasPecas(exec, lojaId, linhas, papel)
   if (erros.length) throw new EntradaPecasRecusada(erros.join('\n'))
 
   for (const linha of linhas) {
@@ -83,9 +130,20 @@ async function gravarLinhas(
       ? linha.pecaId
       : (await inserirPeca(exec, contaId, linha.nova)).id
 
-    if (linha.custoUnitario !== null) {
+    const fiscal = comFiscal ? fiscalParaGravar(linha.fiscal) : {}
+    // CEST sem NCM não fica na peça: com o NCM desta nota fora do formato, só vale se a peça já tinha um.
+    if (fiscal.cest && !fiscal.ncm && !(await pecaTemNcm(exec, contaId, pecaId))) delete fiscal.cest
+    // `cfop` vem do navegador: o que não é texto conta como desconhecido (custo atualiza), não estoura na conferência.
+    const remessa = comFiscal && typeof linha.cfop === 'string' && ehCfopDeRemessa(linha.cfop)
+    const campos = {
+      ...(linha.custoUnitario !== null && !remessa ? { custo: String(linha.custoUnitario) } : {}),
+      // Só a peça existente muda de preço aqui: `valor` solto numa linha `nova` não passa pela conferência e não pode trocar o `nova.valor`.
+      ...('pecaId' in linha && linha.valor !== undefined ? { valor: String(linha.valor) } : {}),
+      ...fiscal,
+    }
+    if (Object.keys(campos).length) {
       await exec.update(pecasCatalogo)
-        .set({ custo: String(linha.custoUnitario), atualizadoEm: new Date() })
+        .set({ ...campos, atualizadoEm: new Date() })
         .where(and(eq(pecasCatalogo.id, pecaId), eq(pecasCatalogo.contaId, contaId)))
     }
     await moverSaldo(exec, pecaId, lojaId, linha.quantidade)
@@ -110,7 +168,7 @@ export async function gravarEntradaPecas(exec: Executor, entrada: EntradaPecas):
   if (entrada.linhas.length && !(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) {
     throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
   }
-  await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, entrada.nota.fornecedorCnpj)
+  await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, entrada.nota.fornecedorCnpj, true, entrada.usuario.papel)
   // Da nota só os campos do formulário; Conta, grupo, loja e o resto são do servidor.
   await exec.insert(notasEntrada).values({
     contaId,
@@ -157,7 +215,7 @@ export async function gravarEntradaPlanilhaPecas(exec: Executor, entrada: Entrad
   if (!entrada.linhas.length) throw new EntradaPecasRecusada('A planilha não tem itens')
   if (!(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
   const fornecedorCnpj = cnpjDoFornecedor(entrada.fornecedorCnpj)
-  await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, fornecedorCnpj)
+  await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, fornecedorCnpj, false, entrada.usuario.papel)
   await exec.insert(notasEntrada).values({
     contaId,
     grupoId,

@@ -12,6 +12,8 @@ type Peca = {
   valor: string
   quantidadeEstoque: number
   ativo: boolean
+  ncm: string | null
+  cest: string | null
 }
 
 const LIMITE = 100
@@ -59,7 +61,7 @@ export function CatalogoTable({ pecas, isGestor, podeEditar, lojaEstoque }: {
 
   const editar = (p: Peca) => (
     <PecaForm
-      pecaInicial={{ id: p.id, nome: p.nome, valor: p.valor, quantidadeEstoque: p.quantidadeEstoque }}
+      pecaInicial={{ id: p.id, nome: p.nome, valor: p.valor, quantidadeEstoque: p.quantidadeEstoque, ncm: p.ncm, cest: p.cest }}
       lojaEstoque={lojaEstoque}
       trigger={
         <button type="button" aria-label={`Editar ${p.nome}`} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground">

@@ -35,11 +35,11 @@ function responder(corpo: unknown) {
   return corpos
 }
 
-async function montar(o: { modoInicial: 'normal' | 'forcado' | 'completo'; sincronizarAoAbrir: boolean }) {
+async function montar(o: { modoInicial: 'normal' | 'forcado' | 'completo'; sincronizarAoAbrir: boolean; avisosDeContas?: string[] }) {
   const { SaidasTopo } = await import('./saidas-topo')
   const t = await montarDialogo(SaidasTopo, {
     itens: [{ rotulo: 'Saídas', valor: 'R$ 10,00', nota: '' }, { rotulo: 'Sem categoria', valor: '1', nota: '' }],
-    from: '2026-11-01', to: '2026-11-19', hoje: '2026-11-19', rotuloSync: 'Atualizado agora', urlSemSync: '/despesas?aba=saidas', ...o,
+    from: '2026-11-01', to: '2026-11-19', hoje: '2026-11-19', rotuloSync: 'Atualizado agora', urlSemSync: '/despesas?aba=saidas', avisosDeContas: [], ...o,
   })
   montados.push(t.desmontar)
   await t.act(async () => { await new Promise(r => setTimeout(r, 20)) })
@@ -76,4 +76,27 @@ test('com ?sync= na URL e falha: refresh, a URL fica para o aviso continuar', as
   await montar({ modoInicial: 'forcado', sincronizarAoAbrir: true })
   assert.equal(roteador.refresh.mock.callCount(), 1)
   assert.equal(roteador.replace.mock.callCount(), 0)
+})
+
+const AVISO_NOVA = 'Conta nova no Open Finance, ainda sem resposta: Banco Ficticio, final 1234. As saídas dela não aparecem aqui.'
+const AVISO_SUMIU = 'Conta do Open Finance que não veio mais: Banco Ficticio, final 5678. As saídas dela pararam de chegar.'
+
+test('os avisos de conta vêm do servidor, um por linha, na ordem que ele mandou, sem esperar nenhuma sincronização', async () => {
+  await montar({ modoInicial: 'normal', sincronizarAoAbrir: false, avisosDeContas: [AVISO_NOVA, AVISO_SUMIU] })
+  const linhas = [...document.querySelectorAll('p')].map(p => p.textContent)
+  assert.deepEqual(linhas.filter(l => l === AVISO_NOVA || l === AVISO_SUMIU), [AVISO_NOVA, AVISO_SUMIU])
+  assert.equal(roteador.refresh.mock.callCount(), 0)
+})
+
+test('sem aviso de conta, nada de conta nova nem de conta que não veio mais aparece', async () => {
+  await montar({ modoInicial: 'normal', sincronizarAoAbrir: false })
+  assert.doesNotMatch(textoDaTela(), /Conta nova no Open Finance|não veio mais/)
+})
+
+test('R10: o aviso de conta e o "O mcp.ai não respondeu" (conta pulada) são avisos distintos, cada um com o seu texto, e aparecem juntos', async () => {
+  const t = await montar({ modoInicial: 'normal', sincronizarAoAbrir: false, avisosDeContas: [AVISO_NOVA] })
+  responder({ ok: true, contasPuladas: ['Banco Ficticio'] })
+  await t.clique('Atualizar agora')
+  assert.match(textoDaTela(), /Conta nova no Open Finance, ainda sem resposta: Banco Ficticio, final 1234/)
+  assert.match(textoDaTela(), /O mcp.ai não respondeu para: Banco Ficticio/)
 })

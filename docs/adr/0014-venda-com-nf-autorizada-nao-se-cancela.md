@@ -67,6 +67,7 @@ no MOVA para devolver a moto ao estoque. A devolução Autorizada é a contrapar
 a NF de venda continua válida na SEFAZ depois de a venda sair do MOVA, o risco que este ADR descreve. Esse risco
 fica aceito só com a devolução Autorizada. O cancelamento da devolução na Nota Gateway depois disso fica para a #714.
 A liberação está atrás da chave `cancelar_venda_devolvida` (ADR-0022), por decisão do Luis: decide pelo grupo da loja da venda.
+Chave removida pela #766 (dez/2026): a regra vale para todo grupo.
 
 ## Adendo de 2026-12-11: NF do Bling com o número da NF do MOVA (#746)
 

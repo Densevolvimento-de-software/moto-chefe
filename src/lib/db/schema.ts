@@ -78,6 +78,7 @@ export const grupos = pgTable('grupos', {
   cnpj:               text('cnpj'),
   ativo:              boolean('ativo').notNull().default(true),
   blingClientId:      text('bling_client_id'),
+  // CIFRADO (cripto.ts, #1041); texto puro antigo ainda é lido até a conversão. Abra só onde o valor é usado (`lerSegredo`).
   blingClientSecret:  text('bling_client_secret'),
   // Endpoint do mcp.ai desta empresa (Open Finance: extrato, PIX e cartão).
   // CIFRADO (AES-256-GCM/CERT_MASTER_KEY) porque a URL já carrega o segredo de
@@ -404,6 +405,8 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   /** Contador que pediu à SEFAZ a liberação do cancelamento extemporâneo (#176). */
   cancelamentoContador: text('cancelamento_contador'),
   cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
+  /** Só os campos que o envio levou diferentes do padrão (`camposMudados`), lidos por `lerEdicao`; nulo = sem edição. A recusa reabre com eles (#846). */
+  tributacaoEditada: jsonb('tributacao_editada'),
 }, t => [
   foreignKey({ name: 'notas_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
@@ -993,7 +996,16 @@ export const pecasCatalogo = pgTable('pecas_catalogo', {
   contaId: uuid('conta_id').notNull().references(() => contas.id),
   // Custo da última nota de entrada (#341). Registro; não mexe no preço de venda.
   custo: numeric('custo', { precision: 10, scale: 2 }),
-}, t => [unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id)])
+  // Fiscal da última nota de entrada por XML (#992); a correção no cadastro também grava. Nulos até a 1ª entrada ou correção.
+  ncm: text('ncm'),
+  cest: text('cest'),
+  origem: text('origem'),
+}, t => [
+  unique('pecas_catalogo_conta_id_id_key').on(t.contaId, t.id),
+  check('pecas_catalogo_ncm_check', sql`${t.ncm} ~ '^[0-9]{8}$'`),
+  check('pecas_catalogo_cest_check', sql`${t.cest} ~ '^[0-9]{7}$'`),
+  check('pecas_catalogo_origem_check', sql`${t.origem} ~ '^[0-8]$'`),
+])
 
 // ─── pecas_vinculo_fornecedor (item do fornecedor → peça da Conta, #341) ──────
 // nomeXml é o xProd lido como o x_prod das motos (ADR-0008). A FK composta impede
@@ -1739,6 +1751,7 @@ export const comunicados = pgTable('comunicados', {
 // ─── bling_config (uma linha por grupo) ──────────────────────────────────────
 export const blingConfig = pgTable('bling_config', {
   grupoId: uuid('grupo_id').primaryKey().references(() => grupos.id),
+  // Os dois tokens são CIFRADOS (cripto.ts, #1041); texto puro antigo ainda é lido até a conversão. Abra só onde o valor é usado (`lerSegredo`).
   accessToken: text('access_token'),
   refreshToken: text('refresh_token'),
   expiresAt: timestamp('expires_at', { withTimezone: true }),

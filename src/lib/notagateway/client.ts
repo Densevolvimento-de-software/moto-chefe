@@ -5,7 +5,7 @@ import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa, ufDaEmpresaLida } from './inutilizacao'
-import { FRASE_CADASTRO_NAO_LIDO } from './avisos-cadastro'
+import { FRASE_CADASTRO_NAO_LIDO, type RegimeDoIcms } from './avisos-cadastro'
 import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, FRASE_OUTRA_EMPRESA, FRASE_PRODUCAO_SO_NA_PRODUCAO, CHAVE_DO_AMBIENTE, mesmaNumeracao, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { ehObjeto } from '@/lib/objeto'
@@ -182,12 +182,24 @@ async function consultarEmpresa(cfg: ConfigNotaGateway, signal?: AbortSignal): P
   return r.json
 }
 
-/** UF do emitente como a API tem cadastrada — decide operação interna x interestadual. */
-export async function ufDaEmpresa(cfg: ConfigNotaGateway): Promise<string> {
-  const uf = ((await consultarEmpresa(cfg)) as { endereco?: { uf?: unknown } } | null)?.endereco?.uf
+/** `optanteSimplesNacional` como a NG o disse: campo ausente ou de outro tipo vira null (a doc não diz se ele pode faltar). */
+const optanteLido = (empresa: { optanteSimplesNacional?: unknown } | null): boolean | null =>
+  typeof empresa?.optanteSimplesNacional === 'boolean' ? empresa.optanteSimplesNacional : null
+
+/**
+ * UF do emitente como a API tem cadastrada (decide operação interna x interestadual) e o regime dela, na mesma consulta.
+ * O regime só diz CST ou CSOSN quando a NG diz se a empresa é do Simples: sem a resposta, `regime` é null e a tela não avisa (#843).
+ */
+export async function ufERegimeDaEmpresa(cfg: ConfigNotaGateway): Promise<{ uf: string; regime: RegimeDoIcms | null }> {
+  const empresa = (await consultarEmpresa(cfg)) as ({ endereco?: { uf?: unknown } } & { optanteSimplesNacional?: unknown }) | null
+  const uf = empresa?.endereco?.uf
   if (!uf) throw new RecusaUsuario('A empresa na Nota Gateway está sem UF no endereço')
-  return String(uf)
+  const optante = optanteLido(empresa)
+  return { uf: String(uf), regime: optante === null ? null : optante ? 'simples' : 'normal' }
 }
+
+/** UF do emitente como a API tem cadastrada — decide operação interna x interestadual. */
+export const ufDaEmpresa = async (cfg: ConfigNotaGateway): Promise<string> => (await ufERegimeDaEmpresa(cfg)).uf
 
 /** Série de NF-e do ambiente da credencial e UF do emitente (#655), numa só consulta. */
 export async function serieEUfDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<{ serie: string; uf: string }> {
@@ -219,7 +231,7 @@ export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway, tempoLimiteM
     cnpj: j.cnpj,
     status: typeof j.status === 'string' ? j.status : null,
     dadosObrigatoriosPreenchidos: typeof j.dadosObrigatoriosPreenchidos === 'boolean' ? j.dadosObrigatoriosPreenchidos : null,
-    optanteSimplesNacional: typeof j.optanteSimplesNacional === 'boolean' ? j.optanteSimplesNacional : null,
+    optanteSimplesNacional: optanteLido(j),
     numeracao: numeracaoDaEmpresa(j),
   }
 }

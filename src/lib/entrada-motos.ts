@@ -16,9 +16,6 @@ import { FRASE_NF_FORA_DO_GRUPO_DE_DESTINO, motivoParaMoverMoto } from '@/lib/en
 import { chassisNasMotos } from '@/lib/busca-chassi'
 import { cnpjDeEntradaDaMoto, cnpjGrupoDoDestinatario, temMotoSemXml, type CnpjDoGrupo } from '@/lib/entrada-destinatario'
 import { chaveDoChassi } from '@/lib/entrada-lista'
-import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
-import { lerLinhas } from '@/lib/liberacao-gradual'
-import { liberadaNoGrupo } from '@/lib/liberacao-gradual-regra'
 import { cnpjsGrupo, historicoEstoque, lojas, motos, motosFiscal, pedidosVenda, reservas, vendas } from '@/lib/db/schema'
 import { normalizarCor } from '@/lib/cores-moto'
 import { CHASSI_ARQUIVADO } from '@/lib/arquivar-moto-regras'
@@ -208,10 +205,6 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
   const escopo: EscopoDoUsuario = { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado }
   const grupoId = ctx.grupoId
   if (!grupoId) return planejamento
-  // Liberação gradual (ADR-0022), decidida pelo grupo da loja de destino. Lida no mesmo executor da gravação, para que a
-  // transação enxergue o que ela mesma grava; a memória de 30 s do servidor não entra aqui.
-  const liberacao = await lerLinhas(exec, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
-  if (!liberadaNoGrupo(liberacao.get(CHAVE_MOVER_MOTO_OUTRO_CNPJ), grupoId)) return planejamento
   const cnpjsDoDestino = ctx.cnpjs.map(c => c.cnpj)
   for (const m of lista) {
     const emitenteCnpj = m.moto.emitenteCnpj

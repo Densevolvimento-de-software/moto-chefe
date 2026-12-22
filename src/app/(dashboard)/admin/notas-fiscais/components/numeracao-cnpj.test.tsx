@@ -45,7 +45,7 @@ function lida(numeracao: Record<Ambiente, NumeracaoNoPainel> | null = painelDe()
 }
 
 const COM_EMPRESA: LinhaCnpj = {
-  cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: { ambiente: 'Producao' }, ambienteGravado: 'Producao', regra: true, classificacaoIbsCbs: true, valoresDaRegra: null,
+  cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: { ambiente: 'Producao' }, ambienteGravado: 'Producao', regra: true, classificacaoIbsCbs: true, tributacaoEditavel: false, valoresDaRegra: null,
   siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [],
 }
 const SEM_EMPRESA: LinhaCnpj = { ...COM_EMPRESA, ng: null, ambienteGravado: null }

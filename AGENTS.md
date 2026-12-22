@@ -285,7 +285,7 @@ release (ADR-0022, termo no `CONTEXT.md`).
 - Ação sobre venda, OS ou peça: o grupo da **loja do registro**, por `liberadaParaLoja(chave, lojaId)`
   (`src/lib/liberacao-gradual.ts`). `exigirLiberacaoAcao` não serve aí. O `lojaId` sai do registro
   lido no servidor, nunca do pedido.
-- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo do CNPJ que emite a NF (`grupoEmissorDaVenda`: o CNPJ de entrada da moto (`motos.cnpj_entrada_id`), que é do grupo de entrada quando a transferência entre grupos da mesma Conta está ligada, senão do grupo da loja; sem CNPJ de entrada, o CNPJ da loja). Exceção do ADR-0022.
+- Chaves fiscais da NF de moto (`nf_ano_revisao`, #498, e `nf_tributacao_editavel`, #842) decidem pelo grupo do CNPJ que emite a NF (`grupoEmissorDaVenda`: o CNPJ de entrada da moto (`motos.cnpj_entrada_id`), que é do grupo de entrada quando a transferência entre grupos da mesma Conta está ligada, senão do grupo da loja; sem CNPJ de entrada, o CNPJ da loja). Exceção do ADR-0022.
 - Usuário sem grupo enxerga a função desligada (`liberadaNaSessao` trata `UsuarioSemGrupo` num ponto só);
   qualquer outra falha estoura, não vira "o item sumiu".
 - A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
@@ -333,12 +333,12 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
   gravar; só o efeito derivado (preencher um valor sozinho) é que não acontece.
   Exceções: venda com NF de saída do MOVA viva em produção (autorizada, em
   emissão ou em cancelamento) não se cancela; o "Cancelar venda" recusa e orienta
-  a cancelar a NF antes (ADR-0014). Com a liberação `cancelar_venda_devolvida` ligada no
-  grupo da loja da venda, a venda cuja NF do MOVA tem devolução Autorizada pode ser
-  cancelada, inclusive pelo `aux_adm` (adendo ao ADR-0014, #713).
+  a cancelar a NF antes (ADR-0014). A venda cuja NF do MOVA tem devolução Autorizada
+  pode ser cancelada, inclusive pelo `aux_adm`, em todo grupo (adendo ao ADR-0014, #713;
+  a liberação gradual saiu na #766).
   Para o `aux_adm`, também recusa venda com número de NF preenchido (Bling ou
-  "Confirmar NF"; adendo ao ADR-0014, #191), exceto a NF do MOVA devolvida com a
-  liberação ligada (#713). E CPF/CNPJ inválido do comprador bloqueia
+  "Confirmar NF"; adendo ao ADR-0014, #191), exceto a NF do MOVA devolvida (#713).
+  E CPF/CNPJ inválido do comprador bloqueia
   venda, reserva e demanda (ADR-0015).
   Também bloqueiam CPF/CNPJ com dígito errado digitado no balcão a venda de peças e
   a OS (inclusive agendamento → OS); documento que não mudou em registro antigo não

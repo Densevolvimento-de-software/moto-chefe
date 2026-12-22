@@ -31,7 +31,7 @@ async function lancarCorrespondencia(id: string, tipo: Tipo, numero: string) {
   const vinculo: VinculoPix = tipo === 'interna'
     ? { tipo }
     : await vinculoPeloNumero(tipo, String(numero), await listarLojaIdsDoGrupoAtivo(usuario), grupo.nome)
-  const r = await vincularPix(id, grupo.id, vinculo, usuario.id)
+  const r = await vincularPix(id, grupo, vinculo, usuario.id)
   // Com forçadas de custo no pedido, o líquido das vendas dele muda: as telas da conciliação revalidam juntas.
   if (r.forcadasComCusto > 0) revalidarTelasDaConciliacao(null)
   else revalidatePath('/pix-mcp')

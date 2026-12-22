@@ -32,9 +32,19 @@ export function avisoDaSituacao(cadastro: Pick<CadastroDaEmpresaNg, 'status' | '
   return frases.length ? frases.join(' ') : null
 }
 
+/** O regime que um código de ICMS é do: `normal` (CST) ou `simples` (CSOSN). */
+export type RegimeDoIcms = 'simples' | 'normal'
+
+/** O formato do código decide o que ele é: 2 dígitos é CST (regime normal), 3 é CSOSN (Simples), e outro formato não é nenhum dos dois. */
+export function regimeDoCodigo(codigo: string): RegimeDoIcms | null {
+  if (/^\d{2}$/.test(codigo)) return 'normal'
+  if (/^\d{3}$/.test(codigo)) return 'simples'
+  return null
+}
+
 /**
- * Regime da NG contra o ICMS da regra. O formato do código decide o que ele é: 2 dígitos é CST, 3 é
- * CSOSN, e outro formato não avisa. Fonte: MOC 7.0, Anexo I, p. 99 (regra N12-20, CST com CRT 1) e
+ * Regime da NG contra o ICMS da regra. O formato do código decide CST ou CSOSN (`regimeDoCodigo`), e outro formato não avisa.
+ * Fonte: MOC 7.0, Anexo I, p. 99 (regra N12-20, CST com CRT 1) e
  * p. 107 (regra N12a-10, CSOSN com CRT diferente de 1), NT 2010/010. As duas são facultativas no MOC.
  * O CRT 2 (excesso de sublimite, p. 13 do MOC, campo C21) também está no Simples, mas `optanteSimplesNacional` não o separa do 1:
  * ele recebe o aviso de CST à toa.
@@ -42,8 +52,8 @@ export function avisoDaSituacao(cadastro: Pick<CadastroDaEmpresaNg, 'status' | '
 export function avisoDoRegime(regra: { optanteSimplesNacional: boolean | null; cstIcmsInterno: string; cstIcmsInterestadual: string }): string | null {
   const { optanteSimplesNacional: optante } = regra
   if (typeof optante !== 'boolean') return null
-  const codigos = [regra.cstIcmsInterno, regra.cstIcmsInterestadual]
-  if (optante && codigos.some(c => /^\d{2}$/.test(c))) return FRASE_REGIME_SIMPLES
-  if (!optante && codigos.some(c => /^\d{3}$/.test(c))) return FRASE_REGIME_NORMAL
+  const regimes = [regra.cstIcmsInterno, regra.cstIcmsInterestadual].map(regimeDoCodigo)
+  if (optante && regimes.includes('normal')) return FRASE_REGIME_SIMPLES
+  if (!optante && regimes.includes('simples')) return FRASE_REGIME_NORMAL
   return null
 }

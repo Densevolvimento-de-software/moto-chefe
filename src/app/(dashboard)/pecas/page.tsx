@@ -162,7 +162,7 @@ export default async function PecasPage({
           {(isAdmin || isGestor || podeImportar) && (
             <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
               {isAdmin && <LojaEstoqueSelect lojas={lojasOpts} lojaId={lojaEstoqueId} />}
-              {podeImportar && <ImportarPlanilhaPecasDialog lojas={lojasOpts} />}
+              {podeImportar && <ImportarPlanilhaPecasDialog lojas={lojasOpts} podeMudarPreco={podeEditarLapis(usuario.papel)} />}
               {isGestor && <PecaForm lojaEstoque={lojaEstoque} triggerClassName="flex w-full cursor-pointer lg:inline-flex lg:w-auto" trigger={
                 <span className={`${buttonVariants({ variant: 'default' })} h-10 w-full gap-1.5 lg:h-9 lg:w-auto`}>
                   <Plus className="size-4" /> Nova peça

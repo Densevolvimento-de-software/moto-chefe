@@ -269,8 +269,20 @@ export function lerItensDaNfe(xml: string): { prod: string; imposto: string }[] 
   }))
 }
 
+/** `orig` do ICMS do item, seja qual for a variante (ICMS00, ICMS60, ICMSSN102…). */
+export const origemDoItem = (imposto: string): string => tagNfe(grupoNfe(imposto, 'ICMS'), 'orig')
+
 /** NCM 8711 = motocicletas. Só ele: o 8714 é peça de moto. */
 export const ehNcmDeMoto = (ncm: string): boolean => ncm.startsWith('8711')
+
+// Lista fixa, não o grupo x.9xx inteiro: ali também há venda (x.922, entrega futura). Cresce aqui, num lugar só.
+const CFOP_DE_REMESSA = /^[567]\.?(910|949)$/
+
+/**
+ * Remessa sem compra (#993): CFOP de saída 5/6/7 terminado em 910 (bonificação, doação ou brinde) ou 949 (outra saída, como a
+ * garantia). Vazio, desconhecido ou fora da lista é compra: o custo da peça muda.
+ */
+export const ehCfopDeRemessa = (cfop: string): boolean => CFOP_DE_REMESSA.test(cfop.trim())
 
 const ENTIDADES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
@@ -303,13 +315,19 @@ export type ItemPecaNfe = {
   quantidadeInteira: boolean
   custoUnitario: number
   ncm: string
+  /** `<CEST>` do item; vazio quando a nota não traz (Simples sem ST). */
+  cest: string
+  /** `orig` do ICMS do item (0 a 8); vazio quando a nota não traz. */
+  origem: string
+  /** `CFOP` do item; decide se a nota é de remessa (custo não muda). Vazio na planilha. */
+  cfop: string
 }
 
 /** Linhas `<det>` da nota que entram no catálogo de peças (#341). */
 export function extrairItensDePeca(xml: string): ItemPecaNfe[] {
   return lerItensDaNfe(xml)
     .filter(({ prod }) => !ehNcmDeMoto(tagNfe(prod, 'NCM')))
-    .map(({ prod }) => {
+    .map(({ prod, imposto }) => {
       const quantidade = parseFloat(tagNfe(prod, 'qCom')) || 0
       const nomeXml = tagNfe(prod, 'xProd')
       return {
@@ -321,6 +339,9 @@ export function extrairItensDePeca(xml: string): ItemPecaNfe[] {
         quantidadeInteira: Number.isInteger(quantidade) && quantidade > 0,
         custoUnitario: parseFloat(tagNfe(prod, 'vUnCom')) || 0,
         ncm: tagNfe(prod, 'NCM'),
+        cest: tagNfe(prod, 'CEST'),
+        origem: origemDoItem(imposto),
+        cfop: tagNfe(prod, 'CFOP'),
       }
     })
 }

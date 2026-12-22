@@ -8,6 +8,7 @@ import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
@@ -66,6 +67,8 @@ before(async () => {
   cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
   notasEmitidas = await import('@/app/(dashboard)/notas-emitidas/actions')
   soltarTrava = await travarChaveDeTeste()
+  // A emissão lê a chave da edição da tributação, que outro arquivo do test:db liga: aqui a nota sai pela regra, como antes.
+  await desligarLiberacao(db, CHAVE_NF_TRIBUTACAO_EDITAVEL)
 })
 afterEach(() => mock.restoreAll())
 beforeEach(async () => {
@@ -351,7 +354,7 @@ test('disponibilidade: a moto da Conta A não aparece para o vendedor da Conta B
   await ligarChave(a.grupoId)
   await ligarChave(b.grupoId)
   logado(b.vendedorId)
-  assert.deepEqual(await actions.nfePropriaDisponivelAction(a.motoId), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(a.motoId), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   logado(a.vendedorId)
   assert.equal((await actions.nfePropriaDisponivelAction(a.motoId)).disponivel, true)
 })
@@ -360,7 +363,7 @@ test('disponibilidade com id de moto que não é UUID: a tela recebe o mesmo res
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), await actions.nfePropriaDisponivelAction(naoExiste))
 })
 
@@ -1413,7 +1416,7 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
   const { payloads } = network()
   assert.equal(erroDe(await emitir(f.motoId)), 'Sem permissão para emitir NF de saída')
   assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'Sem permissão para emitir NF de saída')
-  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
   assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF gravada')
 })

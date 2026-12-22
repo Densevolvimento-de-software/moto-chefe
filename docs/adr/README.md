@@ -42,7 +42,7 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0005](0005-zero-dado-real-fora-de-producao.md) | Zero dado real fora de produção | Aceita |
 | [0006](0006-revisao-por-ia-com-assinatura.md) | Revisão por IA no PR, com a assinatura do Claude | Aceita |
 | [0007](0007-multi-tenant-por-cnpj.md) | Multi-tenant por CNPJ (`grupo_id`) | Revisada por 0018 e 0026 |
-| [0008](0008-nome-fiscal-literal-da-entrada.md) | Nome do produto na NF de saída = literal da nota de entrada | Aceita |
+| [0008](0008-nome-fiscal-literal-da-entrada.md) | Nome do produto na NF de saída = literal da nota de entrada | Revisada por 0031 |
 | [0009](0009-driver-pg-com-attach-database-pool.md) | Driver `pg` com `attachDatabasePool` | Aceita |
 | [0010](0010-credencial-de-integracao-no-banco-cifrada.md) | Credencial de integração no banco, por grupo, cifrada | Aceita |
 | [0011](0011-avise-nao-bloqueie.md) | Avise, não bloqueie | Aceita |
@@ -65,3 +65,4 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0028](0028-open-finance-conta-a-conta-e-mensalidade-por-loja.md) | Open Finance do grupo respondido conta a conta, despesas sem CNPJ e mensalidade por loja | Aceita |
 | [0029](0029-contrato-unico-autopropelido-bike-patinete.md) | Autopropelido, bike e patinete usam um contrato de venda só | Aceita |
 | [0030](0030-cd-e-juncao-de-grupos.md) | CD que só recebe, monta e transfere motos, e junção no grupo que a Rede indicar | Aceita |
+| [0031](0031-nf-de-saida-tem-tributacao-propria.md) | A NF de saída tem tributação própria, editável na emissão | Aceita |

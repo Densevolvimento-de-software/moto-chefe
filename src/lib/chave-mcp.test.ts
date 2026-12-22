@@ -6,10 +6,10 @@ const FRASE_SEM_HTTPS = 'A chave do mcp.ai precisa ser a URL do endpoint, começ
 const URL_DE_TESTE = 'https://mcp.invalido.test/mcp/segredo-ficticio'
 
 async function carregar() {
-  const [{ cifrarChaveMcp, cifrarUrlMcp }, { decifrar }, { RecusaUsuario }] = await Promise.all([
+  const [{ cifrarChaveMcp, cifrarUrlMcp, pedeMexerNaChaveMcp }, { decifrar }, { RecusaUsuario }] = await Promise.all([
     import('./chave-mcp'), import('./cripto'), import('./resultado-action'),
   ])
-  return { cifrarChaveMcp, cifrarUrlMcp, decifrar, RecusaUsuario }
+  return { cifrarChaveMcp, cifrarUrlMcp, pedeMexerNaChaveMcp, decifrar, RecusaUsuario }
 }
 
 test('a URL cifrada não guarda o texto e abre de volta com a chave do cofre', async () => {
@@ -33,4 +33,14 @@ test('campo em branco não mexe na coluna, remover apaga e URL nova vem cifrada 
   const nova = cifrarChaveMcp({ mcpaiEndpointUrl: `  ${URL_DE_TESTE} ` })
   assert.equal(typeof nova, 'string')
   assert.equal(decifrar(nova as string).toString('utf8'), URL_DE_TESTE)
+})
+
+test('o pedido só mexe na chave com remoção ou URL não em branco, e valor forjado que não é texto não derruba', async () => {
+  const { pedeMexerNaChaveMcp } = await carregar()
+  assert.equal(pedeMexerNaChaveMcp({}), false)
+  assert.equal(pedeMexerNaChaveMcp({ mcpaiEndpointUrl: '   ' }), false)
+  assert.equal(pedeMexerNaChaveMcp({ mcpaiRemover: false, mcpaiEndpointUrl: '' }), false)
+  assert.equal(pedeMexerNaChaveMcp({ mcpaiRemover: true }), true)
+  assert.equal(pedeMexerNaChaveMcp({ mcpaiEndpointUrl: ` ${URL_DE_TESTE} ` }), true)
+  assert.equal(pedeMexerNaChaveMcp({ mcpaiEndpointUrl: 5 as unknown as string }), true)
 })

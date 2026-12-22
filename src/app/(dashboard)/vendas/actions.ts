@@ -34,8 +34,8 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
 import { MENSAGEM_NUMERO_DA_NF_TRAVADO, STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, notaVivaDeProducao, numeroDaNfTravadoNaEdicao, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
 import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
-import { devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
-import { travaDoCancelamentoDaVendaAction, travaDoCancelamentoDaVendaComLiberacao } from './nfe-propria-actions'
+import { devolucoesDasNotas } from '@/lib/notagateway/devolucao-banco'
+import { travaDoCancelamentoDaVendaAction } from './nfe-propria-actions'
 import { podeCriarPedido } from '@/lib/pedido-venda-regras'
 import { PAPEIS_QUE_CANCELAM_VENDA, travaDoPapel } from '@/lib/cancelar-venda'
 import { efetivarPedidoTx } from '@/lib/efetivar-pedido'
@@ -972,7 +972,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
 
   // ADR-0014. A recusa volta como valor porque, em produção, o Next não leva ao
   // cliente a mensagem de um erro lançado na action.
-  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
+  const t = await travaDoCancelamentoDaVendaAction(vendaId)
   if (!t.ok) return { ok: false as const, error: t.error }
   if (t.trava) return { ok: false as const, error: t.trava, travada: true, nfDoBling: t.nfDoBling }
 
@@ -982,9 +982,9 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     // venda a deixaria órfã e viva. Com a linha da venda travada, a emissão
     // espera e falha na chave; a que chegou antes aparece na conferência abaixo.
     const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida, blingNfeId: vendas.blingNfeId }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
-    // A mesma regra da tela e da action (#713). A liberação é a que a conferência acima leu (`t.liberacaoGradualLigada`), sem nova leitura.
+    // A mesma regra da tela e da action (#713).
     const notasTx = await notasDaVendaParaTrava(tx, vendaId)
-    const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.liberacaoGradualLigada)
+    const devolucoesTx = await devolucoesDasNotas(tx, usuario, notasTx.map(n => n.id))
     if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
     // O registro cita a devolução liberadora mesmo quando a NF da venda é a do Bling: só a trava do papel depende de nfEhDevolvida (#746).
     const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)

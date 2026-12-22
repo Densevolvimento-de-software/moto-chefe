@@ -4,7 +4,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { faturasDaTelaCartoes } from '@/lib/cartoes-da-tela'
-import type { CartaoDoGrupo } from '@/lib/mcpai'
+import type { CartaoDeOutroTitular, CartaoDoGrupo } from '@/lib/mcpai'
+import { titularParaTela } from '@/lib/documento'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CartoesFiltros } from './components/cartoes-filtros'
 import type { Fatura } from '@/lib/cartao-fatura'
@@ -33,13 +34,14 @@ function rotuloFatura(f: Fatura) {
   return `${rotuloMes(f.ref)} (em aberto) — ${fmt(f.totalGasto)} parcial`
 }
 
-function ResumoCartao({ c, ativo }: { c: CartaoDoGrupo; ativo: boolean }) {
+function ResumoCartao({ c, ativo }: { c: CartaoDoGrupo | CartaoDeOutroTitular; ativo: boolean }) {
   const pct = c.limite && c.usado != null ? Math.min(100, (c.usado / c.limite) * 100) : null
   return (
     <Card className={ativo ? 'border-ring' : undefined}>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">{c.banco}</CardTitle>
-        <p className="text-xs text-muted-foreground">{c.nome} · final {c.final}</p>
+        <p className="text-xs text-muted-foreground">{c.nome ? `${c.nome} · final ${c.final}` : `Cartão final ${c.final}`}</p>
+        {'titularDocumento' in c && <p className="text-xs text-muted-foreground">{titularParaTela(c.titularDocumento)}</p>}
       </CardHeader>
       <CardContent className="space-y-1">
         <p className="text-xl font-bold">{c.usado != null ? fmt(c.usado) : '—'}</p>
@@ -57,6 +59,14 @@ function ResumoCartao({ c, ativo }: { c: CartaoDoGrupo; ativo: boolean }) {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+function GradeDeCartoes({ cartoes, ativo }: { cartoes: (CartaoDoGrupo | CartaoDeOutroTitular)[]; ativo: string }) {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {cartoes.map(c => <ResumoCartao key={c.accountId} c={c} ativo={c.accountId === ativo} />)}
+    </div>
   )
 }
 
@@ -114,7 +124,9 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar as faturas: {resultado.erro}</p>
   }
-  if (resultado.cartoes.length === 0) {
+  // Os do grupo primeiro, depois os de outro titular (só no fluxo por conta): é a ordem do seletor e a do cartão que abre sozinho.
+  const todos = [...resultado.cartoes, ...resultado.cartoesDeOutroTitular]
+  if (todos.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         Nenhum cartão de crédito do {grupo.nome} conectado ao Open Finance.
@@ -124,7 +136,7 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
 
   // Param inválido (link velho, cartão que saiu da conexão) cai no primeiro em
   // vez de dar tela vazia.
-  const conta = resultado.cartoes.find(c => c.accountId === contaParam) ?? resultado.cartoes[0]
+  const conta = todos.find(c => c.accountId === contaParam) ?? todos[0]
   const fatura = conta.faturas.find(f => f.ref === faturaParam) ?? conta.faturas[0]
 
   const divergencia = fatura && fatura.totalBanco != null
@@ -133,14 +145,16 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {resultado.cartoes.map(c => (
-          <ResumoCartao key={c.accountId} c={c} ativo={c.accountId === conta.accountId} />
-        ))}
-      </div>
+      {resultado.cartoes.length > 0 && <GradeDeCartoes cartoes={resultado.cartoes} ativo={conta.accountId} />}
+      {resultado.cartoesDeOutroTitular.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-medium text-muted-foreground">Cartões de outro CNPJ</h2>
+          <GradeDeCartoes cartoes={resultado.cartoesDeOutroTitular} ativo={conta.accountId} />
+        </section>
+      )}
 
       <CartoesFiltros
-        contas={resultado.cartoes.map(c => ({ accountId: c.accountId, rotulo: `${c.banco} · final ${c.final}` }))}
+        contas={todos.map(c => ({ accountId: c.accountId, rotulo: `${c.banco} · final ${c.final}`, outroTitular: 'titularDocumento' in c }))}
         faturas={conta.faturas.map(f => ({ ref: f.ref, rotulo: rotuloFatura(f) }))}
         contaAtual={conta.accountId}
         faturaAtual={fatura?.ref ?? ''}
