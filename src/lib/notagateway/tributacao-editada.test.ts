@@ -363,29 +363,21 @@ test('lerEdicao lê código e alíquota de PIS, COFINS e IPI e o IBPT, normaliza
   })
 })
 
-test('lerEdicao aceita as bordas do IPI e do IBPT: alíquota 0 e 100, tudo vazio, "Sem IPI"', () => {
-  assert.deepEqual(aceita({ aliquotaIpi: '0', ibptFederal: '100' }), { aliquotaIpi: '0', ibptFederal: '100' })
-  assert.deepEqual(aceita({ aliquotaIpi: '100', ibptEstadual: '0' }), { aliquotaIpi: '100', ibptEstadual: '0' })
+test('lerEdicao aceita os campos novos vazios, e o código de IPI vazio é "Sem IPI"', () => {
   assert.deepEqual(aceita({ ibptFederal: '', ibptEstadual: '  ', aliquotaIpi: '' }), { ibptFederal: '', ibptEstadual: '', aliquotaIpi: '' })
   assert.deepEqual(aceita({ cstIpi: '' }), { cstIpi: '' })
 })
 
-test('lerEdicao bloqueia, com a frase e o campo, IPI e IBPT que a nota não pode levar', () => {
-  const casos: { entrada: Record<string, unknown>; campo: string; erro: string }[] = [
-    { entrada: { aliquotaIpi: '-1' }, campo: 'aliquotaIpi', erro: 'Alíquota do IPI precisa ser um número de 0 a 100' },
-    { entrada: { aliquotaIpi: '100,01' }, campo: 'aliquotaIpi', erro: 'Alíquota do IPI precisa ser um número de 0 a 100' },
-    { entrada: { aliquotaIpi: 'abc' }, campo: 'aliquotaIpi', erro: 'Alíquota do IPI precisa ser um número de 0 a 100' },
-    { entrada: { ibptFederal: '101' }, campo: 'ibptFederal', erro: 'IBPT federal precisa ser um número de 0 a 100' },
-    { entrada: { ibptEstadual: '-1' }, campo: 'ibptEstadual', erro: 'IBPT estadual precisa ser um número de 0 a 100' },
-    { entrada: { cstIpi: '52' }, campo: 'cstIpi', erro: 'CST do IPI fora da lista' },
-    { entrada: { cstIpi: '49' }, campo: 'cstIpi', erro: 'CST do IPI fora da lista' },
-    { entrada: { cstIpi: '5' }, campo: 'cstIpi', erro: 'CST do IPI fora da lista' },
-    { entrada: { cstIpi: 50 }, campo: 'cstIpi', erro: 'CST do IPI: valor inválido, preencha com texto' },
-    { entrada: { aliquotaIpi: 5 }, campo: 'aliquotaIpi', erro: 'Alíquota do IPI: valor inválido, preencha com texto' },
+test('lerEdicao bloqueia, com a frase e o campo, o código de IPI que a nota não pode levar', () => {
+  const casos: { entrada: Record<string, unknown>; erro: string }[] = [
+    { entrada: { cstIpi: '52' }, erro: 'CST do IPI fora da lista' },
+    { entrada: { cstIpi: '49' }, erro: 'CST do IPI fora da lista' },
+    { entrada: { cstIpi: '5' }, erro: 'CST do IPI fora da lista' },
+    { entrada: { cstIpi: 50 }, erro: 'CST do IPI: valor inválido, preencha com texto' },
   ]
-  for (const { entrada, campo, erro } of casos) {
+  for (const { entrada, erro } of casos) {
     const r = recusa(entrada)
-    assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro, campo }, JSON.stringify(entrada))
+    assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro, campo: 'cstIpi' }, JSON.stringify(entrada))
   }
 })
 
@@ -404,14 +396,15 @@ test('lerEdicao aceita os 10 códigos de PIS e de COFINS da lista, e recusa o va
   }
 })
 
-test('lerEdicao lê a alíquota do PIS e da COFINS como percentual de 0 a 100, com ponto; recusa o resto com o rótulo', () => {
-  assert.deepEqual(aceita({ aliquotaPis: '1,65', aliquotaCofins: '0' }), { aliquotaPis: '1.65', aliquotaCofins: '0' })
-  assert.deepEqual(aceita({ aliquotaPis: '100', aliquotaCofins: '' }), { aliquotaPis: '100', aliquotaCofins: '' })
-  for (const [campo, rotulo] of [['aliquotaPis', 'Alíquota do PIS'], ['aliquotaCofins', 'Alíquota da COFINS']]) {
-    for (const ruim of ['-1', '100,01']) {
-      const r = recusa({ [campo]: ruim })
-      assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro: `${rotulo} precisa ser um número de 0 a 100`, campo }, `${campo} ${ruim}`)
-    }
+// A faixa de 0 a 100 é do `lerPercentual` (testado acima): aqui, só que cada campo novo está ligado a ele, com o próprio rótulo.
+test('lerEdicao liga cada alíquota e cada IBPT novo ao percentual: recusa com o rótulo do campo', () => {
+  const campos = [
+    ['aliquotaPis', 'Alíquota do PIS'], ['aliquotaCofins', 'Alíquota da COFINS'], ['aliquotaIpi', 'Alíquota do IPI'],
+    ['ibptFederal', 'IBPT federal'], ['ibptEstadual', 'IBPT estadual'],
+  ]
+  for (const [campo, rotulo] of campos) {
+    const r = recusa({ [campo]: '101' })
+    assert.deepEqual({ erro: r.erro, campo: r.campo }, { erro: `${rotulo} precisa ser um número de 0 a 100`, campo }, campo)
   }
 })
 
