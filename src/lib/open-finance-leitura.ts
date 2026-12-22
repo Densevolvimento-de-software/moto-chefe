@@ -1,7 +1,7 @@
 // Open Finance por conta (#634, ADR-0028): a resposta do mcp.ai vira as linhas a guardar em open_finance_contas e diz quais
 // contas guardadas sumiram dela. Regra pura: sem banco, sem rede e sem data atual (a hora da leitura é da casca).
 import { soDigitosDoc } from './documento'
-import { nomeDaConta, type ContaDaUrl } from './mcpai'
+import { finalDe, nomeDaConta, type ContaDaUrl } from './mcpai'
 
 export type TipoDaConta = 'corrente' | 'poupanca' | 'cartao'
 
@@ -34,11 +34,8 @@ const titularDe = (taxNumber: string | undefined): string | null => {
   return digitos.length === 11 || digitos.length === 14 ? digitos : null
 }
 
-// Só os 4 últimos dígitos: o número inteiro nunca sai do servidor.
-const finalDe = (numero: string | undefined): string | null => soDigitosDoc(numero).slice(-4) || null
-
 // O cartão não traz titular: ele vem da conta bancária da mesma conexão (item_id). Dois titulares na conexão: ninguém decide.
-function titularesPorConexao(contas: ContaDaUrl[]): Map<string, Set<string>> {
+export function titularesPorConexao(contas: readonly ContaDaUrl[]): Map<string, Set<string>> {
   const porConexao = new Map<string, Set<string>>()
   for (const c of contas) {
     if (c.tipo !== 'BANK' || !c.item_id) continue

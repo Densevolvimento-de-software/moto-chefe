@@ -35,11 +35,11 @@ function responder(corpo: unknown) {
   return corpos
 }
 
-async function montar(sincronizarAoAbrir: boolean) {
+async function montar(sincronizarAoAbrir: boolean, avisosDeContas: string[] = []) {
   const { PixTopo } = await import('./pix-topo')
   const t = await montarDialogo(PixTopo, {
     itens: [{ rotulo: 'Recebido', valor: 'R$ 10,00', nota: '' }, { rotulo: 'Sem vínculo', valor: '1', nota: '' }],
-    from: '2026-11-01', to: '2026-11-19', hoje: '2026-11-19', min: '2026-09-15', rotuloSync: 'Atualizado agora', sincronizarAoAbrir,
+    from: '2026-11-01', to: '2026-11-19', hoje: '2026-11-19', min: '2026-09-15', rotuloSync: 'Atualizado agora', sincronizarAoAbrir, avisosDeContas,
   })
   montados.push(t.desmontar)
   await t.act(async () => { await new Promise(r => setTimeout(r, 20)) })
@@ -68,4 +68,30 @@ test('Atualizar agora força; falha do servidor, recusa da rota e conta pulada m
     assert.equal(tituloDoAviso(), detalhe)
   }
   assert.equal(roteador.refresh.mock.callCount(), 3)
+})
+
+const AVISO_NOVA = 'Conta nova no Open Finance, ainda sem resposta: Banco Ficticio, final 1234. Os PIX dela não aparecem aqui.'
+const AVISO_SUMIU = 'Conta do Open Finance que não veio mais: Banco Ficticio, final 5678. Os PIX dela pararam de chegar.'
+
+test('os avisos de conta vêm do servidor, um por linha, na ordem que ele mandou, sem esperar nenhuma sincronização', async () => {
+  await montar(false, [AVISO_NOVA, AVISO_SUMIU])
+  const linhas = [...document.querySelectorAll('p')].map(p => p.textContent)
+  assert.deepEqual(linhas.filter(l => l === AVISO_NOVA || l === AVISO_SUMIU), [AVISO_NOVA, AVISO_SUMIU])
+  assert.equal(roteador.refresh.mock.callCount(), 0)
+})
+
+test('sem aviso de conta, nada de conta nova nem de conta que não veio mais aparece', async () => {
+  await montar(false)
+  assert.doesNotMatch(textoDaTela(), /Conta nova no Open Finance|não veio mais/)
+})
+
+test('"Conta não lida" (R10) e os avisos de conta ficam juntos, cada um com o seu texto, a conta não lida por último', async () => {
+  const t = await montar(false, [AVISO_NOVA, AVISO_SUMIU])
+  responder({ ok: true, contasPuladas: ['Banco Ficticio'] })
+  await t.clique('Atualizar agora')
+  const linhas = [...document.querySelectorAll('p')].map(p => p.textContent ?? '').filter(l => /^Conta (nova|do Open|não lida)/.test(l))
+  assert.deepEqual(linhas, [AVISO_NOVA, AVISO_SUMIU, 'Conta não lida: Banco Ficticio. Os dados dela podem estar desatualizados.'])
+  // O bloco é um só: as três linhas têm o mesmo pai.
+  const pais = new Set([...document.querySelectorAll('p')].filter(p => /^Conta (nova|do Open|não lida)/.test(p.textContent ?? '')).map(p => p.parentElement))
+  assert.equal(pais.size, 1)
 })

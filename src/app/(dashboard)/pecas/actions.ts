@@ -12,11 +12,12 @@ import { contaDoGrupoAtivo, getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo, podeApr
 import { vendedorDoLancamento } from '@/lib/vendedor-do-lancamento'
 import { escolheLojaDoEstoque, lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
+import { normalizarFiscalDoCadastro, type FiscalDigitado } from '@/lib/nfe-fiscal'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
 import { excluirVendaPecaTx } from '@/lib/excluir-venda-peca'
-import { alterarPeca, escopoDoCatalogo, inserirPeca, listarPecas, listarPecasDaLoja, type QuemVePecas } from '@/lib/pecas-da-conta'
+import { alterarPeca, escopoDoCatalogo, fiscalDaPeca, inserirPeca, listarPecas, listarPecasDaLoja, type QuemVePecas } from '@/lib/pecas-da-conta'
 import { definirSaldo } from '@/lib/estoque-pecas-loja'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
@@ -51,6 +52,8 @@ export type PecaInput = {
   quantidadeEstoque: number
   /** Loja do saldo; só o admin escolhe, os outros gravam na própria (lojaDoEstoque). */
   lojaId?: string | null
+  /** NCM e CEST como digitados (#992). Só o Editar grava. Campo omitido = a peça mantém o que tem; texto vazio = limpa. */
+  fiscal?: FiscalDigitado
 }
 
 // Loja do saldo conferida no servidor: a pedida só vale se estiver entre as do grupo ativo.
@@ -131,6 +134,17 @@ async function criarPeca(input: PecaInput) {
   return nova
 }
 
+// O pedido vem do navegador: só campo que é texto conta; o resto é como se não tivesse vindo (a peça mantém o fiscal).
+function fiscalDoPedido(bruto: unknown): FiscalDigitado | null {
+  if (typeof bruto !== 'object' || bruto === null) return null
+  const { ncm, cest } = bruto as Record<string, unknown>
+  const digitado: FiscalDigitado = {
+    ...(typeof ncm === 'string' ? { ncm } : {}),
+    ...(typeof cest === 'string' ? { cest } : {}),
+  }
+  return Object.keys(digitado).length > 0 ? digitado : null
+}
+
 export async function atualizarPecaAction(...a: Parameters<typeof atualizarPeca>) {
   return acao(() => atualizarPeca(...a))
 }
@@ -141,6 +155,7 @@ async function atualizarPeca(id: string, input: PecaInput) {
   if (input.valor < 0) throw new RecusaUsuario('Valor não pode ser negativo')
   const recusaEstoque = recusaDoEstoque(input.quantidadeEstoque)
   if (recusaEstoque) throw new RecusaUsuario(recusaEstoque)
+  const fiscalDigitado = fiscalDoPedido(input.fiscal)
 
   // Sem loja, grava só nome e valor: usuário sem loja vinculada, ou estoque que não mudou no form.
   const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
@@ -149,7 +164,16 @@ async function atualizarPeca(id: string, input: PecaInput) {
   const quem = await quemVePecas(usuario)
   const donos = await donosDaPecaParaAlterar(usuario)
   await db.transaction(async tx => {
-    if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor) }, donos))) throw new RecusaUsuario('Peça não encontrada')
+    // O CEST se confere contra o NCM que a peça terá depois (o digitado, ou o que ela já tem), por isso lê antes de gravar.
+    let fiscal: { ncm?: string | null; cest?: string | null } = {}
+    if (fiscalDigitado) {
+      const atual = await fiscalDaPeca(tx, quem, id, donos)
+      if (!atual) throw new RecusaUsuario('Peça não encontrada')
+      const conferido = normalizarFiscalDoCadastro(fiscalDigitado, atual)
+      if (!conferido.ok) throw new RecusaUsuario(conferido.error)
+      fiscal = conferido.campos
+    }
+    if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor), ...fiscal }, donos))) throw new RecusaUsuario('Peça não encontrada')
     // admin_geral altera peça de qualquer Conta, mas o saldo só grava em loja da Conta da peça.
     if (lojaId && !(await definirSaldo(tx, id, lojaId, input.quantidadeEstoque))) throw new RecusaUsuario('Peça não encontrada')
   })

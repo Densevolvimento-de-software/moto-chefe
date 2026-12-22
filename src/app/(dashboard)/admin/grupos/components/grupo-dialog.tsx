@@ -39,6 +39,8 @@ type Grupo = {
   /** Os CNPJs do grupo e se a chave de vários CNPJs vale para ele: a lista de grupos os lê no servidor, só para o admin_geral. */
   cnpjs: CnpjDoGrupoNaTela[]
   variosCnpjs: boolean
+  /** Chave do Open Finance por conta ligada e grupo convertido (#634, PR10a): a URL e os IDs do PIX ficam na página do Open Finance do grupo, não aqui. */
+  openFinanceNaPagina: boolean
 }
 
 export type ContaOpcao = { id: string; nome: string; grupos: string[] }
@@ -62,6 +64,8 @@ const textoDosIdsPix = (linhas: readonly string[]) => linhas.map(l => l.trim()).
 export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  // No Editar de um grupo que lê o Open Finance por conta, a URL e os IDs não são daqui: somem da tela e o Salvar não os manda (o servidor também os recusa).
+  const urlNaPagina = modo === 'editar' && !!inicial?.openFinanceNaPagina
 
   // O que o grupo tem salvo (vazio no Novo Grupo). O Editar volta a isto ao fechar sem salvar, e depois do Salvar acompanha a lista recarregada.
   const salvosDoGrupo = { nome: inicial?.nome ?? '', sigla: inicial?.sigla ?? '', ativo: inicial?.ativo ?? true, blingClientId: inicial?.blingClientId ?? '', blingClientSecret: inicial?.blingClientSecret ?? '' }
@@ -93,7 +97,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   }
   // O que a chave PRÓPRIA já salva enxerga no mcp.ai (id -> rótulo), lido ao abrir o Editar (#253). Vale também
   // para o ID digitado e ainda não salvo. Falha ou chave ainda não salva: sem rótulo, os campos seguem como estão.
-  const consultaRotulos = open && modo === 'editar' && !!inicial?.mcpaiConfigurado
+  const consultaRotulos = open && modo === 'editar' && !!inicial?.mcpaiConfigurado && !urlNaPagina
   const idDoGrupo = inicial?.id
   const [rotulos, setRotulos] = useState<ReadonlyMap<string, string> | null>(null)
   const [erroRotulos, setErroRotulos] = useState<string | null>(null)
@@ -137,7 +141,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Recusa do servidor: fica à vista no rodapé e o diálogo não fecha.
   const [erro, setErro] = useState<string | null>(null)
   // Abre sozinha quando já há integração: o "Configurada" e o "Remover chave" ficam à vista.
-  const integracaoConfigurada = !!(inicial?.blingClientId || inicial?.mcpaiConfigurado || inicial?.mpConectado)
+  const integracaoConfigurada = !!(inicial?.blingClientId || (inicial?.mcpaiConfigurado && !urlNaPagina) || inicial?.mpConectado)
   const [integracoesAbertas, setIntegracoesAbertas] = useState(integracaoConfigurada)
 
   // O diálogo de editar é o mesmo componente entre aberturas: ao fechar, o que era desta abertura (credencial
@@ -175,11 +179,14 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
     setLoading(true)
     setErro(null)
     try {
-      const dados = { nome, ativo, blingClientId, blingClientSecret, mcpaiEndpointUrl, mcpaiRemover, sigla }
+      const dados = { nome, ativo, blingClientId, blingClientSecret, sigla }
+      const doMcpai = { mcpaiEndpointUrl, mcpaiRemover }
+      // Na página do Open Finance o pedido nem leva a URL, a remoção e os IDs: ausente o servidor não mexe, e o vazio apagaria os IDs.
+      const doMcpaiNoEditar = urlNaPagina ? {} : { ...doMcpai, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '' }
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
       const r = criando
-        ? await criarGrupoAction({ ...dados, ...cnpjNovo, loja, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
+        ? await criarGrupoAction({ ...dados, ...doMcpai, ...cnpjNovo, loja, contaId: contaId || null })
+        : await editarGrupoAction(inicial!.id, { ...dados, ...doMcpaiNoEditar, mpToken, mpRemover, cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
       if (!r.ok) {
         setErro(r.erro)
         return
@@ -275,7 +282,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                         ? 'chave do Open Finance e credencial do Mercado Pago serão removidas'
                         : `${mcpaiRemover ? 'chave do Open Finance' : 'credencial do Mercado Pago'} será removida`}
                     </span>
-                  : <span className="ml-1 text-xs font-normal text-muted-foreground">{integracaoConfigurada ? 'configurada' : modo === 'editar' ? 'Bling, Open Finance, Mercado Pago' : 'Bling, Open Finance'}</span>}
+                  : <span className="ml-1 text-xs font-normal text-muted-foreground">{integracaoConfigurada ? 'configurada' : modo === 'editar' ? (urlNaPagina ? 'Bling, Mercado Pago' : 'Bling, Open Finance, Mercado Pago') : 'Bling, Open Finance'}</span>}
               </summary>
               <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -286,43 +293,49 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                   <Label className="text-xs">Bling: Client Secret</Label>
                   <Input type="password" value={blingClientSecret} onChange={e => setBlingClientSecret(e.target.value)} className="h-9 text-sm" />
                 </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label className="text-xs">Open Finance (mcp.ai): URL do endpoint</Label>
-                  <Input
-                    id="grupo-mcpai"
-                    type="password"
-                    value={mcpaiEndpointUrl}
-                    onChange={e => { setMcpaiEndpointUrl(e.target.value); setMcpaiRemover(false) }}
-                    placeholder={inicial?.mcpaiConfigurado ? 'Deixe em branco para manter a atual' : 'https://api.mcp.ai/...'}
-                    className="h-9 text-sm"
-                    disabled={mcpaiRemover}
-                  />
-                  {inicial?.mcpaiConfigurado ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[11px] text-primary-text">
-                        Configurada: {inicial.mcpaiResumo}
+                {urlNaPagina ? (
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    Open Finance: a URL e as contas ficam na página Open Finance do grupo.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label className="text-xs">Open Finance (mcp.ai): URL do endpoint</Label>
+                    <Input
+                      id="grupo-mcpai"
+                      type="password"
+                      value={mcpaiEndpointUrl}
+                      onChange={e => { setMcpaiEndpointUrl(e.target.value); setMcpaiRemover(false) }}
+                      placeholder={inicial?.mcpaiConfigurado ? 'Deixe em branco para manter a atual' : 'https://api.mcp.ai/...'}
+                      className="h-9 text-sm"
+                      disabled={mcpaiRemover}
+                    />
+                    {inicial?.mcpaiConfigurado ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-primary-text">
+                          Configurada: {inicial.mcpaiResumo}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => { setMcpaiRemover(v => !v); setMcpaiEndpointUrl('') }}
+                          className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-destructive"
+                        >
+                          {mcpaiRemover ? 'Cancelar remoção' : 'Remover chave'}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-warning">
+                        Sem chave própria, esta empresa usa a conta global do sistema, e só enxerga extrato,
+                        PIX e cartão se o CNPJ dela estiver conectado lá.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => { setMcpaiRemover(v => !v); setMcpaiEndpointUrl('') }}
-                        className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-destructive"
-                      >
-                        {mcpaiRemover ? 'Cancelar remoção' : 'Remover chave'}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-warning">
-                      Sem chave própria, esta empresa usa a conta global do sistema, e só enxerga extrato,
-                      PIX e cartão se o CNPJ dela estiver conectado lá.
-                    </p>
-                  )}
-                  {mcpaiRemover && (
-                    <p className="text-[11px] text-destructive">
-                      A chave será apagada ao salvar. Os módulos de Open Finance desta empresa voltam para a conta global.
-                    </p>
-                  )}
-                </div>
-                {modo === 'editar' && (
+                    )}
+                    {mcpaiRemover && (
+                      <p className="text-[11px] text-destructive">
+                        A chave será apagada ao salvar. Os módulos de Open Finance desta empresa voltam para a conta global.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {modo === 'editar' && !urlNaPagina && (
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label id="grupo-mcpai-contas-pix-rotulo" className="text-xs">IDs de outras contas do Open Finance</Label>
                     <div role="group" aria-labelledby="grupo-mcpai-contas-pix-rotulo" className="space-y-2">
@@ -419,7 +432,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                   </div>
                 )}
                 <p className="text-xs text-muted-foreground sm:col-span-2">
-                  A URL do mcp.ai é gravada cifrada e nunca volta para esta tela, por isso o campo aparece vazio.
+                  {!urlNaPagina && 'A URL do mcp.ai é gravada cifrada e nunca volta para esta tela, por isso o campo aparece vazio. '}
                   Bling é a emissão de NF-e. O login da fábrica fica no cadastro de cada loja.
                 </p>
               </div>

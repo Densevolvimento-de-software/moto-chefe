@@ -1,4 +1,5 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
+import { soDigitosDoc } from './documento'
 import { acharCnpjNaLista } from './grupo-cnpj'
 import { credencialMcpPeloGrupoId } from './mcpai-credencial'
 import { contaEntraNoPix, type LiberacaoPix } from './pix-contas-liberadas'
@@ -16,6 +17,7 @@ export type ContaBancaria = {
   id: string
   banco: string
   tipo: 'corrente'
+  // O número como o banco manda; no fluxo por conta (#634, PR7) só "final 1234", nunca o número inteiro.
   numero: string
   // null = saldo indisponível no momento. NUNCA usamos o balance do
   // list_accounts como fallback: para o Sicoob ele oscila para um valor lixo
@@ -24,12 +26,12 @@ export type ContaBancaria = {
   saldo: SaldoConta | null
 }
 
-// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ,
-// e nem sempre: null = o banco não informou o titular (#918).
-export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string | null }
+// Conta de outro titular que a tela mostra fora do total: a de outro CNPJ cadastrada no grupo (#577) ou, no fluxo por conta (#634, PR7), qualquer
+// uma da URL do grupo. O list_accounts não traz o nome do titular, só o documento (CNPJ ou CPF de sócio), e nem sempre: null = o banco não informou o titular (#918).
+export type ContaDeOutroTitular = ContaBancaria & { titularDocumento: string | null }
 
 type ResultadoSaldos =
-  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
+  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroTitular[] }
   | { ok: false; erro: string }
 
 /**
@@ -641,6 +643,12 @@ export function nomeDaConta(c: { bank?: string | null; marketingName?: string | 
   return c.bank || c.name || c.marketingName || BANCO_NAO_INFORMADO
 }
 
+/** Os 4 últimos dígitos do número da conta ou do cartão: o número inteiro nunca sai do servidor. */
+export const finalDe = (numero: string | undefined): string | null => soDigitosDoc(numero).slice(-4) || null
+
+/** Banco e final como Bancos e Cartões mostram no fluxo por conta (#634, PR7): nunca o `marketingName`, que em alguns bancos é "Agência: … | Conta: …". */
+const rotuloPorConta = (c: ContaDoMcp) => ({ banco: nomeDaConta({ bank: c.bank, name: c.name }), final: finalDe(c.number) ?? '—' })
+
 // Os créditos de PIX que a conciliação lê, de uma conta ou do grupo todo (o mesmo filtro nos dois caminhos).
 const creditosDoPix = (brutas: TransacaoBruta[], cnpjDoGrupo: string): TransacaoPix[] => brutas.flatMap(t => {
   const tipoOperacao = tipoDoCreditoConciliavel(t)
@@ -726,12 +734,23 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, g
 // Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
 type Agendar = (tarefa: () => Promise<void>) => void
 
+/**
+ * Bancos e Cartões do grupo no fluxo por conta (#634, PR7): a URL PRÓPRIA do grupo, lida por quem decidiu (a releitura pelo grupo cairia na URL global, de outra empresa, se a do
+ * grupo sumisse no meio), e quem esconder da lista ao vivo. Todo o resto da lista aparece; o que esconder depende do banco do MOVA, que `mcpai.ts` não conhece, e por isso vem de fora.
+ * Erro do `ocultar` derruba a busca com a mensagem dele, que chega à tela: quem o passa deve devolver erro sem detalhe do banco.
+ */
+export type TelaPorConta = { url: string; ocultar: (contas: readonly ContaDaUrl[]) => Promise<ReadonlySet<string>> }
+/** Decide dentro do `try` da busca: URL gravada que não abre lança e dá a mesma frase de erro de hoje. null = o grupo não está no fluxo por conta e a tela fica como era. */
+export type DecidirTelaPorConta = () => Promise<TelaPorConta | null>
+
 // O grupo vem por id e pela lista de CNPJs: a credencial sai do id (o CNPJ se repete entre Contas) e a lista separa as contas próprias.
-export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
+export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar, comOutroCnpj = false, decidirPorConta?: DecidirTelaPorConta): Promise<ResultadoSaldos> {
   const t0 = agora()
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
-    const { url, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
+    const porConta = await decidirPorConta?.() ?? null
+    // No fluxo por conta a chave antiga (ids do PIX) não vale, como `despesas_conta_outro_cnpj` no de Despesas.
+    const { url, contasPixIds }: { url: string; contasPixIds: string[] } = porConta ? { url: porConta.url, contasPixIds: [] } : await credencialMcpPeloGrupoId(grupo.id)
     const lista = await listarContasDaUrl(url, ['BANK'], {
       tempo: { initialize: TEMPO_LIMITE_BANCOS.initialize, lista: TEMPO_LIMITE_BANCOS.listarContas },
       origem: 'bancos',
@@ -743,36 +762,43 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
     }
     const { sessionId } = lista
 
-    const todas = lista.contas
+    // Fluxo por conta: toda corrente da URL aparece, menos a que o MOVA esconde. Do grupo, no total; de qualquer outro titular (ou sem titular), à parte.
+    const ocultas = await porConta?.ocultar(lista.contas) ?? new Set<string>()
+    const todas = lista.contas.filter(r => !ocultas.has(r.id))
     const resultados = todas.filter(
       r => r.subtype !== 'SAVINGS_ACCOUNT' && titularDoGrupo(r.taxNumber, grupo.cnpjs),
     )
-    const deOutroCnpj = comOutroCnpj
-      ? todas.filter(r => r.subtype === 'CHECKING_ACCOUNT'
-        && !titularDoGrupo(r.taxNumber, grupo.cnpjs)
-        && r.item_id !== undefined
-        && contasPixIds.includes(r.item_id))
-      : []
+    const deOutroCnpj = porConta
+      ? todas.filter(r => r.subtype !== 'SAVINGS_ACCOUNT' && !titularDoGrupo(r.taxNumber, grupo.cnpjs))
+      : comOutroCnpj
+        ? todas.filter(r => r.subtype === 'CHECKING_ACCOUNT'
+          && !titularDoGrupo(r.taxNumber, grupo.cnpjs)
+          && r.item_id !== undefined
+          && contasPixIds.includes(r.item_id))
+        : []
 
     const tSaldo = agora()
     const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, [...resultados, ...deOutroCnpj].map(r => r.id), agendar)
     logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length + deOutroCnpj.length, com_saldo: saldosAoVivo.size })
 
+    const rotulo = (r: ContaDaUrl) => {
+      if (!porConta) return { banco: nomeDaConta(r), numero: r.number }
+      const { banco, final } = rotuloPorConta(r)
+      return { banco, numero: `final ${final}` }
+    }
     const contas: ContaBancaria[] = resultados.map(r => ({
       id: r.id,
-      banco: nomeDaConta(r),
+      ...rotulo(r),
       tipo: 'corrente',
-      numero: r.number,
       // Só o saldo que o provedor deu — sem fallback pro balance do list_accounts (lixo no Sicoob)
       saldo: saldosAoVivo.get(r.id) ?? null,
     }))
-    const contasDeOutroCnpjLidas: ContaDeOutroCnpj[] = deOutroCnpj.map(r => ({
+    const contasDeOutroCnpjLidas: ContaDeOutroTitular[] = deOutroCnpj.map(r => ({
       id: r.id,
-      banco: nomeDaConta(r),
+      ...rotulo(r),
       tipo: 'corrente',
-      numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber?.trim() || null,
+      titularDocumento: r.taxNumber?.trim() || null,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
@@ -792,7 +818,8 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
 export type CartaoDoGrupo = {
   accountId: string
   banco: string
-  nome: string
+  /** O nome que o banco manda, como hoje; null no fluxo por conta (#634, PR7), em que a tela mostra só "Cartão final 1234". */
+  nome: string | null
   /** Final do cartão titular da conta. */
   final: string
   limite: number | null
@@ -800,8 +827,11 @@ export type CartaoDoGrupo = {
   faturas: Fatura[]
 }
 
+/** Cartão de outro titular, só no fluxo por conta: o documento do titular da conexão (CNPJ ou CPF), ou null se a conexão não tem conta bancária que o diga (#918). */
+export type CartaoDeOutroTitular = CartaoDoGrupo & { titularDocumento: string | null }
+
 type ResultadoCartoes =
-  | { ok: true; cartoes: CartaoDoGrupo[] }
+  | { ok: true; cartoes: CartaoDoGrupo[]; cartoesDeOutroTitular: CartaoDeOutroTitular[] }
   | { ok: false; erro: string }
 
 /** Extrai o payload de um tools/call, ou null quando a chamada não deu certo. */
@@ -858,9 +888,10 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
  * Sem esse filtro a tela do Sul de Minas mostraria o cartão da BH, que foi
  * exatamente o que aconteceu com os saldos em 20/08/2026.
  */
-export async function buscarFaturasCartao(grupo: GrupoDaTela): Promise<ResultadoCartoes> {
+export async function buscarFaturasCartao(grupo: GrupoDaTela, decidirPorConta?: DecidirTelaPorConta): Promise<ResultadoCartoes> {
   try {
-    const { url } = await credencialMcpPeloGrupoId(grupo.id)
+    const porConta = await decidirPorConta?.() ?? null
+    const { url } = porConta ?? await credencialMcpPeloGrupoId(grupo.id)
     const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
     if (!lista.ok) {
       if (lista.motivo === 'sessao') return { ok: false, erro: lista.erro }
@@ -873,7 +904,10 @@ export async function buscarFaturasCartao(grupo: GrupoDaTela): Promise<Resultado
       if (c.tipo === 'BANK' && c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
     }
 
-    const doGrupo = lista.contas.filter(c => c.tipo === 'CREDIT' && titularDoGrupo(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpjs))
+    const doGrupo = (c: ContaDaUrl) => titularDoGrupo(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpjs)
+    // Fluxo por conta: todo cartão da URL aparece, menos o que o MOVA esconde; o de titular que não é do grupo, em bloco à parte. Hoje: só o do grupo.
+    const ocultos = await porConta?.ocultar(lista.contas) ?? new Set<string>()
+    const aparecem = lista.contas.filter(c => c.tipo === 'CREDIT' && !ocultos.has(c.id) && (porConta || doGrupo(c)))
 
     // Um cartão de cada vez, e NÃO em Promise.all.
     //
@@ -883,7 +917,8 @@ export async function buscarFaturasCartao(grupo: GrupoDaTela): Promise<Resultado
     // como "em aberto", sem total. São dois ou três cartões por grupo — não vale
     // o risco de paralelizar.
     const cartoes: CartaoDoGrupo[] = []
-    for (const c of doGrupo) {
+    const cartoesDeOutroTitular: CartaoDeOutroTitular[] = []
+    for (const c of aparecem) {
       const faturasPayload = payloadDe(await chamarMcp(url, sessionId, {
         jsonrpc: '2.0',
         id: 4,
@@ -897,18 +932,18 @@ export async function buscarFaturasCartao(grupo: GrupoDaTela): Promise<Resultado
 
       const numero = (v: string | null | undefined) => (v == null || v === '' ? null : Number(v))
       // Sem `??`: a tela mostra o valor como veio (ausente aparece como texto), como sempre foi.
-      cartoes.push({
+      const cartao: CartaoDoGrupo = {
         accountId: c.id,
-        banco: c.bank as string,
-        nome: c.name as string,
-        final: c.number,
+        ...(porConta ? { ...rotuloPorConta(c), nome: null } : { banco: c.bank as string, nome: c.name as string, final: c.number }),
         limite: numero(c.creditData?.creditLimit),
         usado: numero(c.creditData?.usedAmount),
         faturas: agruparEmFaturas(lancamentos, faturasPayload?.results ?? []),
-      })
+      }
+      if (porConta && !doGrupo(c)) cartoesDeOutroTitular.push({ ...cartao, titularDocumento: cnpjPorItem.get(c.item_id ?? '')?.trim() || null })
+      else cartoes.push(cartao)
     }
 
-    return { ok: true, cartoes }
+    return { ok: true, cartoes, cartoesDeOutroTitular }
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : 'Erro ao conectar com o mcp.ai' }
   }

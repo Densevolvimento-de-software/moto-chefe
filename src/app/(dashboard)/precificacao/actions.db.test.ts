@@ -5,6 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
+import { colocarNoFluxo, comChaveDoOpenFinance } from '@/test/open-finance-sync-semente'
 import { semearCd, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import type { TaxasPayload } from './actions'
 
@@ -14,6 +15,8 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+// Chave de teste para cifrar a URL do mcp.ai gravada no grupo (`grupoNoFluxoPorConta` só olha se ela existe).
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 
 let sessao: Record<string, unknown> = {}
 let grupoNoCookie: string | null = null
@@ -237,6 +240,82 @@ test('admin_geral grava a loja do grupo que está operando, e não a de outra Co
   assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
   assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
 })
+
+// ─── Custo do PIX por conta (#634, PR10a): no grupo no fluxo por conta o custo é de cada conta e o Salvar não grava o do grupo ───
+
+const FRASE_POR_CONTA = 'O custo do PIX agora é por conta, na página do Open Finance do grupo, em Admin > Grupos.'
+// O pedido da tela no grupo no fluxo: o campo do custo do PIX nem vai.
+const { custoPixTaxa: _custoDoGrupo, ...ENVIO_SEM_CUSTO } = ENVIO
+// Tira o grupo do fluxo de novo: a conversão e a URL ficam gravadas no grupo e valeriam para os testes que vêm depois.
+const sairDoFluxo = (grupoId: string) => db.execute(sql`with c as (delete from open_finance_conversoes where grupo_id = ${grupoId}) update grupos set mcpai_endpoint_url = null where id = ${grupoId}`)
+
+test('no fluxo por conta: salvar as taxas grava a loja e deixa o custo do PIX do grupo como estava', () => comChaveDoOpenFinance(db, async () => {
+  await partirDasTaxas()
+  await colocarNoFluxo(db, { grupoId: s.grupoA })
+  try {
+    assert.equal((await salvarTaxasAction(s.lojaA, ENVIO_SEM_CUSTO)).ok, true)
+    assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
+    assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(OUTRAS_TAXAS))
+    assert.equal(await custoPixDoGrupo(s.grupoA), '0.001000')
+    assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+  } finally { await sairDoFluxo(s.grupoA) }
+}))
+
+test('no fluxo por conta: pedido forjado com o custo do PIX do grupo (válido, fora da faixa ou lixo) recebe a frase e nem a loja nem o grupo mudam', () => comChaveDoOpenFinance(db, async () => {
+  await partirDasTaxas()
+  await colocarNoFluxo(db, { grupoId: s.grupoA })
+  try {
+    for (const custo of ['0.002000', '0', '1', 'abc', '', null, 0.002]) {
+      const recusa = await salvarTaxasAction(s.lojaA, { ...ENVIO, custoPixTaxa: custo } as unknown as TaxasPayload)
+      assert.deepEqual(recusa, { ok: false, erro: FRASE_POR_CONTA }, String(custo))
+    }
+    await naoMudou()
+  } finally { await sairDoFluxo(s.grupoA) }
+}))
+
+test('fora do fluxo, tirando cada um dos três cantos (chave, conversão, URL): o custo do grupo grava como hoje', async () => {
+  for (const tira of ['chave', 'conversao', 'url'] as const) {
+    await comChaveDoOpenFinance(db, async () => {
+      await partirDasTaxas()
+      await colocarNoFluxo(db, { grupoId: s.grupoA }, tira)
+      try {
+        assert.equal((await salvarTaxasAction(s.lojaA, ENVIO)).ok, true, tira)
+        assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO), tira)
+        assert.equal(await custoPixDoGrupo(s.grupoA), ENVIO.custoPixTaxa, tira)
+      } finally { await sairDoFluxo(s.grupoA) }
+    })
+  }
+})
+
+test('fora do fluxo, pedido sem o custo do PIX (tela aberta antes de a chave desligar): grava as taxas e o custo do grupo não muda', async () => {
+  await partirDasTaxas()
+  assert.equal((await salvarTaxasAction(s.lojaA, ENVIO_SEM_CUSTO)).ok, true)
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
+  assert.equal(await custoPixDoGrupo(s.grupoA), '0.001000')
+  await db.execute(sql`delete from configuracao_taxas where grupo_id = ${s.grupoA}`)
+  assert.equal((await salvarTaxasAction(s.lojaA, ENVIO_SEM_CUSTO)).ok, true)
+  assert.equal(await custoPixDoGrupo(s.grupoA), undefined, 'sem custo no pedido não nasce linha do grupo')
+})
+
+test('o grupo da Conta B no fluxo não muda o da Conta A: cada um salva do seu jeito e a linha do outro fica como estava', () => comChaveDoOpenFinance(db, async () => {
+  await partirDasTaxas()
+  await colocarNoFluxo(db, { grupoId: s.grupoB })
+  try {
+    assert.equal((await salvarTaxasAction(s.lojaA, ENVIO)).ok, true)
+    assert.equal(await custoPixDoGrupo(s.grupoA), ENVIO.custoPixTaxa)
+    assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+    sessao = { id: s.socioB, papel: 'admin_socio', lojaId: null, gruposAcesso: [s.grupoB], contaId: s.contaB, grupoLiberado: null }
+    assert.deepEqual(await salvarTaxasAction(s.lojaB, { ...TAXAS_B, imposto: '0.0100' }), { ok: false, erro: FRASE_POR_CONTA })
+    assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
+    assert.equal((await salvarTaxasAction(s.lojaB, { ...ENVIO_SEM_CUSTO, imposto: '0.0100' })).ok, true)
+    assert.equal((await taxasDaLoja(s.lojaB)).imposto, '0.0100')
+    assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+    assert.equal(await custoPixDoGrupo(s.grupoA), ENVIO.custoPixTaxa)
+  } finally {
+    await sairDoFluxo(s.grupoB)
+    await semearTaxasDaLoja(s.lojaB, TAXAS_B)
+  }
+}))
 
 // ─── Preço por loja (#882): as 5 ações do preço, no mesmo molde das taxas ───────────────────────────────────
 

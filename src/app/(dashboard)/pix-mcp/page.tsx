@@ -5,6 +5,7 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { cachePixValido, ultimaSincronizacaoPix } from '@/lib/pix-sync'
+import { avisosDaLojaDoGrupo } from '@/lib/open-finance-sync-por-conta'
 import { db } from '@/lib/db'
 import { pixRecebimentosMcp } from '@/lib/db/schema'
 import { and, eq, gte, lte, desc } from 'drizzle-orm'
@@ -85,9 +86,11 @@ export default async function PixMcpPage({
 
   const ids = <K extends 'vendaId' | 'osId' | 'pedidoId' | 'pecaVendaId' | 'lancadoPorId'>(k: K) =>
     linhas.map(l => l[k]).filter((id): id is string => !!id)
-  const [rotulos, usuarioNomeById] = await Promise.all([
+  const [rotulos, usuarioNomeById, avisosDeContas] = await Promise.all([
     rotulosDoVinculoPix(grupo, { vendaIds: ids('vendaId'), osIds: ids('osId'), pedidoIds: ids('pedidoId'), pecaVendaIds: ids('pecaVendaId') }),
     nomesDeUsuariosVisiveis(grupo, ids('lancadoPorId')),
+    // Conta nova ou que não veio mais, do que está guardado (#634, PR6b): aparece ao abrir, sem esperar a sincronização.
+    avisosDaLojaDoGrupo(grupo, 'pix'),
   ])
   tempo('total_ate_montar_dados', tPagina)
 
@@ -157,6 +160,7 @@ export default async function PixMcpPage({
         min={INICIO_CONCILIACAO}
         rotuloSync={ultimaSync ? rotuloSyncBrt(ultimaSync) : 'Ainda não sincronizado'}
         sincronizarAoAbrir={sincronizarAoAbrir}
+        avisosDeContas={avisosDeContas}
       />
       <PixLista linhas={linhasLista} podeDesfazerForcada={podeDesfazerForcada} podeMarcarInterna={podeMarcarTransacaoInterna(usuario.papel)} />
     </div>

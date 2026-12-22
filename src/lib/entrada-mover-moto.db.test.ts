@@ -5,9 +5,6 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjDoId, idDoInsert, semearContaBase, semearGrupo, semearModelo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
-import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
-import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 import { motivoBloqueioPorVenda } from '@/lib/estado-moto'
 import { vendaDoCicloAtual } from '@/lib/venda-do-ciclo'
 
@@ -22,17 +19,13 @@ type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
 let entrada: typeof import('@/lib/entrada-motos')
-let soltarTrava: (() => Promise<void>) | undefined
 
-// Grava liberação (só dentro de transação desfeita), então segura a trava de teste do banco.
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   entrada = await import('@/lib/entrada-motos')
-  soltarTrava = await travarChaveDeTeste()
 })
 
 after(async () => {
-  await soltarTrava?.()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -49,8 +42,6 @@ const FICHA = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', c
 
 // Origem (CNPJ A) e destino (CNPJ B) são grupos diferentes da mesma Conta; outra é de outra Conta.
 async function cenario(tx: Tx, prefixo: string) {
-  // Ligada para todos os grupos; os testes de desligada e de grupo escolhido mudam isso dentro da própria transação.
-  await ligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'todos')
   const cnpjA = cnpjDeTeste()
   const cnpjB = cnpjDeTeste()
   const cnpjC = cnpjDeTeste()
@@ -249,32 +240,6 @@ test('moto de outra Conta: recusa com a frase neutra e não muda', () => emTrans
 
   const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: ${entrada.CHASSI_RECUSADO}`])
-  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
-}))
-
-test('liberação desligada: a mesma NF que moveria a moto vira a recusa de chassi já cadastrado', () => emTransacaoDesfeita(async tx => {
-  const c = await cenario(tx, 'EMOV8')
-  await desligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
-  const chassi = 'EMOVCHASSI0008'
-  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.origem.lojaId, '40697')
-  const antes = await estadoDaMoto(tx, motoId)
-
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
-  assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
-  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
-}))
-
-test('liberação ligada só no grupo de origem: não move para a loja de outro grupo', () => emTransacaoDesfeita(async tx => {
-  const c = await cenario(tx, 'EMOV9')
-  await ligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'escolhidos', [c.origem.grupoId])
-  const chassi = 'EMOVCHASSI0009'
-  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.origem.lojaId, '40697')
-  const antes = await estadoDaMoto(tx, motoId)
-
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
-  assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
 

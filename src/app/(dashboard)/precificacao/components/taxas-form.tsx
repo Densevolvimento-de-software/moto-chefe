@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { salvarTaxasAction, type TaxasPayload } from '../actions'
-import { CUSTO_PIX_FORA_DA_FAIXA, creditoDoPix, custoPixDoCampo } from '@/lib/custo-pix'
+import { salvarTaxasAction, type TaxasDaTela } from '../actions'
+import { CUSTO_PIX_FORA_DA_FAIXA, CUSTO_PIX_POR_CONTA, creditoDoPix, custoPixDoCampo } from '@/lib/custo-pix'
 import { fmtBRL } from '@/lib/preco-minimo'
 import { ContaDoPix } from '@/components/conta-do-pix'
 import { CurrencyInput } from '@/components/ui/currency-input'
@@ -116,7 +116,7 @@ function ExemploPix({ taxa }: { taxa: number }) {
 }
 
 /** `recolhida`: no padrão 'avista_12x' o simulador não usa as taxas de cartão; o card abre só se pedir. */
-export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string; taxas: TaxasPayload; recolhida?: boolean }) {
+export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string; taxas: TaxasDaTela; recolhida?: boolean }) {
   const [abriu, setAbriu] = useState(false)
   // Fora do padrão novo o card fica sempre aberto, mesmo se o padrão trocar com a tela aberta.
   const aberta = !recolhida || abriu
@@ -128,6 +128,8 @@ export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string
   const [freteKmGratis, setFreteKmGratis] = useState(String(taxas.freteKmGratis))
   const [freteValorFixo, setFreteValorFixo] = useState(taxas.freteValorFixo)
   const [imposto, setImposto] = useState(toStr(Number(taxas.imposto)))
+  // `null`: o grupo lê o Open Finance por conta e o custo é de cada conta (#634, PR10a). Sem o campo, o Salvar não manda o custo do grupo.
+  const custoPorConta = taxas.custoPixTaxa === null
   const [custoPix, setCustoPix] = useState(toStr(Number(taxas.custoPixTaxa)).replace('.', ','))
   // Mesma regra do servidor: fora da faixa avisa (o Salvar continua e o servidor recusa).
   const custoPixValido = custoPixDoCampo(custoPix)
@@ -151,7 +153,7 @@ export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string
         freteValorFixo: freteValorFixo || '0.00',
         imposto: String(toDecimal(imposto || '6')),
         // Ilegível ou fora da faixa vai como NaN: o servidor recusa com a frase.
-        custoPixTaxa: String(custoPixValido ?? NaN),
+        ...(custoPorConta ? {} : { custoPixTaxa: String(custoPixValido ?? NaN) }),
       })
       if (r.ok) toast.success('Taxas salvas com sucesso')
       else toast.error(r.erro)
@@ -169,7 +171,7 @@ export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string
           <h2 className="font-semibold text-foreground">Taxas da loja</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             {recolhida
-              ? 'O simulador desta loja não usa as taxas de cartão. Frete, imposto e custo do PIX continuam valendo.'
+              ? `O simulador desta loja não usa as taxas de cartão. ${custoPorConta ? 'Frete e imposto' : 'Frete, imposto e custo do PIX'} continuam valendo.`
               : 'Aplicadas sobre o valor mínimo de cada modelo'}
           </p>
         </div>
@@ -203,23 +205,25 @@ export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string
           </TabsList>
 
           <TabsContent value="pix" className="mt-4">
-            <div className="space-y-4">
-              <div className="max-w-xs space-y-1.5">
-                <Label htmlFor="custo-pix" className="text-xs">Custo do PIX (%)</Label>
-                <Input
-                  id="custo-pix"
-                  inputMode="decimal"
-                  className="h-9 text-sm"
-                  placeholder="0,00"
-                  value={custoPix}
-                  onChange={e => setCustoPix(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">Tarifa do banco em cada PIX recebido. Deixe 0 se o banco não cobra. Vale para todas as lojas do grupo.</p>
+            {custoPorConta ? <p className="text-sm text-muted-foreground">{CUSTO_PIX_POR_CONTA}</p> : (
+              <div className="space-y-4">
+                <div className="max-w-xs space-y-1.5">
+                  <Label htmlFor="custo-pix" className="text-xs">Custo do PIX (%)</Label>
+                  <Input
+                    id="custo-pix"
+                    inputMode="decimal"
+                    className="h-9 text-sm"
+                    placeholder="0,00"
+                    value={custoPix}
+                    onChange={e => setCustoPix(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">Tarifa do banco em cada PIX recebido. Deixe 0 se o banco não cobra. Vale para todas as lojas do grupo.</p>
+                </div>
+                {custoPixValido === null
+                  ? <p role="alert" className="text-xs text-destructive">{CUSTO_PIX_FORA_DA_FAIXA}</p>
+                  : <ExemploPix taxa={custoPixValido} />}
               </div>
-              {custoPixValido === null
-                ? <p role="alert" className="text-xs text-destructive">{CUSTO_PIX_FORA_DA_FAIXA}</p>
-                : <ExemploPix taxa={custoPixValido} />}
-            </div>
+            )}
           </TabsContent>
 
           <TabsContent value="cartao" className="mt-4">
