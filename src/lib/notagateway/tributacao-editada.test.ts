@@ -586,19 +586,24 @@ test('camposMudados lê a edição conferida: "Sem IPI" com regra sem IPI não c
 
 // P5: código que pede alíquota com a alíquota vazia na nota final só avisa; a nota sai.
 test('avisosDaTributacao avisa o PIS, a COFINS e o IPI cujo código pede alíquota e a nota leva sem ela', () => {
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, aliquotaPis: '' }, CONTEXTO), ['A nota sai sem a alíquota do PIS.'])
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstCofins: '02', aliquotaCofins: null }, CONTEXTO), ['A nota sai sem a alíquota da COFINS.'])
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstIpi: '50', aliquotaIpi: '' }, CONTEXTO), ['A nota sai sem a alíquota do IPI.'])
-  assert.equal(avisosDaTributacao({ ...SEM_AVISO, aliquotaPis: '', aliquotaCofins: '', cstIpi: '50', aliquotaIpi: '' }, CONTEXTO).length, 3)
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, aliquotaPis: '' }, CONTEXTO), ['A nota sai sem a alíquota do PIS.'])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cstCofins: '02', aliquotaCofins: null }, CONTEXTO), ['A nota sai sem a alíquota da COFINS.'])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cstIpi: '50', aliquotaIpi: '' }, CONTEXTO), ['A nota sai sem a alíquota do IPI.'])
+  assert.equal(todosOsAvisos({ ...SEM_AVISO, aliquotaPis: '', aliquotaCofins: '', cstIpi: '50', aliquotaIpi: '' }, CONTEXTO).length, 3)
+  // Cada aviso cai no campo da alíquota do próprio tributo, para a tela o pôr junto dele.
+  const avisos = avisosDaTributacao({ ...SEM_AVISO, aliquotaPis: '', cstIpi: '50', aliquotaIpi: '' }, CONTEXTO)
+  assert.deepEqual(avisos.aliquotaPis, ['A nota sai sem a alíquota do PIS.'])
+  assert.deepEqual(avisos.aliquotaIpi, ['A nota sai sem a alíquota do IPI.'])
+  assert.equal(avisos.aliquotaCofins, undefined, 'tributo sem aviso não aparece')
 })
 
 test('avisosDaTributacao não avisa quando a alíquota está lá (inclusive 0) ou o código não a pede', () => {
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstCofins: '02', aliquotaCofins: '7.6' }, CONTEXTO), [])
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, aliquotaPis: '0' }, CONTEXTO), [], 'alíquota 0 é uma alíquota')
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cstCofins: '02', aliquotaCofins: '7.6' }, CONTEXTO), [])
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, aliquotaPis: '0' }, CONTEXTO), [], 'alíquota 0 é uma alíquota')
   for (const [cstPis, cstIpi] of [['07', '53'], ['49', '99'], ['03', '52'], ['99', '']]) {
-    assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstPis, aliquotaPis: '', cstIpi, aliquotaIpi: '' }, CONTEXTO), [], `${cstPis} ${cstIpi}`)
+    assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cstPis, aliquotaPis: '', cstIpi, aliquotaIpi: '' }, CONTEXTO), [], `${cstPis} ${cstIpi}`)
   }
-  assert.deepEqual(avisosDaTributacao({ ...SEM_AVISO, cstIpi: null, aliquotaIpi: '' }, CONTEXTO), [], 'regra sem IPI')
+  assert.deepEqual(todosOsAvisos({ ...SEM_AVISO, cstIpi: null, aliquotaIpi: '' }, CONTEXTO), [], 'regra sem IPI')
 })
 
 test('valorParaTela: a origem com o nome, o campo vazio por extenso e o padrão nulo como vazio (#845)', () => {

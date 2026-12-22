@@ -56,6 +56,12 @@ export const ehCodigoIcms = (codigo: unknown): boolean => CODIGOS_ICMS.some(c =>
 /** Código da lista que pede alíquota. Código fora da lista (o da regra, quando não é um destes) não pede. */
 export const codigoIcmsPedeAliquota = (codigo: string): boolean => CODIGOS_ICMS.find(c => c.codigo === codigo)?.pedeAliquota ?? false
 
+/**
+ * A nota usa alíquota do ICMS: o código pede (só o CST 00) ou a venda leva DIFAL (a interestadual é a do ICMS da nota). Quando não usa,
+ * a tela esconde o campo e o servidor tira a alíquota da edição (`conferirIcms`).
+ */
+export const icmsUsaAliquota = (cst: string, exigeDifal: boolean): boolean => codigoIcmsPedeAliquota(cst) || exigeDifal
+
 /** A lista para a tela: os códigos do regime da empresa na NG primeiro; sem regime conhecido, a ordem da lista. */
 export function ordenarCodigosIcms(regime: RegimeDoIcms | null): readonly CodigoIcms[] {
   if (!regime) return CODIGOS_ICMS
@@ -270,12 +276,12 @@ export function conferirIcms(
   if (edicao.cstIcms === undefined && edicao.aliquotaIcms === undefined) return { ok: true, edicao }
   const cst = edicao.cstIcms ?? padrao.cstIcms
   const aliquota = edicao.aliquotaIcms ?? padrao.aliquotaIcms
-  const pede = codigoIcmsPedeAliquota(cst)
-  if (!aliquota && (pede || ctx.exigeDifal)) {
-    const erro = pede ? `Informe a alíquota do ICMS: o CST ${cst} pede.` : 'Informe a alíquota do ICMS: a venda leva DIFAL.'
+  const usa = icmsUsaAliquota(cst, ctx.exigeDifal)
+  if (!aliquota && usa) {
+    const erro = codigoIcmsPedeAliquota(cst) ? `Informe a alíquota do ICMS: o CST ${cst} pede.` : 'Informe a alíquota do ICMS: a venda leva DIFAL.'
     return { ok: false, erro, campo: 'aliquotaIcms' }
   }
-  if (!pede && !ctx.exigeDifal && ehCodigoIcms(cst)) return { ok: true, edicao: { ...edicao, aliquotaIcms: '' } }
+  if (!usa && ehCodigoIcms(cst)) return { ok: true, edicao: { ...edicao, aliquotaIcms: '' } }
   return { ok: true, edicao }
 }
 
@@ -322,7 +328,7 @@ export function conferirEdicaoDaNota(
  * CFOP que não combina com o destino da venda: só avisa, não bloqueia. Texto provisório até a #850 conferir o `idDest`.
  * `interestadual` vem da prévia, do mesmo cálculo da nota (`ehInterestadual`).
  */
-export function avisosDoCfop(cfop: string, interestadual: boolean): string[] {
+function avisosDoCfop(cfop: string, interestadual: boolean): string[] {
   if (cfop.startsWith('5') && interestadual) return ['CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado.']
   if (cfop.startsWith('6') && !interestadual) return ['CFOP 6 é de operação para outro estado, mas o comprador é do mesmo estado.']
   return []
@@ -348,26 +354,28 @@ export type ContextoDosAvisos = {
 }
 
 /**
- * Os avisos da tributação da nota, só da tela, que nenhum bloqueia: CFOP, regime, teto de 4%, ICMS sem alíquota e a alíquota que faltou ao
- * código que a pede (PIS, COFINS, IPI). `t` é o que a nota vai levar (o padrão com a edição por cima).
- * O servidor não confere regime nem teto de 4%: a nota sai (Q5, Q9, ADR-0011).
+ * Os avisos da tributação da nota, só da tela, que nenhum bloqueia, cada um no campo que o gerou: a tela o põe junto do campo e do "de → para"
+ * dele no cartão. `t` é o que a nota vai levar (o padrão com a edição por cima). O servidor não confere regime nem teto de 4%: a nota sai
+ * (Q5, Q9, ADR-0011). Campo novo com aviso entra aqui, e a tela o mostra sem mudança. A alíquota que faltou ao código que a pede (PIS, COFINS,
+ * IPI) avisa no campo da alíquota do próprio tributo.
  */
 export function avisosDaTributacao(
   t: Pick<TributacaoNota, 'cfop' | 'cstIcms' | 'aliquotaIcms' | 'origem' | CampoDoTributoComCodigo>, ctx: ContextoDosAvisos,
-): string[] {
-  const avisos = avisosDoCfop(t.cfop, ctx.interestadual)
+): Partial<Record<CampoEditavel, string[]>> {
   const regimeDoCst = regimeDoCodigo(t.cstIcms)
-  if (ctx.regime && regimeDoCst && regimeDoCst !== ctx.regime) {
-    avisos.push(ctx.regime === 'simples' ? FRASE_CST_NO_SIMPLES : FRASE_CSOSN_FORA_DO_SIMPLES)
-  }
+  const doCodigo = ctx.regime && regimeDoCst && regimeDoCst !== ctx.regime
+    ? [ctx.regime === 'simples' ? FRASE_CST_NO_SIMPLES : FRASE_CSOSN_FORA_DO_SIMPLES]
+    : []
   const aliquota = t.aliquotaIcms ? Number(t.aliquotaIcms) : null
+  const daAliquota: string[] = []
   if (ctx.interestadual && ORIGENS_COM_TETO_DE_4.includes(t.origem) && CST_COM_TETO_DE_4.includes(t.cstIcms) && aliquota !== null && aliquota > 4) {
-    avisos.push(FRASE_ACIMA_DE_4)
+    daAliquota.push(FRASE_ACIMA_DE_4)
   }
-  if (!ctx.icmsEditado && t.cstIcms === '00' && !t.aliquotaIcms) avisos.push(FRASE_CST_00_SEM_ALIQUOTA)
+  if (!ctx.icmsEditado && t.cstIcms === '00' && !t.aliquotaIcms) daAliquota.push(FRASE_CST_00_SEM_ALIQUOTA)
+  const doTributo: Partial<Record<CampoEditavel, string[]>> = {}
   for (const tributo of TRIBUTOS) {
     const { cst, aliquota } = TRIBUTOS_COM_CODIGO[tributo]
-    if (usoDaAliquota(tributo, t[cst] ?? '') === 'pede' && !t[aliquota]) avisos.push(`A nota sai sem a ${rotuloEmFrase(aliquota)}.`)
+    if (usoDaAliquota(tributo, t[cst] ?? '') === 'pede' && !t[aliquota]) doTributo[aliquota] = [`A nota sai sem a ${rotuloEmFrase(aliquota)}.`]
   }
-  return avisos
+  return { cfop: avisosDoCfop(t.cfop, ctx.interestadual), cstIcms: doCodigo, aliquotaIcms: daAliquota, ...doTributo }
 }
