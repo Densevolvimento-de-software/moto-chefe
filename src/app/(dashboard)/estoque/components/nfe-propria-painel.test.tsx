@@ -3010,7 +3010,8 @@ test('recusa depois de emitir com o ICMS editado: quem administra segue editando
 
 // ─── #851, PR2: o CST e a classificação do IBS/CBS na sub-aba IBS/CBS ───────────────────────────────────────────────────
 // Fixture: regra com CST 000 e classificação 000001, a da maioria dos grupos. Trocar só a classificação leva o CST vazio, e a Nota Gateway o
-// preenche pela classificação nova (decisão do Luis, 22/12): a tela mostra o campo vazio e o pedido leva `cstIbsCbs: ''`.
+// preenche pela classificação nova (decisão do Luis, 22/12): a tela mostra o campo vazio e a nota sai sem CST. O pedido leva só a classificação:
+// o CST vazio é derivado, o servidor o põe de novo (`conferirIbsCbs`) e a coluna da NF não o guarda (`edicaoParaGuardar`).
 const irParaIbsCbs = async (container: Element) => { await irPara(container, 'Moto e tributação'); await irPara(container, 'IBS/CBS') }
 const DICA_DO_CST_VAZIO = 'Em branco, a Nota Gateway preenche pela classificação.'
 const dicaDe = (container: Element, campo: string) => container.querySelector(`[id="tributacao-${campo}-dica"]`)?.textContent ?? ''
@@ -3046,7 +3047,7 @@ test('trocar a classificação esvazia o CST na tela com a dica, e o cartão e o
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.deepEqual(chamadas[0].slice(0, 6), ENVIO_DE_HOJE)
-  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(chamadas[0][6], { classTribIbsCbs: '200001' })
 })
 
 test('digitar o CST depois de trocar a classificação: o pedido leva o CST como foi digitado, também quando igual ao da regra (cenário 15)', async () => {
@@ -3177,7 +3178,7 @@ test('recusa reaberta com a classificação trocada, quem administra: o campo do
   assert.equal(entradaDe(container, 'classTribIbsCbs')?.value, '200001')
   assert.equal(entradaDe(container, 'cstIbsCbs')?.value, '')
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001' })
 })
 
 // Achado do bot na #1036: a recusa reabre com o que a NF guardou, e toda chave guardada vira "digitada" na tela. O CST que a troca da
@@ -3203,7 +3204,7 @@ test('recusa reaberta com a classificação trocada guardada pelo servidor: o CS
   assert.ok(botao(container, /^Voltar Classificação tributária do IBS\/CBS$/), 'a classificação foi escolhida: o "Voltar" dela a desfaz')
   assert.ok(!botao(container, /^Voltar CST do IBS\/CBS$/), 'o CST é derivado da classificação: um "Voltar" nele não mudaria nada')
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  assert.deepEqual(reenvios[0][7], { classTribIbsCbs: '200001' })
 })
 
 test('recusa reaberta com o CST esvaziado e a classificação da regra: o "Voltar" do CST fica, porque desfaz de fato', async () => {
