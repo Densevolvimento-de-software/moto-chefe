@@ -332,9 +332,10 @@ o catálogo e o preço de cada serviço. O nome e o valor registrados numa OS pr
 
 **Peça**:
 Item do catálogo de peças e acessórios, com quantidade em estoque e, para a nota fiscal, NCM, CEST (opcional) e
-origem. Vêm da última nota de entrada por XML; o NCM e o CEST também se corrigem no cadastro. O preço de venda se
-ajusta na própria entrada, em toda linha. O custo vem só da nota de compra: nota de remessa (CFOP de saída terminado em
-910 ou 949, como bonificação e garantia) soma o saldo e não muda o custo.
+origem. Vêm da última nota de entrada por XML; o NCM e o CEST também se corrigem no cadastro. O preço de venda da peça
+existente se ajusta na própria entrada, só por quem tem o lápis (administração); a peça nova leva o preço de quem registra.
+O custo vem só da nota de compra: nota de remessa (CFOP de saída terminado em 910 ou 949, como bonificação e garantia) soma
+o saldo e não muda o custo.
 
 **Venda de peça**:
 Venda de balcão de peças e acessórios, sem nota fiscal.
