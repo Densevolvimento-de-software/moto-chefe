@@ -60,7 +60,8 @@ export function custoDoPixVinculado(tipoOperacao: string | null, credito: number
 /**
  * Os custos do PIX de um grupo (#634): o do grupo e, no fluxo por conta, o de cada conta do mcp.ai. `porConta` é null fora do fluxo,
  * onde só vale o do grupo; no fluxo traz toda linha guardada (Sim, Não ou sumida), cada uma com o custo que guarda, e `comPix` os
- * custos das contas com "Sim", as que recebem PIX hoje (vazio fora do fluxo). A busca compara só esses: a conta com "Não" guarda 0 por padrão.
+ * custos das contas com "Sim" que ainda vêm na lista do banco, as que recebem PIX hoje (vazio fora do fluxo). A busca compara só esses: a conta com "Não" guarda 0
+ * por padrão, e a que sumiu da lista não traz mais PIX novo, mesmo que ainda guarde "Sim".
  */
 export type CustosDoPix = { doGrupo: number; porConta: ReadonlyMap<string, number> | null; comPix: readonly number[] }
 

@@ -571,6 +571,8 @@ test('busca no fluxo: o que volta à tela é o de hoje quando as contas com PIX 
   await contaComCusto(a, '0.003', { pix: false })
   await contaComCusto(a, '0', { pix: false })
   assert.deepEqual(await resumo(), [9980, 0.002, false], 'o custo da única conta com PIX; as contas com "Não" não contam')
+  await contaComCusto(a, '0.004', { ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  assert.deepEqual(await resumo(), [9980, 0.002, false], 'a conta sumida ainda com "Sim" não decide: nem tira o esperado único nem entra no maior custo')
   await contaComCusto(a, '0.001')
   assert.deepEqual(await resumo(), [null, 0.002, true], 'contas com PIX de custo diferente: sem esperado único, e o maior custo')
 })
