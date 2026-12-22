@@ -74,15 +74,22 @@ export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor
 type Leitura = { ok: true; edicao: EdicaoTributacao } | { ok: false; erro: string; campo?: CampoEditavel }
 type Campo = { ok: true; valor: string } | { ok: false; erro: string }
 
+// Decimal com ponto, sem milhar nem expoente: a forma em que `lerPercentual` devolve o valor e em que a tela o envia ao servidor.
+const DECIMAL_COM_PONTO = /^\d+(\.\d+)?$/
+
 /**
  * Lê um percentual digitado, com vírgula ou ponto: vazio passa como vazio (sem percentual), de 0 a 100 volta em texto com ponto
  * ("12,5" vira "12.5"), o resto recusa. `nome` abre a frase de recusa. A tela e o servidor leem pela mesma função.
+ * O servidor lê de novo o que a tela devolveu daqui, então o texto devolvido tem que dar o mesmo valor ao ser relido. O
+ * `parseNumeroBR` leria "1.234" como milhar (1234) e recusaria; num percentual de 0 a 100 não cabe milhar, então o ponto sozinho é
+ * decimal e este texto não passa por ele. Valor que só se escreve com expoente ("1e-7") também ficaria sem releitura: recusa.
  */
 export function lerPercentual(texto: string, nome = 'O percentual'): Campo {
   const t = texto.trim()
   if (!t) return { ok: true, valor: '' }
-  const n = parseNumeroBR(t)
-  return percentual(n) ? { ok: true, valor: String(n) } : { ok: false, erro: `${nome} precisa ser um número de 0 a 100` }
+  const n = DECIMAL_COM_PONTO.test(t) ? Number(t) : parseNumeroBR(t)
+  const valor = percentual(n) ? String(n) : null
+  return valor !== null && DECIMAL_COM_PONTO.test(valor) ? { ok: true, valor } : { ok: false, erro: `${nome} precisa ser um número de 0 a 100` }
 }
 
 const CONFERIR: Record<CampoEditavel, (texto: string) => Campo> = {

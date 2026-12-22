@@ -137,6 +137,35 @@ test('lerPercentual: vazio passa, de 0 a 100 vira texto com ponto e o resto recu
   assert.deepEqual(lerPercentual('x'), { ok: false, erro: 'O percentual precisa ser um número de 0 a 100' })
 })
 
+test('lerPercentual: o texto que devolve, relido, dá o mesmo resultado (a tela confere e o servidor lê de novo)', () => {
+  for (const digitado of ['1,234', '12,345', '99,999', '5,001', '0,123', '12,5', '12', '0', '100', '1,2345', '0,00001']) {
+    const primeira = lerPercentual(digitado)
+    if (!primeira.ok) assert.fail(`devia aceitar: ${digitado}`)
+    assert.deepEqual(lerPercentual(primeira.valor), primeira, digitado)
+  }
+})
+
+test('lerEdicao: a alíquota que a conferência da tela aceita, o servidor aceita igual ao ler o que a tela enviou', () => {
+  for (const aliquotaIcms of ['1,234', '12,345', '99,999']) {
+    const enviada = aceita({ aliquotaIcms })
+    assert.deepEqual(aceita(enviada), enviada, aliquotaIcms)
+  }
+})
+
+test('lerPercentual: em 0 a 100 não há milhar, então ponto sozinho é decimal; ponto e vírgula juntos seguem o padrão brasileiro', () => {
+  assert.deepEqual(lerPercentual('1.234'), { ok: true, valor: '1.234' })
+  assert.deepEqual(lerPercentual('12.5'), { ok: true, valor: '12.5' })
+  assert.deepEqual(lerPercentual('0.020'), { ok: true, valor: '0.02' })
+  for (const fora of ['1.234,5', '1.234.567', '123.456', '100,5', '-1.234']) {
+    assert.equal(lerPercentual(fora).ok, false, fora)
+  }
+})
+
+test('lerPercentual recusa o valor que só caberia em expoente: "0,0000001" viraria "1e-7", que ninguém relê', () => {
+  assert.deepEqual(lerPercentual('0,0000001'), { ok: false, erro: 'O percentual precisa ser um número de 0 a 100' })
+  assert.deepEqual(lerPercentual('0,000001'), { ok: true, valor: '0.000001' })
+})
+
 test('ORIGENS guarda as origens 0 a 8 da NF-e, na ordem, cada uma com o seu texto', () => {
   assert.deepEqual(ORIGENS.map(([valor]) => valor), ['0', '1', '2', '3', '4', '5', '6', '7', '8'])
   assert.ok(ORIGENS.every(([valor, texto]) => texto.startsWith(`${valor} `)))
