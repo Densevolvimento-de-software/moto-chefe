@@ -80,7 +80,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
-  const leitura = previa?.tributacao ? lerRascunho(rascunho, previa.tributacao.padrao) : null
+  const leitura = previa?.tributacao ? lerRascunho(rascunho, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal }) : null
   // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
   const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
   // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).

@@ -1,5 +1,6 @@
 import {
-  camposMudados, CAMPOS_EDITAVEIS, lerEdicao, ROTULO_DO_CAMPO, valorParaTela, type CampoEditavel, type EdicaoTributacao,
+  camposMudados, CAMPOS_EDITAVEIS, conferirIcms, icmsUsaAliquota, lerEdicao, ROTULO_DO_CAMPO, valorParaTela,
+  type CampoEditavel, type EdicaoTributacao, type PadraoEditavel,
 } from '@/lib/notagateway/tributacao-editada'
 
 // Quem já importava daqui segue importando: a função mora na lib, onde o log da NF a lê também.
@@ -17,13 +18,16 @@ export type LeituraDoRascunho = {
   erros: Partial<Record<CampoEditavel, string>>
   /** O que o envio leva; ausente quando nada muda, para o pedido ser o de hoje. */
   edicao: EdicaoTributacao | undefined
+  /** A nota usa alíquota do ICMS (o código pede ou a venda leva DIFAL): só então a tela mostra o campo, e o que sobrou digitado nele não vale. */
+  usaAliquotaIcms: boolean
 }
 
 /**
  * Confere o rascunho campo a campo com a mesma função do servidor (`lerEdicao`) e compara com o padrão (`camposMudados`).
- * Cada campo é lido sozinho: um campo com erro não esconde a mudança nem o erro dos outros.
+ * Cada campo é lido sozinho: um campo com erro não esconde a mudança nem o erro dos outros. Depois confere o ICMS por inteiro
+ * (`conferirIcms`) sobre o que mudou, como o servidor faz: a alíquota que a escolha do código tira entra na edição.
  */
-export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: Record<CampoEditavel, string>): LeituraDoRascunho {
+export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: PadraoEditavel, ctx: { exigeDifal: boolean }): LeituraDoRascunho {
   const erros: LeituraDoRascunho['erros'] = {}
   const lidos: EdicaoTributacao = {}
   for (const campo of CAMPOS_EDITAVEIS) {
@@ -33,11 +37,21 @@ export function lerRascunho(rascunho: RascunhoDaTributacao, padrao: Record<Campo
     if (lido.ok) Object.assign(lidos, lido.edicao)
     else erros[campo] = lido.erro
   }
-  const mudados = camposMudados(padrao, lidos).map(m => ({
+  // A alíquota que a nota não usa não vale: o campo some da tela, e um valor que sobrou digitado nele não pode travar o Emitir.
+  const usaAliquotaIcms = icmsUsaAliquota(lidos.cstIcms ?? padrao.cstIcms, ctx.exigeDifal)
+  if (!usaAliquotaIcms) { delete lidos.aliquotaIcms; delete erros.aliquotaIcms }
+
+  const soMudados: EdicaoTributacao = Object.fromEntries(camposMudados(padrao, lidos).map(m => [m.campo, lidos[m.campo]]))
+  const icms = conferirIcms(padrao, soMudados, ctx)
+  // O erro do próprio campo (número fora de 0 a 100) fica: é o que a pessoa precisa corrigir primeiro.
+  if (!icms.ok) erros[icms.campo] ??= icms.erro
+  const edicaoDoIcms = icms.ok ? icms.edicao : soMudados
+
+  const mudados = camposMudados(padrao, edicaoDoIcms).map(m => ({
     campo: m.campo, rotulo: ROTULO_DO_CAMPO[m.campo], de: valorParaTela(m.campo, m.de), para: valorParaTela(m.campo, m.para),
   }))
-  const edicao = mudados.length ? Object.fromEntries(mudados.map(m => [m.campo, lidos[m.campo]])) : undefined
-  return { mudados, erros, edicao }
+  const edicao = mudados.length ? Object.fromEntries(mudados.map(m => [m.campo, edicaoDoIcms[m.campo]])) : undefined
+  return { mudados, erros, edicao, usaAliquotaIcms }
 }
 
 /** Os rótulos dos campos que o rascunho deixou inválidos: o Emitir e o reenvio da recusa esperam por eles. */

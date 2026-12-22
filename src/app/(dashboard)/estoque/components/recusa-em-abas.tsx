@@ -75,7 +75,7 @@ export function RecusaEmAbas({
   // Uma leitura só da tributação alimenta a aba, o cartão e o envio: o padrão é o do destino do comprador como está na tela (a UF pode
   // mudar na correção), e o que a aba mostra é o que a nota leva. O servidor refaz o padrão com o comprador gravado, e os dois concordam.
   const padrao = base.tributacao.padraoPorDestino[interestadual ? 'interestadual' : 'interno']
-  const leitura = lerRascunho(base.edicao.digitado, padrao)
+  const leitura = lerRascunho(base.edicao.digitado, padrao, { exigeDifal })
   // O resumo da nota é do destino da venda: trocada a UF, o CST dele não é o desta nota.
   const destinoMudou = interestadual !== base.resumo.interestadual
   const abas: BaseDasAbas = {

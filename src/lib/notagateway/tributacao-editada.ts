@@ -133,11 +133,21 @@ export const ORIGENS: readonly (readonly [string, string])[] = [
 export const ehOrigem = (v: unknown): boolean => ORIGENS.some(([valor]) => valor === v)
 
 /**
- * O valor como a tela o mostra: a origem com o nome e o campo vazio dito por extenso (`null` também é vazio). O cartão, a
+ * O valor como a tela o mostra: a origem e o código do ICMS com o nome, a alíquota com o % e o campo vazio dito por extenso (`null`
+ * também é vazio). O cartão, a
  * recusa e o log da NF usam esta; o log chama com o nome gravado, por isso `campo` é texto.
  */
-export const valorParaTela = (campo: string, valor: string | null): string =>
-  campo === 'origem' ? (ORIGENS.find(([v]) => v === valor)?.[1] ?? valor ?? 'vazio') : (valor || 'vazio')
+export function valorParaTela(campo: string, valor: string | null): string {
+  switch (campo) {
+    case 'origem': return ORIGENS.find(([v]) => v === valor)?.[1] ?? valor ?? 'vazio'
+    case 'cstIcms': {
+      const codigo = CODIGOS_ICMS.find(c => c.codigo === valor)
+      return codigo ? `${codigo.codigo} · ${codigo.nome}` : (valor || 'vazio')
+    }
+    case 'aliquotaIcms': return valor ? `${valor.replace('.', ',')}%` : 'sem alíquota'
+    default: return valor || 'vazio'
+  }
+}
 
 /** Uma linha do registro do envio: o nome do campo (a tela do log o traduz), o padrão da regra ou da ficha e o valor que a nota levou. */
 export type AlteracaoDaNota = { campo: string; de: string | null; para: string }
