@@ -352,3 +352,37 @@ test('chassi que já é moto da Conta mantém a frase de hoje, mesmo com destina
     assert.deepEqual(erro.erros, ['EN429JA: chassi já existe no sistema'])
   })
 })
+
+// Preço de venda da peça existente só muda por quem tem o lápis (#993, decisão do Luis, 22/12): na nota com motos e peças,
+// aux_adm com `valor` recusa a nota inteira (nenhuma moto, nenhum saldo); admin_socio grava as motos, o saldo e o preço.
+test('aux_adm com `valor` numa peça existente da nota recusa a nota inteira: nenhuma moto entra e a peça fica como estava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429PRECO1')],
+      pecas: [{ ...capacete(a.pecaId), valor: 120 }],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada)
+    assert.deepEqual(erro.erros, ['CAPACETE AZUL: só a administração muda o preço de venda'])
+    assert.deepEqual(await motosGravadas(tx, ['EN429PRECO1']), [])
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 0)
+    assert.deepEqual(await linhas(tx, sql`select valor, custo from pecas_catalogo where id = ${a.pecaId}`), [{ valor: '90.00', custo: null }])
+  })
+})
+
+test('admin_socio com `valor` numa peça existente da nota: as motos entram, o saldo soma e o preço da peça muda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const socioId = await semearUsuario(tx, a.base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
+    const socio = { id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [a.base.grupoId], contaId: a.contaId, grupoLiberado: null }
+    await nota.registrarNotaComPecas(tx, {
+      usuario: socio, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429PRECO2')],
+      pecas: [{ ...capacete(a.pecaId), valor: 120 }],
+    })
+    assert.deepEqual(await motosGravadas(tx, ['EN429PRECO2']), [{ chassi: 'EN429PRECO2' }])
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 3)
+    assert.deepEqual(await linhas(tx, sql`select valor, custo from pecas_catalogo where id = ${a.pecaId}`), [{ valor: '120.00', custo: '32.61' }])
+  })
+})

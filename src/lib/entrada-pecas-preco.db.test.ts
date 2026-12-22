@@ -1,6 +1,7 @@
 // Teste de banco: Postgres descartável, como src/lib/entrada-pecas-fiscal.db.test.ts.
 // Preço de venda editável na peça existente e custo só na nota de compra (#993): remessa (CFOP 910 ou 949) soma saldo e não
-// mexe no custo; preço só muda quando a linha o manda; peça de outra Conta não se toca.
+// mexe no custo; preço só muda quando a linha o manda, e só quem tem o lápis (admin_geral, admin_socio, admin_rede) o manda;
+// peça de outra Conta não se toca.
 // As linhas saem do caminho da tela (leitor do XML → conferência → gravação), com notas sintéticas.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,12 +24,14 @@ let db: Db['db']
 let entrada: typeof import('@/lib/entrada-pecas')
 let catalogo: typeof import('@/lib/pecas-da-conta')
 let saldos: typeof import('@/lib/estoque-pecas-loja')
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   entrada = await import('@/lib/entrada-pecas')
   catalogo = await import('@/lib/pecas-da-conta')
   saldos = await import('@/lib/estoque-pecas-loja')
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
 })
 
 after(async () => {
@@ -50,7 +53,12 @@ async function semearConta(tx: Tx, nome: string, cnpj: string) {
   const peca = await catalogo.inserirPeca(tx, base.contaId, { nome: 'Peça da loja ' + nome, valor: 90 })
   const outra = await catalogo.inserirPeca(tx, base.contaId, { nome: 'Outra peça da loja ' + nome, valor: 60 })
   const usuario = { id: auxId, papel: 'aux_adm', lojaId: base.lojaId, gruposAcesso: null, contaId: base.contaId }
-  return { contaId: base.contaId, lojaId: base.lojaId, usuario, pecaId: peca.id, outraId: outra.id }
+  // Quem tem o lápis (podeEditarLapis): o sócio, e o admin_rede como a sessão o entrega (usuarioDaRede o vira admin_socio).
+  const socioId = await semearUsuario(tx, base, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio', semLoja: true, comGrupo: true })
+  const redeId = await semearUsuario(tx, base, { papel: 'admin_rede', rotulo: 'rede', nomeDoUsuario: 'Rede', semLoja: true, comGrupo: true })
+  const socio = { id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId }
+  const rede = { id: redeId, ...usuarioDaRede({ papel: 'admin_rede', lojaId: null, contaId: base.contaId, gruposAcesso: [base.grupoId], gruposAprovacao: [] }, [], null) }
+  return { contaId: base.contaId, lojaId: base.lojaId, usuario, socio, rede, pecaId: peca.id, outraId: outra.id }
 }
 
 let proximaChave = 0
@@ -68,19 +76,21 @@ function linhasDoXml(xml: string, pecaIds: string[], precoPeca: (string | undefi
   return paraGravacao(itens.map((item, i) => ({ ...linhaInicial(item, pecaIds[i], pecas), ...(precoPeca[i] ? { precoPeca: precoPeca[i] } : {}) })))
 }
 
-const entrar = (tx: Tx, c: Conta, l: ReturnType<typeof linhasDoXml>) =>
-  entrada.gravarEntradaPecas(tx, { lojaId: c.lojaId, usuario: c.usuario, nota: nota(), linhas: l })
+// `quem`: o usuário que registra; sem ele, o aux_adm da Conta (quem opera a Entrada), que não tem o lápis.
+type Quem = Parameters<typeof import('@/lib/entrada-pecas')['gravarEntradaPecas']>[1]['usuario']
+const entrar = (tx: Tx, c: Conta, l: ReturnType<typeof linhasDoXml>, quem: Quem = c.usuario) =>
+  entrada.gravarEntradaPecas(tx, { lojaId: c.lojaId, usuario: quem, nota: nota(), linhas: l })
 
 const peca = async (tx: Tx, id: string) => {
   const [p] = await linhas(tx, sql`select valor, custo from pecas_catalogo where id = ${id}`)
   return { valor: Number(p.valor), custo: p.custo === null ? null : Number(p.custo) }
 }
 
-test('peça existente: o preço digitado na entrada é gravado junto do custo da nota de compra, e o saldo soma', async () => {
+test('peça existente, quem tem o lápis: o preço digitado na entrada é gravado junto do custo da nota de compra, e o saldo soma', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
     // P-300 (CFOP 6102, R$ 99,00 na nota) na peça de R$ 90; P-400 (R$ 16,80) na outra, sem mexer no preço de R$ 60.
-    await entrar(tx, a, linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId], ['129.90']))
+    await entrar(tx, a, linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId], ['129.90']), a.socio)
 
     assert.deepEqual(await peca(tx, a.pecaId), { valor: 129.9, custo: 99 })
     assert.deepEqual(await peca(tx, a.outraId), { valor: 60, custo: 16.8 })
@@ -100,7 +110,7 @@ test('linha sem `valor` não mexe no preço da peça, nem pisa um ajuste feito p
   })
 })
 
-test('pedido forjado com preço zero, negativo, não numérico ou infinito: recusa a nota inteira, sem gravar nada', async () => {
+test('pedido forjado, de quem tem o lápis, com preço zero, negativo, não numérico ou infinito: recusa a nota inteira, sem gravar nada', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
     const [boa, outra] = linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId])
@@ -108,7 +118,7 @@ test('pedido forjado com preço zero, negativo, não numérico ou infinito: recu
       const chave = nota()
       await assert.rejects(
         tx.transaction(t => entrada.gravarEntradaPecas(t, {
-          lojaId: a.lojaId, usuario: a.usuario, nota: chave,
+          lojaId: a.lojaId, usuario: a.socio, nota: chave,
           linhas: [boa, { ...outra, valor } as unknown as typeof outra],
         })),
         (erro: unknown) => erro instanceof entrada.EntradaPecasRecusada && /preço de venda precisa ser maior que zero/.test(erro.message),
@@ -159,7 +169,7 @@ test('remessa com preço alterado grava o preço e continua sem mexer no custo',
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
     await tx.execute(sql`update pecas_catalogo set custo = 30 where id = ${a.pecaId}`)
-    await entrar(tx, a, linhasDoXml(NOTA_PECAS_REMESSA, [a.pecaId, a.outraId], ['150.00']))
+    await entrar(tx, a, linhasDoXml(NOTA_PECAS_REMESSA, [a.pecaId, a.outraId], ['150.00']), a.socio)
 
     assert.deepEqual(await peca(tx, a.pecaId), { valor: 150, custo: 30 })
     assert.deepEqual(await peca(tx, a.outraId), { valor: 60, custo: null })
@@ -225,7 +235,7 @@ test('a planilha segue com o custo da planilha mesmo com um CFOP de remessa forj
     const a = await semearConta(tx, 'A', '11111111000191')
     const item = { codigo: 'PL-1', nomeXml: 'ITEM DA PLANILHA', quantidade: 3, custoUnitario: 20, cfop: '6910' }
     await entrada.gravarEntradaPlanilhaPecas(tx, {
-      lojaId: a.lojaId, usuario: a.usuario, fornecedorCnpj: null,
+      lojaId: a.lojaId, usuario: a.socio, fornecedorCnpj: null,
       linhas: [{ ...item, pecaId: a.pecaId, valor: 120 }, { ...item, codigo: 'PL-2', pecaId: a.outraId }],
     })
 
@@ -243,12 +253,110 @@ test('peça da Conta B com preço e campos a mais: "peça não encontrada", e a 
     const chave = nota()
     await assert.rejects(
       tx.transaction(t => entrada.gravarEntradaPecas(t, {
-        lojaId: a.lojaId, usuario: a.usuario, nota: chave, linhas: [{ ...linha, contaId: b.contaId } as unknown as typeof linha],
+        lojaId: a.lojaId, usuario: a.socio, nota: chave, linhas: [{ ...linha, contaId: b.contaId } as unknown as typeof linha],
       })),
       (erro: unknown) => erro instanceof entrada.EntradaPecasRecusada && /peça não encontrada/.test(erro.message),
     )
 
     assert.deepEqual(await peca(tx, b.pecaId), { valor: 90, custo: null })
     assert.deepEqual(await linhas(tx, sql`select 1 from notas_entrada where chave_acesso = ${chave.chaveAcesso}`), [])
+  })
+})
+
+// Preço de venda da peça existente é da administração (decisão do Luis, 22/12): quem só registra a entrada (aux_adm) manda
+// a nota sem `valor`; com `valor` o servidor recusa a nota inteira, pela nota por XML e pela planilha.
+const FRASE_SO_ADMIN = /só a administração muda o preço de venda/
+
+const nadaMudou = async (tx: Tx, c: Conta, chave?: string) => {
+  assert.deepEqual(await peca(tx, c.pecaId), { valor: 90, custo: null })
+  assert.deepEqual(await peca(tx, c.outraId), { valor: 60, custo: null })
+  assert.equal(await saldos.saldoNaLoja(tx, c.pecaId, c.lojaId), 0)
+  assert.equal(await saldos.saldoNaLoja(tx, c.outraId, c.lojaId), 0)
+  if (chave) assert.deepEqual(await linhas(tx, sql`select 1 from notas_entrada where chave_acesso = ${chave}`), [])
+}
+
+test('aux_adm com `valor` numa peça existente pela nota: recusa a nota inteira, e preço, custo e saldo ficam como estavam', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const [primeira, segunda] = linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId])
+    // Preço novo, o mesmo preço da peça, e o que o JSON do navegador também carrega: nenhum passa.
+    for (const valor of [129.9, 90, 0, -1, 'abc', null]) {
+      const chave = nota()
+      await assert.rejects(
+        tx.transaction(t => entrada.gravarEntradaPecas(t, {
+          lojaId: a.lojaId, usuario: a.usuario, nota: chave, linhas: [primeira, { ...segunda, valor } as unknown as typeof segunda],
+        })),
+        (erro: unknown) => erro instanceof entrada.EntradaPecasRecusada && FRASE_SO_ADMIN.test(erro.message) && erro.message.includes(segunda.nomeXml),
+        `valor ${String(valor)}`,
+      )
+      await nadaMudou(tx, a, chave.chaveAcesso)
+    }
+  })
+})
+
+test('aux_adm com `valor` numa peça existente pela planilha: recusa a planilha inteira, sem gravar nada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const item = { codigo: 'PL-1', nomeXml: 'ITEM DA PLANILHA', quantidade: 3, custoUnitario: 20, cfop: '' }
+    for (const valor of [120, 90, null]) {
+      await assert.rejects(
+        tx.transaction(t => entrada.gravarEntradaPlanilhaPecas(t, {
+          lojaId: a.lojaId, usuario: a.usuario, fornecedorCnpj: null,
+          linhas: [{ ...item, codigo: 'PL-2', pecaId: a.outraId }, { ...item, pecaId: a.pecaId, valor } as unknown as typeof item & { pecaId: string }],
+        })),
+        (erro: unknown) => erro instanceof entrada.EntradaPecasRecusada && FRASE_SO_ADMIN.test(erro.message),
+        `valor ${String(valor)}`,
+      )
+      await nadaMudou(tx, a)
+      assert.deepEqual(await linhas(tx, sql`select 1 from notas_entrada where conta_id = ${a.contaId} and origem = 'planilha'`), [])
+    }
+  })
+})
+
+test('aux_adm sem `valor`: a nota entra, o custo da nota de compra e o saldo como sempre, e o preço da peça não muda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    await entrar(tx, a, linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId]))
+
+    assert.deepEqual(await peca(tx, a.pecaId), { valor: 90, custo: 99 })
+    assert.deepEqual(await peca(tx, a.outraId), { valor: 60, custo: 16.8 })
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 1)
+    assert.equal(await saldos.saldoNaLoja(tx, a.outraId, a.lojaId), 1)
+  })
+})
+
+test('aux_adm com peça nova e preço, junto de uma peça existente sem `valor`: a nota entra, e a nova nasce com o preço digitado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const itens = extrairItensDePeca(NOTA_PECAS_SEM_CEST)
+    const pecas = [{ id: a.pecaId, nome: 'A', valor: '90.00' }]
+    const [existente, nova] = paraGravacao([
+      linhaInicial(itens[0], a.pecaId, pecas),
+      { ...linhaInicial(itens[1], null, []), preco: '77.00' },
+    ])
+    await entrar(tx, a, [existente, nova])
+
+    assert.deepEqual(await peca(tx, a.pecaId), { valor: 90, custo: 99 })
+    const [criada] = await linhas(tx, sql`select id, valor, custo from pecas_catalogo where conta_id = ${a.contaId} and nome = ${itens[1].nomeLegivel}`)
+    assert.deepEqual([Number(criada.valor), Number(criada.custo)], [77, 16.8])
+    assert.equal(await saldos.saldoNaLoja(tx, criada.id, a.lojaId), 1)
+  })
+})
+
+test('admin_socio e admin_rede (como a sessão o entrega) gravam o `valor` da peça existente, pela nota e pela planilha', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    assert.equal(a.rede.papel, 'admin_socio') // usuarioDaRede: o admin_rede opera como admin_socio
+    for (const [quem, preco] of [[a.socio, '101.00'], [a.rede, '102.00']] as const) {
+      await entrar(tx, a, linhasDoXml(NOTA_PECAS_SEM_CEST, [a.pecaId, a.outraId], [preco]), quem)
+      assert.equal((await peca(tx, a.pecaId)).valor, Number(preco), quem.papel)
+    }
+    for (const [quem, valor] of [[a.socio, 111], [a.rede, 112]] as const) {
+      await entrada.gravarEntradaPlanilhaPecas(tx, {
+        lojaId: a.lojaId, usuario: quem, fornecedorCnpj: null,
+        linhas: [{ codigo: 'PL-1', nomeXml: 'ITEM DA PLANILHA', quantidade: 1, custoUnitario: 20, pecaId: a.outraId, valor }],
+      })
+      assert.equal((await peca(tx, a.outraId)).valor, valor, quem.papel)
+    }
   })
 })
