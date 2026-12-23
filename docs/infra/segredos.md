@@ -18,7 +18,7 @@ Secrets do GitHub:
 | Secret | Para quê | Situação |
 |---|---|---|
 | `GITLEAKS_LICENSE` | job `gitleaks` do `ci.yml` (repo de organização exige licença). Também no cofre **Dependabot** (Settings → Secrets and variables → Dependabot): PR do Dependabot só lê esse cofre | Actions: 2026-10-05; Dependabot: 2026-10-07 |
-| `CLAUDE_CODE_OAUTH_TOKEN` | workflow `Revisão por IA` (`claude-code-review.yml`, fase 8, D19); ver nota abaixo. Fora do cofre Dependabot de propósito: a revisão pula PR do Dependabot | cadastrado em 2026-10-07 |
+| `CLAUDE_CODE_OAUTH_TOKEN` | workflow `Revisão por IA` (`claude-code-review.yml`, fase 8, D19); ver nota abaixo. Fora do cofre Dependabot de propósito: a revisão pula PR do Dependabot | cadastrado em 2026-10-07; token novo em 2026-12-22 |
 | `STAGING_DATABASE_URL` | job `aplicar-staging` do `migracoes.yml` (fase 9): Session pooler (5432) do `mova-staging`, igual ao `.env.local` | cadastrado em 2026-10-07 |
 | `SMOKE_SENHA` | workflow `Smoke do preview` (`smoke.yml`, fase 10): senha dos usuários sintéticos, igual à `SEED_SENHA` do staging | cadastrado em 2026-10-07 |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | `smoke.yml`: passa pela proteção da Vercel nos previews (Protection Bypass for Automation, nota "Smoke Playwright" no projeto). Revogar no painel ou pela API (`PATCH /v1/projects/<projeto>/protection-bypass` com `revoke`) | cadastrado em 2026-10-07 |
@@ -28,6 +28,12 @@ por 1 ano e consumindo a cota dela. Apagar o secret não invalida o token, e a d
 não mostra como revogá-lo. Como o `STAGING_DATABASE_URL`, quem tem push no repo consegue lê-lo
 por um PR de branch do próprio repo. `401 Invalid bearer token` no workflow quer dizer que o
 valor cadastrado não é aceito; recadastre colando o token numa linha só, sem espaços.
+O token também pode parar de valer antes do prazo: em 22/12/2026 o job passou a terminar em 2 s,
+sem custo e sem uso de modelo (`is_error: true`); a action esconde o motivo no log, porque o repo é
+público. Um token novo resolveu. Para recadastrar sem o valor passar pela tela nem por um chat:
+copie o token e rode `pbpaste | gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <dono>/<repo>`. O
+`gh secret set` sem entrada, rodado fora de um terminal interativo (pelo `!` do Claude Code, por
+exemplo), grava o secret **vazio**, e o job falha com "Environment variable validation failed".
 
 `SMOKE_SENHA` e `VERCEL_AUTOMATION_BYPASS_SECRET` têm o mesmo risco: o `smoke.yml` roda o código
 do commit do preview, então quem tem push no repo consegue lê-los. O `smoke.ts` só os manda para
