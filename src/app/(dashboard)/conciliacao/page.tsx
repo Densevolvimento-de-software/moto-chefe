@@ -7,7 +7,7 @@ import { eq, desc, and, gte } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { INICIO_CONCILIACAO } from '@/lib/conciliacao-periodo'
+import { inicioDaConciliacao } from '@/lib/conciliacao-periodo'
 import { cartaoPendente } from '@/lib/cartao-status'
 import { redirect } from 'next/navigation'
 import { UploadRelatorio } from './components/upload-relatorio'
@@ -35,10 +35,10 @@ export default async function ConciliacaoPage({
     // Estornada não é pendência; aparece só em "Todas".
     cartaoPendente
 
-  // Nada de antes do início do período de conciliação — ver INICIO_CONCILIACAO.
+  // Nada de antes do início da conciliação do grupo — ver inicioDaConciliacao.
   const doPeriodo = and(
     eq(conciliacoesCartao.grupoId, grupo.id),
-    gte(conciliacoesCartao.dataTransacao, INICIO_CONCILIACAO),
+    gte(conciliacoesCartao.dataTransacao, inicioDaConciliacao(grupo.inicioConciliacao).dia),
   )
 
   const whereClause = and(doPeriodo, filtroStatus)
