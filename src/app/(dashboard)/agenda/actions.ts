@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, lojaParaLancar, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { ehLojaCd } from '@/lib/loja-cd'
 import { db } from '@/lib/db'
 import { agendamentos, ordensServico, lojas } from '@/lib/db/schema'
@@ -38,12 +38,7 @@ async function criarAgendamento(input: CriarAgendamentoInput) {
   if (!(GESTORES as readonly string[]).includes(usuario.papel)) {
     throw new RecusaUsuario('Sem permissão para criar agendamentos')
   }
-  // Não-admins ficam restritos à própria loja — nunca usam input.lojaId
-  const isAdmin = ['admin_geral', 'admin_socio'].includes(usuario.papel)
-  const lojaId  = isAdmin ? input.lojaId : usuario.lojaId
-  if (!lojaId) throw new RecusaUsuario('Loja não identificada')
-  if (!(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
-  await exigirLojaQueLanca(lojaId)
+  const lojaId = await lojaParaLancar(usuario, input.lojaId, 'Loja não identificada')
   await conferirVinculosDaConta(lojaId, { mecanicoId: input.mecanicoId }, usuario.grupoLiberado)
 
   const [ag] = await db.insert(agendamentos).values({

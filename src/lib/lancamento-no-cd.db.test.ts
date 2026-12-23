@@ -322,8 +322,9 @@ for (const l of LANCAMENTOS) {
   }
 
   // Isolamento (CLAUDE.md): a frase do CD só chega a quem já provou que a loja é da sua Conta. Quem forja o CD (ou o registro dele) da
-  // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe. Quem só opera a própria loja (aux_adm) tem a
-  // loja do pedido ignorada em algumas actions: o que grava, grava na loja dele, igual ao que grava com o id inexistente.
+  // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe. Quem só opera a própria loja (aux_adm) manda
+  // uma loja que não é a dele: os lançamentos com loja no pedido a recusam (#1080); o que mesmo assim grava, grava na loja dele, igual
+  // ao que grava com o id inexistente.
   for (const quem of ['admin_socio', ...(l.comOCd?.length ? ['aux_adm'] : [])]) {
     test(`${l.rotulo}: ${quem} da Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado na Conta A`, async () => {
       const a = await novaConta()

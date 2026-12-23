@@ -4,6 +4,7 @@ import { grupos, lojas } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
 import { ehLojaCd, FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { FRASE_TELA_DE_OUTRA_LOJA, lojaEfetivaDoLancamento } from '@/lib/loja-do-lancamento'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 type Executor = Pick<typeof db, 'select'>
@@ -98,6 +99,16 @@ export async function lojaIdEhCd(lojaId: string, exec: Executor = db): Promise<b
 // e o acesso à loja: a frase do CD de outra Conta revelaria que o id existe.
 export async function exigirLojaQueLanca(lojaId: string, exec: Executor = db): Promise<void> {
   if (await lojaIdEhCd(lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+}
+
+// Loja em que um lançamento novo grava, a partir da que a tela mandou: a regra da loja, o acesso a ela e a trava do CD, nesta
+// ordem. Toda recusa volta à tela. `fraseSemLoja` é a de cada lançamento.
+export async function lojaParaLancar(usuario: UsuarioDeAcesso, lojaPedida: string | null | undefined, fraseSemLoja: string): Promise<string> {
+  const loja = lojaEfetivaDoLancamento(usuario, lojaPedida)
+  if ('recusa' in loja) throw new RecusaUsuario(loja.recusa === 'outra_loja' ? FRASE_TELA_DE_OUTRA_LOJA : fraseSemLoja)
+  if (!(await podeAgirNaLoja(usuario, loja.lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
+  await exigirLojaQueLanca(loja.lojaId)
+  return loja.lojaId
 }
 
 // Reservar, vender ou pedir venda de uma moto: como podeAgirNaLoja, mais a exceção
