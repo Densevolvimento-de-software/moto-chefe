@@ -475,6 +475,20 @@ test('caixa: sem mudar o nome os lançamentos ficam como estão, mesmo trocando 
   })
 })
 
+test('caixa: mudar nome e tipo juntos recusa o nome que já existe no tipo de antes, e os lançamentos ficam (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Colide A', '83400000015001')
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Sangria', tipo: 'saida' })
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Cofre', tipo: 'saida' })
+    await caixaDoGrupo(tx, a, 'CAT834 Sangria', 'saida')
+    await caixaDoGrupo(tx, a, 'CAT834 Cofre', 'saida')
+
+    await assert.rejects(admin.editarCategoriaCaixa(tx, a.grupoId, await idCaixa(tx, a.grupoId, 'CAT834 Sangria', 'saida'), { nome: 'cat834 cofre', tipo: 'entrada' }), REPETIDA)
+
+    assert.deepEqual(await noCaixa(tx, a), ['saida:CAT834 Cofre', 'saida:CAT834 Sangria'])
+  })
+})
+
 const falhaForcada = (e: unknown) => (e as { cause?: { message?: string } }).cause?.message === MENSAGEM_DA_FALHA
 
 // Sem transação de quem chama (`db`): a atomicidade é da própria função.

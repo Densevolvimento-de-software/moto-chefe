@@ -150,6 +150,8 @@ export async function editarCategoriaCaixa(exec: ComTransacao, grupoId: string, 
     const antiga = exigirEncontrada(await tx.select({ nome: categoriasCaixa.nome, tipo: categoriasCaixa.tipo })
       .from(categoriasCaixa).where(daCaixaNoGrupo(grupoId, id)).for('update'))
     await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, valores.tipo, id)
+    // Os lançamentos do tipo de antes vão levar o nome novo: se outra categoria já o usa nesse tipo, os dois históricos se misturariam.
+    if (antiga.nome !== valores.nome) await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, antiga.tipo, id)
     await tx.update(categoriasCaixa).set(valores).where(daCaixaNoGrupo(grupoId, id))
     if (antiga.nome === valores.nome) return
     // Com o tipo de antes: é o que os lançamentos gravados usam, mesmo que a edição troque o tipo.
