@@ -2,9 +2,9 @@
 -- descartável do job `validar` (.github/workflows/migracoes.yml). Nunca rode isto num
 -- projeto Supabase, que já tem tudo abaixo de verdade.
 --
--- Só o que o baseline usa: os papéis do Supabase (policies `TO authenticated`) e
--- `auth.uid()` (funções de permissão). Migração nova que mexa em `storage.*` ou em
--- tabelas do `auth` falha no CI até este arquivo ganhar o stub correspondente.
+-- Só o que o baseline e o app usam: os papéis do Supabase (policies `TO authenticated`),
+-- `auth.uid()` (funções de permissão) e `auth.users`. Migração nova que mexa em `storage.*`
+-- ou em tabelas do `auth` falha no CI até este arquivo ganhar o stub correspondente.
 
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
@@ -27,6 +27,15 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
     nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
   )::uuid
 $$;
+
+-- Só as colunas que o app lê ou grava (login em admin/usuarios, data de cadastro nos comunicados).
+CREATE TABLE auth.users (
+  id                 uuid PRIMARY KEY,
+  email              text,
+  email_confirmed_at timestamptz,
+  created_at         timestamptz,
+  updated_at         timestamptz
+);
 
 -- Só as colunas que as migrações usam ao criar bucket (INSERT INTO storage.buckets ...).
 CREATE SCHEMA storage;

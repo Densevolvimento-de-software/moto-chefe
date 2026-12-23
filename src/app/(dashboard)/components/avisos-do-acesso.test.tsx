@@ -1,5 +1,6 @@
 // Janelas que aparecem ao entrar (#883): Novidades da versão antes dos comunicados, nunca as duas
-// juntas, e só saem pelo botão. A action do comunicado é a fronteira de fora; o resto roda de verdade.
+// juntas, e só saem pelos botões. Com 2 ou mais comunicados na fila há o "Marcar todos como lidos" (#1052).
+// As actions de comunicado são a fronteira de fora; o resto roda de verdade.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
@@ -12,16 +13,25 @@ const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 const marcarComoLido = mock.fn(async (_id: string) => undefined)
-mock.module('../admin/comunicados/actions', { namedExports: { marcarComoLidoAction: (id: string) => marcarComoLido(id) } })
+const marcarTodos = mock.fn(async (_ids: string[]) => undefined)
+mock.module('../admin/comunicados/actions', {
+  namedExports: {
+    marcarComoLidoAction: (id: string) => marcarComoLido(id),
+    marcarTodosComoLidosAction: (ids: string[]) => marcarTodos(ids),
+  },
+})
 
 const COMUNICADOS = [
   { id: 'c1', titulo: 'Reunião de sexta', conteudo: 'Às 9h na loja.' },
   { id: 'c2', titulo: 'Inventário', conteudo: 'Conferir o estoque.' },
 ]
+const TRES = [...COMUNICADOS, { id: 'c3', titulo: 'Uniforme', conteudo: 'Usar a camisa nova.' }]
+const MARCAR_TODOS = 'Marcar todos como lidos'
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   marcarComoLido.mock.resetCalls()
+  marcarTodos.mock.resetCalls()
   for (const desmontar of montados.splice(0)) await desmontar()
   for (const nome of Object.keys(cookiesDoNavegador())) document.cookie = `${nome}=; path=/; max-age=0`
 })
@@ -38,6 +48,11 @@ const NOVIDADE: NovidadeDaVersao = {
 }
 
 const janelasAbertas = () => document.querySelectorAll('[data-slot="dialog-content"]').length
+const botoes = () => [...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-content"] button')]
+const rotulos = () => botoes().map(b => b.textContent)
+const desabilitados = () => botoes().map(b => b.disabled)
+const alerta = () => document.querySelector('[role="alert"]')?.textContent ?? null
+const filasEnviadas = () => marcarTodos.mock.calls.map(c => c.arguments[0])
 
 /** O que o navegador dispara num clique no fundo escuro, fora da janela. */
 async function clicarFora(act: (f: () => Promise<void>) => Promise<void>) {
@@ -51,9 +66,9 @@ async function clicarFora(act: (f: () => Promise<void>) => Promise<void>) {
   })
 }
 
-async function montarComunicados() {
+async function montarComunicados(comunicados = COMUNICADOS) {
   const { ComunicadoModal } = await import('./comunicado-modal')
-  const t = await montarDialogo(ComunicadoModal, { comunicados: COMUNICADOS })
+  const t = await montarDialogo(ComunicadoModal, { comunicados })
   montados.push(t.desmontar)
   return t
 }
@@ -102,6 +117,116 @@ test('comunicado: LIDO no 2º, com a lista recarregada vazia, fecha a janela sem
   assert.deepEqual(marcarComoLido.mock.calls.map(c => c.arguments[0]), ['c1', 'c2'])
 })
 
+test('comunicado: com 2 ou mais na fila, o botão de marcar todos vem antes do LIDO', async () => {
+  await montarComunicados(TRES)
+  assert.deepEqual(rotulos(), [MARCAR_TODOS, 'LIDO'])
+  assert.match(textoDaTela(), /1 de 3/)
+})
+
+test('comunicado: com 2 na fila já há o botão de marcar todos', async () => {
+  await montarComunicados()
+  assert.deepEqual(rotulos(), [MARCAR_TODOS, 'LIDO'])
+})
+
+test('comunicado: com um só na fila, só o LIDO, sem contador', async () => {
+  await montarComunicados([COMUNICADOS[0]])
+  assert.deepEqual(rotulos(), ['LIDO'])
+  assert.doesNotMatch(textoDaTela(), /1 de 1/)
+})
+
+test('comunicado: marcar todos envia a fila inteira numa chamada, sem passar pelo LIDO, e fecha', async () => {
+  const t = await montarComunicados(TRES)
+  await t.clique(MARCAR_TODOS)
+  assert.deepEqual(filasEnviadas(), [['c1', 'c2', 'c3']])
+  assert.equal(marcarComoLido.mock.callCount(), 0)
+  assert.equal(janelasAbertas(), 0)
+})
+
+test('comunicado: depois de um LIDO, marcar todos envia a fila da janela e fecha', async () => {
+  const t = await montarComunicados(TRES)
+  await t.clique('LIDO')
+  await t.redesenhar({ comunicados: TRES.slice(1) })
+  await t.clique(MARCAR_TODOS)
+  assert.deepEqual(filasEnviadas(), [['c1', 'c2', 'c3']])
+  assert.equal(janelasAbertas(), 0)
+})
+
+test('comunicado: o publicado com a janela aberta fica fora do marcar todos', async () => {
+  const t = await montarComunicados(TRES)
+  await t.redesenhar({ comunicados: [...TRES, { id: 'c4', titulo: 'Chegou depois', conteudo: 'Novo.' }] })
+  await t.clique(MARCAR_TODOS)
+  assert.deepEqual(filasEnviadas(), [['c1', 'c2', 'c3']])
+})
+
+test('comunicado: gravando todos, os dois botões ficam desabilitados, o LIDO mantém o texto e Esc não fecha', async () => {
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarTodos.mock.mockImplementationOnce(() => gravacao.promise)
+  const t = await montarComunicados(TRES)
+  await t.clique(MARCAR_TODOS)
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.deepEqual(rotulos(), ['Marcando todos...', 'LIDO'])
+  assert.deepEqual(desabilitados(), [true, true])
+  assert.equal(janelasAbertas(), 1)
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
+  assert.equal(janelasAbertas(), 0)
+})
+
+test('comunicado: gravando o LIDO, os dois botões ficam desabilitados e o de marcar todos mantém o texto', async () => {
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarComoLido.mock.mockImplementationOnce(() => gravacao.promise)
+  const t = await montarComunicados(TRES)
+  await t.clique('LIDO')
+  assert.deepEqual(rotulos(), [MARCAR_TODOS, 'Registrando...'])
+  assert.deepEqual(desabilitados(), [true, true])
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
+  assert.deepEqual(desabilitados(), [false, false])
+})
+
+test('comunicado: falha ao marcar todos mantém a janela com a frase fixa e deixa tentar de novo', async () => {
+  marcarTodos.mock.mockImplementationOnce(async () => { throw new Error('detalhe do servidor') })
+  const t = await montarComunicados(TRES)
+  await t.clique(MARCAR_TODOS)
+  assert.equal(janelasAbertas(), 1)
+  assert.equal(alerta(), 'Não foi possível marcar todos. Tente de novo.')
+  assert.doesNotMatch(textoDaTela(), /detalhe do servidor/)
+  assert.deepEqual(rotulos(), [MARCAR_TODOS, 'LIDO'])
+  assert.deepEqual(desabilitados(), [false, false])
+
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarTodos.mock.mockImplementationOnce(() => gravacao.promise)
+  await t.clique(MARCAR_TODOS)
+  assert.equal(alerta(), null)
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
+  assert.equal(janelasAbertas(), 0)
+})
+
+test('comunicado: falha no LIDO mantém o mesmo comunicado, mostra o erro e deixa tentar de novo', async () => {
+  marcarComoLido.mock.mockImplementationOnce(async () => { throw new Error('detalhe do servidor') })
+  const t = await montarComunicados(TRES)
+  await t.clique('LIDO')
+  assert.equal(alerta(), 'Não foi possível marcar como lido. Tente de novo.')
+  assert.match(textoDaTela(), /1 de 3/)
+  assert.deepEqual(desabilitados(), [false, false])
+  await t.clique('LIDO')
+  assert.equal(alerta(), null)
+  assert.match(textoDaTela(), /2 de 3/)
+})
+test('comunicado: o LIDO depois da falha tira a frase e passa ao próximo', async () => {
+  marcarTodos.mock.mockImplementationOnce(async () => { throw new Error('falhou') })
+  const t = await montarComunicados(TRES)
+  await t.clique(MARCAR_TODOS)
+  await t.clique('LIDO')
+  assert.equal(alerta(), null)
+  assert.match(textoDaTela(), /2 de 3/)
+})
+
+// O botão de marcar todos é o 1º da janela: com o foco padrão, um Enter ao abrir o acionaria.
+test('comunicado: com os dois botões, a janela abre com o foco no LIDO', async () => {
+  const t = await montarComunicados(TRES)
+  await t.act(async () => { await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.equal(document.activeElement?.textContent, 'LIDO')
+})
+
 async function montarAvisos(novidade: NovidadeDaVersao | null, usuarioId = 'pessoa-a') {
   const { AvisosDoAcesso } = await import('./avisos-do-acesso')
   const t = await montarDialogo(AvisosDoAcesso, { novidade, usuarioId, comunicados: COMUNICADOS })
@@ -120,6 +245,11 @@ test('novidade vem antes dos comunicados, sozinha, com versão, data, seções e
   assert.match(texto, /Janela de novidades/)
   assert.match(texto, /Voltou a achar pelo CPF\./)
   assert.doesNotMatch(texto, /Reunião de sexta/)
+})
+
+test('novidade: um botão só, o Entendi', async () => {
+  await montarAvisos(NOVIDADE)
+  assert.deepEqual(rotulos(), ['Entendi'])
 })
 
 test('seção sem item não aparece', async () => {

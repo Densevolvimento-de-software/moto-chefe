@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { marcarComoLidoAction } from '@/app/(dashboard)/admin/comunicados/actions'
+import { marcarComoLidoAction, marcarTodosComoLidosAction } from '@/app/(dashboard)/admin/comunicados/actions'
 import { JanelaDeAviso } from './janela-de-aviso'
 
 export type Comunicado = { id: string; titulo: string; conteudo: string }
@@ -11,30 +11,56 @@ export function ComunicadoModal({ comunicados }: { comunicados: Comunicado[] }) 
   const [fila] = useState(comunicados)
   const [indice, setIndice] = useState(0)
   const [aberto, setAberto] = useState(fila.length > 0)
-  const [loading, setLoading] = useState(false)
+  const [gravando, setGravando] = useState<'atual' | 'todos' | null>(null)
+  const [erro, setErro] = useState<string>()
 
   if (!aberto || fila.length === 0) return null
 
   const atual = fila[indice]
+  const haVarios = fila.length > 1
 
   async function handleLido() {
-    setLoading(true)
-    await marcarComoLidoAction(atual.id)
-    if (indice + 1 < fila.length) {
-      setIndice(i => i + 1)
-    } else {
-      setAberto(false)
+    setErro(undefined)
+    setGravando('atual')
+    try {
+      await marcarComoLidoAction(atual.id)
+      if (indice + 1 < fila.length) {
+        setIndice(i => i + 1)
+      } else {
+        setAberto(false)
+      }
+    } catch {
+      setErro('Não foi possível marcar como lido. Tente de novo.')
     }
-    setLoading(false)
+    setGravando(null)
+  }
+
+  async function handleTodos() {
+    setErro(undefined)
+    setGravando('todos')
+    try {
+      await marcarTodosComoLidosAction(fila.map(c => c.id))
+      setAberto(false)
+    } catch {
+      setErro('Não foi possível marcar todos. Tente de novo.')
+    }
+    setGravando(null)
+  }
+
+  const botaoDeTodos = {
+    texto: gravando === 'todos' ? 'Marcando todos...' : 'Marcar todos como lidos',
+    aoClicar: handleTodos,
   }
 
   return (
     <JanelaDeAviso
       titulo={atual.titulo}
-      subtitulo={fila.length > 1 ? `${indice + 1} de ${fila.length}` : undefined}
-      textoDoBotao={loading ? 'Registrando...' : 'LIDO'}
-      ocupado={loading}
+      subtitulo={haVarios ? `${indice + 1} de ${fila.length}` : undefined}
+      textoDoBotao={gravando === 'atual' ? 'Registrando...' : 'LIDO'}
+      ocupado={gravando !== null}
       aoConfirmar={handleLido}
+      botaoSecundario={haVarios ? botaoDeTodos : undefined}
+      erro={erro}
     >
       <div className="whitespace-pre-wrap">{atual.conteudo}</div>
     </JanelaDeAviso>
