@@ -284,7 +284,7 @@ export function somarDespesas(
   // tem favorecido nem histórico de extrato, só a categoria diz o que é.
   const caixaFora = config.categoriasCaixaForaDoCalculo ?? new Set<string>()
   for (const c of caixa) {
-    if (caixaFora.has(c.categoria)) {
+    if (temCategoria(caixaFora, c.categoria)) {
       registrarFora('caixa_nao_despesa', c.categoria, valorDespesa(c.valor))
       continue
     }

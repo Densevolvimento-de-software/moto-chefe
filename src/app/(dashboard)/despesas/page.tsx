@@ -8,6 +8,7 @@ import { criarMedidor } from '@/lib/db-diag'
 import { beneficiariosDespesa } from '@/lib/db/schema'
 import { categoriasCaixaDoGrupo, categoriasDespesaDoGrupo } from '@/lib/categorias-do-grupo'
 import { eq, and, asc } from 'drizzle-orm'
+import { temCategoria } from '@/lib/despesas-operacionais'
 import { redirect } from 'next/navigation'
 import { ResumoFaixa } from '@/components/resumo-faixa'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -104,6 +105,10 @@ export default async function DespesasPage({
   // chamada "Despesas Operacionais".
   const categoriasNaoOperacionais = new Set(categoriasDespesaGrupo.filter(c => !c.contaComoDespesa).map(c => c.nome))
   const categoriasCaixaNaoOperacionais = new Set(categoriasCaixaGrupo.filter(c => !c.contaComoDespesa).map(c => c.nome))
+  // Categoria vazia conta como operacional: ainda não se sabe o que é, e assumir que não é despesa esconderia
+  // gasto de verdade do fechamento. O nome compara sem caixa e sem espaço nas pontas, como no DRE (#1085).
+  const ehOperacional = (categoria: string | null, naoOperacionais: Set<string>) =>
+    !categoria || !temCategoria(naoOperacionais, categoria)
 
   // A aba Lançamentos passou a ser a soma de duas origens: o que foi lançado à mão
   // aqui e o dinheiro que saiu do caixa das lojas. O que veio do banco fica na aba
@@ -122,6 +127,7 @@ export default async function DespesasPage({
       banco: r.banco,
       usuarioNome: r.usuarioNome,
       origem: 'manual' as const,
+      operacional: ehOperacional(r.categoria, categoriasNaoOperacionais),
     })),
     ...saidasCaixa.map(c => ({
       id: c.id,
@@ -140,21 +146,13 @@ export default async function DespesasPage({
       banco: 'Caixa da loja',
       usuarioNome: c.usuarioNome,
       origem: 'caixa' as const,
+      // Cada origem tem o seu conjunto de categorias: "Depósito" só existe no caixa.
+      operacional: ehOperacional(c.categoria, categoriasCaixaNaoOperacionais),
     })),
   ].sort((a, b) => b.data.localeCompare(a.data))
 
-  // Categoria vazia conta como operacional: ainda não se sabe o que é, e assumir
-  // que não é despesa esconderia gasto de verdade do fechamento. Cada origem tem
-  // seu próprio conjunto de categorias — "Depósito" só existe no caixa.
-  const ehOperacional = (r: DespesaRow) => {
-    if (!r.categoria) return true
-    return r.origem === 'caixa'
-      ? !categoriasCaixaNaoOperacionais.has(r.categoria)
-      : !categoriasNaoOperacionais.has(r.categoria)
-  }
-
-  const rowsOperacionais    = rows.filter(ehOperacional)
-  const rowsNaoOperacionais = rows.filter(r => !ehOperacional(r))
+  const rowsOperacionais    = rows.filter(r => r.operacional)
+  const rowsNaoOperacionais = rows.filter(r => !r.operacional)
 
   const soma = (lista: DespesaRow[]) => lista.reduce((s, r) => s + Math.abs(Number(r.valor)), 0)
   const totalGeral          = soma(rowsOperacionais)
@@ -170,9 +168,8 @@ export default async function DespesasPage({
   const slojaId = params.sloja ?? ''
   const stipo = params.stipo ?? ''
 
-  // A saída do banco usa as categorias de despesa, não as do caixa. Sem categoria
-  // conta como operacional: ainda não se sabe o que é.
-  const saidaEhOperacional = (categoria: string | null) => !categoria || !categoriasNaoOperacionais.has(categoria)
+  // A saída do banco usa as categorias de despesa, não as do caixa.
+  const saidaEhOperacional = (categoria: string | null) => ehOperacional(categoria, categoriasNaoOperacionais)
 
   const saidasFiltradas = saidas.filter(l =>
     (!scat || l.categoria === scat) &&
