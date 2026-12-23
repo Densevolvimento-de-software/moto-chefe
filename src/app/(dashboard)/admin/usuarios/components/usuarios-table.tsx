@@ -51,8 +51,6 @@ type Usuario = {
   cargoId: string | null
   contaId: string | null
   emiteNfSaida: boolean
-  /** O grupo da loja do usuário liberou a permissão de NF de saída (ADR-0024). */
-  nfSaidaLiberada: boolean
 }
 
 type DadosForm = {
@@ -314,8 +312,8 @@ function FormUsuario({
               </select>
             </div>
           )}
-          {/* Pelo papel gravado: é ele que a action confere; a função trocada no formulário ainda não vale. */}
-          {podeReceberPermissaoNfSaida(inicial?.papel ?? '') && inicial?.nfSaidaLiberada && (
+          {/* Pelo papel e pela loja gravados: são eles que a action confere; a troca feita no formulário ainda não vale. */}
+          {podeReceberPermissaoNfSaida(inicial?.papel ?? '') && !!inicial?.lojaId && (
             <div className="sm:col-span-2">
               {caixa(emiteNf, alternarNfSaida, 'Pode emitir a NF de saída', enviandoNf, {
                 descricao: 'Conclui a venda e emite a NF, como a administração da loja. Cancelar, carta de correção e inutilizar continuam com a administração.',

@@ -31,4 +31,4 @@ A página diz que "os status são os mesmos independentemente do tipo de nota fi
 
 - `src/lib/notagateway/status.ts`: a classificação é por exclusão. `STATUS_FINAIS` lista só os finais (`Negada`, `Denegada`, `Cancelada`, `Descartada`, `Autorizada`, `CancelamentoNegado`); qualquer outro status, inclusive um intermediário da API, segura a venda (#80). Os 13 nomes oficiais não estão escritos na lista, de propósito.
 - `src/lib/notagateway/client.ts`: a chamada à consulta e o mapeamento de `linkDanfe`.
-- `src/app/(dashboard)/vendas/nfe-propria-actions.ts`: `consultarNfePropriaAction` e `notasDaVendaAction`. Desde a #535, o vendedor passa só nas vendas da loja dele, com a permissão ligada e a função liberada (`exigirPapelEmissao`, `exigirVendaDoVendedor`).
+- `src/app/(dashboard)/vendas/nfe-propria-actions.ts`: `consultarNfePropriaAction` e `notasDaVendaAction`. Desde a #535, o vendedor passa só nas vendas da loja dele, com a permissão ligada (`exigirPapelEmissao`, `exigirVendaDoVendedor`).

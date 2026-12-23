@@ -44,7 +44,6 @@ import { travaDoValorVenda, travaDoVendedorVenda } from '@/lib/valor-venda'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { pedidoDoUsuario } from '@/lib/pedido-do-usuario'
 import { podeEntrarNaConclusao, podeEfetivarPedido } from '@/lib/efetivar-pedido-permissao'
-import { lojasLiberadasParaConcluir } from '@/lib/nf-saida-vendedor-lista'
 import { daContaDo, motoDoUsuario, travarMotoNaLoja } from '@/lib/moto-do-usuario'
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
@@ -217,9 +216,7 @@ async function efetivarVenda(
   // grupo a origem tem de ser — e em qual grupo a aprovação é avaliada.
   const pedido = await pedidoDoUsuario(usuario, pedidoId)
   if (!pedido) throw new RecusaUsuario('Pedido não encontrado')
-  // Vendedor só conclui com a liberação do grupo da loja do pedido (#545), lida no banco.
-  const lojasLiberadas = await lojasLiberadasParaConcluir(usuario, [pedido.lojaId])
-  if (!podeEfetivarPedido(usuario, pedido.lojaId, lojasLiberadas)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
+  if (!podeEfetivarPedido(usuario, pedido.lojaId)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   const valorNum = parseFloat(valor)
   if (isNaN(valorNum) || valorNum <= 0) throw new RecusaUsuario('Valor inválido')

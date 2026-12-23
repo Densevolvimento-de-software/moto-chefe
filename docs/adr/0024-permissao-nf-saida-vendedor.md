@@ -55,6 +55,11 @@ papel principal, então um papel extra não dá a permissão.
 - Mover o grupo para outra Conta zera a permissão de NF de quem está nas lojas dele (#534; decisão do Luis, 04/12). O log do movimento (`grupo_movido_de_conta`) grava na Conta de destino, com a contagem `nfSaidaZeradas`; não há log por pessoa.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
 - O botão "Emitir NF" é decidido no servidor, por venda, e a action confere de novo.
+- Chave `nf_saida_vendedor` removida pela #1019 (dez/2026), ligada para todos desde 21/12: a permissão por pessoa vale em
+  todo grupo, e as frases acima sobre o grupo liberado ou desligado deixam de valer. Venda sem CNPJ emissor (moto de CD
+  fora do grupo de entrada): o vendedor com a permissão vê a NF e as notas dela como o admin; emitir segue recusado para
+  todos. Vendedor sem loja gravada não recebe a permissão: a tela esconde a caixa e a action recusa com "Escolha a loja
+  do usuário".
 
 ## Por quê
 
