@@ -186,6 +186,16 @@ test('depósito não é despesa — só muda o dinheiro de lugar', () => {
   assert.equal(r.foraDoCalculo.caixa_nao_despesa, 110667)
 })
 
+test('a categoria de caixa fora do cálculo vale com outra grafia (maiúsculas e espaços) (#1085)', () => {
+  const r = somarDespesas([], [], CONFIG_CAIXA, [
+    { valor: '100.00', categoria: ' DEPÓSITO ' },
+    { valor: '30.00', categoria: 'transferencia entre lojas' },
+    { valor: '51.00', categoria: 'Água' },
+  ])
+  assert.equal(r.total, 51)
+  assert.equal(r.foraDoCalculo.caixa_nao_despesa, 130)
+})
+
 test('transferência entre lojas pelo caixa também fica de fora', () => {
   const r = somarDespesas([], [], CONFIG_CAIXA, [
     { valor: '5000.00', categoria: 'Transferencia entre lojas' },

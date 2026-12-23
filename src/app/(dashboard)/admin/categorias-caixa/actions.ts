@@ -24,6 +24,8 @@ function revalidarCaixa() {
   revalidatePath('/admin/categorias-caixa')
   revalidatePath('/caixa')
   revalidatePath('/financeiro')
+  revalidatePath('/despesas')
+  revalidatePath('/admin/dre')
 }
 
 /**

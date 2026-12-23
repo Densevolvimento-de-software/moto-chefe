@@ -31,7 +31,7 @@ afterEach(async () => {
 const LOJAS = [{ id: 'loja-1', nome: 'Loja Centro' }, { id: 'loja-2', nome: 'Loja Norte' }]
 const DESPESA_DO_CD: DespesaRow = {
   id: 'd1', lojaId: 'cd-1', lojaNome: 'Depósito Central', categoria: 'Aluguel', beneficiario: null, descricao: null,
-  valor: '100.00', data: '2026-10-05', formaPagamento: 'PIX', banco: 'Itaú', usuarioNome: null, origem: 'manual',
+  valor: '100.00', data: '2026-10-05', formaPagamento: 'PIX', banco: 'Itaú', usuarioNome: null, origem: 'manual', operacional: true,
 }
 const DESPESA_DA_LOJA: DespesaRow = { ...DESPESA_DO_CD, lojaId: 'loja-1', lojaNome: 'Loja Centro' }
 

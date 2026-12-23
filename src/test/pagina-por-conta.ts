@@ -2,6 +2,7 @@ import { after, before, mock } from 'node:test'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { apagarContasSemeadas, semearContaBase, semearDoisCnpjs, semearUsuario, type Base } from '@/test/semear-conta'
+import { guardaCategorizaDespesa } from '@/lib/listas-do-cadastro'
 
 /**
  * Teste de banco de uma página (Server Component) renderizada na sessão de quem é de cada Conta.
@@ -26,6 +27,9 @@ export function paginaPorConta(prefixo: string) {
       getUsuarioLogado: async () => sessao,
       // Mesma regra de `temPapel` em auth.ts (o módulo inteiro está trocado): telas de estoque e dashboard a chamam.
       temPapel: (u: { papel: string; papeisExtras?: string[] | null }, papel: string) => u.papel === papel || (u.papeisExtras ?? []).includes(papel),
+      // Mesma regra de `podeCategorizarDespesaBanco` em auth.ts: a /despesas a chama.
+      podeCategorizarDespesaBanco: (u: { papel: string; categorizaDespesaBanco?: boolean | null }) =>
+        u.papel === 'admin_geral' || (guardaCategorizaDespesa(u.papel) && u.categorizaDespesaBanco === true),
     } }),
     mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoNoCookie ? { value: grupoNoCookie } : undefined) }) } }),
     mock.module('next/navigation', { namedExports: {

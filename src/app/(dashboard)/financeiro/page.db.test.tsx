@@ -164,3 +164,12 @@ test('a despesa de outra Conta não entra no rateio nem nos cartões, com e sem 
     assert.ok(!html.includes('Loja removida'), rotulo)
   }
 })
+
+test('o cartão de Compras soma a categoria escrita com outra grafia, na despesa e no extrato (#1085)', async () => {
+  const c = await cenario('H', { comCd: false, despesaNoCd: false })
+  await pagina.db().execute(sql`insert into categorias_despesa (grupo_id, nome, grupo_dre, conta_como_despesa) values (${c.base.grupoId}, 'COMPRA de motos', 'ocupacao', false)`)
+  await semearDespesa(pagina.db(), { grupoId: c.base.grupoId, usuarioId: c.usuarioId, categoria: 'COMPRA de motos', lojaId: c.base.lojaId, valor: '20.00', data: '2026-10-10' })
+  await semearSaidaDoExtrato(pagina.db(), { grupoId: c.base.grupoId, categoria: ' compra capacetes ', lojaId: c.base.lojaId, data: '2026-10-12' })
+
+  assert.equal(cartao(await abrir(c, 'compras-grafia'), COMPRAS), 'R$ 50,00')
+})
