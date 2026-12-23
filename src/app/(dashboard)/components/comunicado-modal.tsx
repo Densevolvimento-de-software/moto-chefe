@@ -22,11 +22,15 @@ export function ComunicadoModal({ comunicados }: { comunicados: Comunicado[] }) 
   async function handleLido() {
     setErro(undefined)
     setGravando('atual')
-    await marcarComoLidoAction(atual.id)
-    if (indice + 1 < fila.length) {
-      setIndice(i => i + 1)
-    } else {
-      setAberto(false)
+    try {
+      await marcarComoLidoAction(atual.id)
+      if (indice + 1 < fila.length) {
+        setIndice(i => i + 1)
+      } else {
+        setAberto(false)
+      }
+    } catch {
+      setErro('Não foi possível marcar como lido. Tente de novo.')
     }
     setGravando(null)
   }

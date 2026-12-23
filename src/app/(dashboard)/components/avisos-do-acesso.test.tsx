@@ -200,6 +200,17 @@ test('comunicado: falha ao marcar todos mantém a janela com a frase fixa e deix
   assert.equal(janelasAbertas(), 0)
 })
 
+test('comunicado: falha no LIDO mantém o mesmo comunicado, mostra o erro e deixa tentar de novo', async () => {
+  marcarComoLido.mock.mockImplementationOnce(async () => { throw new Error('detalhe do servidor') })
+  const t = await montarComunicados(TRES)
+  await t.clique('LIDO')
+  assert.equal(alerta(), 'Não foi possível marcar como lido. Tente de novo.')
+  assert.match(textoDaTela(), /1 de 3/)
+  assert.deepEqual(desabilitados(), [false, false])
+  await t.clique('LIDO')
+  assert.equal(alerta(), null)
+  assert.match(textoDaTela(), /2 de 3/)
+})
 test('comunicado: o LIDO depois da falha tira a frase e passa ao próximo', async () => {
   marcarTodos.mock.mockImplementationOnce(async () => { throw new Error('falhou') })
   const t = await montarComunicados(TRES)
