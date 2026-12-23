@@ -4,6 +4,7 @@ import { comunicados, comunicadosLidos } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
+import { ehUuid } from '@/lib/uuid'
 import { revalidatePath } from 'next/cache'
 
 // Data do comunicado: a de postagem; sem ela, a de criação.
@@ -98,15 +99,15 @@ export async function excluirComunicadoAction(id: string) {
   revalidatePath('/', 'layout')
 }
 
-// Só comunicado do grupo ativo, o mesmo grupo da lista que a janela mostra. Fora do alcance e
-// inexistente terminam iguais, sem erro e sem gravar, para não revelar o que existe em outra Conta.
+// Só comunicado do grupo ativo, o mesmo grupo da lista que a janela mostra. Fora do alcance,
+// inexistente e malformado terminam iguais, sem erro e sem gravar, para não revelar o que existe em outra Conta.
 async function marcarComoLidos(comunicadoIds: string[]) {
   const u = await getUsuarioLogado()
   const grupo = await getGrupoAtivo(u)
   const doGrupo = await db
     .select({ id: comunicados.id })
     .from(comunicados)
-    .where(and(inArray(comunicados.id, comunicadoIds), eq(comunicados.grupoId, grupo.id)))
+    .where(and(inArray(comunicados.id, comunicadoIds.filter(ehUuid)), eq(comunicados.grupoId, grupo.id)))
   // O insert do Drizzle recusa lista vazia.
   if (!doGrupo.length) return
   await db

@@ -211,11 +211,11 @@ test('lote com um já lido e um id repetido: sem erro, uma linha por comunicado,
   assert.deepEqual(Object.fromEntries(linhas.map(l => [l.comunicado_id, l.intacta])), { [lido]: true, [novo]: false })
 })
 
-test('lote forjado com id de outra Conta e inexistente: mesma resposta e só o do próprio grupo é gravado', async () => {
+test('lote forjado com id de outra Conta, inexistente e malformado: mesma resposta e só o do próprio grupo é gravado', async () => {
   const meu = await semearComunicado(a.grupoId, 'Do grupo')
   const quem = await novoVendedor('forjado')
   comoVendedor(quem)
-  assert.equal(await marcarTodosComoLidosAction([meu, s.comunicadoB, randomUUID()]), undefined)
+  assert.equal(await marcarTodosComoLidosAction([meu, s.comunicadoB, randomUUID(), 'não-é-uuid']), undefined)
   assert.deepEqual(await lidosPor(quem), [meu])
 })
 
