@@ -10,7 +10,8 @@ import { eq, and } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { getGrupoIdDaLoja } from '@/lib/grupo'
-import { caminhoDoComprovanteCaixa, lojaEfetivaDoLancamento, recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { caminhoDoComprovanteCaixa, recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { lojaEfetivaDoLancamento } from '@/lib/loja-do-lancamento'
 
 // Outra Conta, loja que ele não opera e id inexistente recebem a mesma frase (#153).
 const NAO_ENCONTRADO = 'Lançamento não encontrado'
