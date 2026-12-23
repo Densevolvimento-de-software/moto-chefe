@@ -7,6 +7,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { excluirDespesaAction } from '../actions'
 import { moedaDeSaida } from '@/lib/moeda-saida'
+import { valorDespesa } from '@/lib/despesas-operacionais'
 import { DespesaDialog } from './despesa-dialog'
 import { ListaDetalhe } from './lista-detalhe'
 import type { Loja, DespesaRow } from '../types'
@@ -47,10 +48,12 @@ export function DespesasTable({ despesas, lojas, categorias, categoriasComBenefi
     return true
   }), [despesas, filtroCategoria, filtroLoja, filtroBusca])
 
-  const total = useMemo(() =>
-    dados.reduce((s, d) => s + Number(d.valor), 0),
-    [dados]
-  )
+  // Soma em módulo: há lançamento manual digitado sem o sinal.
+  const totais = useMemo(() => {
+    const somar = (lista: DespesaRow[]) => lista.reduce((s, d) => s + valorDespesa(d.valor), 0)
+    const fora = dados.filter(d => !d.operacional)
+    return { operacional: somar(dados.filter(d => d.operacional)), naoOperacional: somar(fora), temFora: fora.length > 0 }
+  }, [dados])
 
   async function handleExcluir(id: string) {
     if (!confirm('Excluir esta despesa?')) return
@@ -153,10 +156,18 @@ export function DespesasTable({ despesas, lojas, categorias, categoriasComBenefi
       />
 
       {dados.length > 0 && (
-        <p className="flex justify-between border-t border-border pt-3 text-sm font-semibold">
-          <span className="text-muted-foreground">Total filtrado</span>
-          <span className="tabular-nums text-destructive">{moedaDeSaida(total)}</span>
-        </p>
+        <dl data-testid="totais-filtrados" className="space-y-1 border-t border-border pt-3 text-sm">
+          <div className="flex justify-between font-semibold">
+            <dt className="text-muted-foreground">Total operacional</dt>
+            <dd className="tabular-nums text-destructive">{moedaDeSaida(totais.operacional)}</dd>
+          </div>
+          {totais.temFora && (
+            <div className="flex justify-between text-muted-foreground">
+              <dt>Não operacional</dt>
+              <dd className="tabular-nums">{moedaDeSaida(totais.naoOperacional)}</dd>
+            </div>
+          )}
+        </dl>
       )}
 
       {editando && (

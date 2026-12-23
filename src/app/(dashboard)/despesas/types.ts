@@ -19,4 +19,6 @@ export type DespesaRow = {
    *            aparece aqui só pra compor o resultado, e se edita no /caixa.
    */
   origem: 'manual' | 'caixa'
+  /** Decidida no servidor pela categoria, para a tabela não repetir a regra. */
+  operacional: boolean
 }
