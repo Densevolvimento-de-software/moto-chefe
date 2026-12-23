@@ -50,3 +50,44 @@ export const NOTAS_METODOLOGICAS = [
   'Valores brutos: mensalidades e taxas, sem multa, juros nem desconto.',
   'Esta tela mostra a situação de hoje. A evolução ao longo do tempo, com a data de entrada de cada loja, não é mostrada nesta versão.',
 ] as const
+
+/** Os números do Simulador (#977), com o "?" ao lado de cada um. Separados dos da Visão geral para as Observações dela não listá-los. */
+export const DEFINICOES_DA_PROJECAO = {
+  receitaBruta: {
+    nome: 'Receita bruta acumulada',
+    texto: 'Mensalidades de todos os meses do período mais as taxas de adesão das lojas novas, em valores brutos.',
+  },
+  unidades: {
+    nome: 'Total de unidades',
+    texto: 'Unidades de hoje, menos os cancelamentos, mais as lojas novas de cada mês. Inclui as isentas.',
+  },
+  pagantes: {
+    nome: 'Lojas pagantes no último mês',
+    texto: 'Lojas que pagam a mensalidade no último mês: a base regularizada e as lojas novas que já cumpriram o primeiro mês, descontados os cancelamentos. Pode ter fração, porque é uma média esperada.',
+  },
+  mrr: {
+    nome: 'MRR final',
+    texto: 'Receita mensal recorrente do último mês: a base pelo valor da ficha de cada loja mais as lojas novas pela mensalidade informada.',
+  },
+  arr: {
+    nome: 'ARR final',
+    texto: 'MRR final multiplicado por doze. É uma taxa anualizada.',
+  },
+  recorrente: {
+    nome: 'Receita recorrente acumulada',
+    texto: 'Soma das mensalidades de todos os meses do período.',
+  },
+  adesoes: {
+    nome: 'Receita pontual de adesões',
+    texto: 'Taxa de adesão das lojas novas que não são isentas, cobrada uma vez, no mês da entrada.',
+  },
+} as const satisfies Record<string, { nome: string; texto: string }>
+
+/** Como a conta do Simulador funciona, para quem quer conferir o resultado. */
+export const COMO_O_SIMULADOR_CALCULA = [
+  'O modelo parte da posição de hoje: as lojas com cobrança mais as pendentes com valor na ficha, que passam a pagar no primeiro mês, cada uma pelo valor da própria ficha. Adesões anteriores ficam fora da simulação.',
+  'A cada mês, o cancelamento reduz as unidades e a base que paga, antes da cobrança. As lojas novas entram depois e pagam a primeira mensalidade no mês seguinte, pelo preço informado.',
+  'A isenção simulada dispensa mensalidade e adesão das lojas novas isentas. As demais geram a taxa de adesão uma vez, na entrada.',
+  'O MRR final usa as lojas que pagam no último mês. O ARR final equivale a doze vezes esse MRR. A receita bruta soma as mensalidades de cada mês e as taxas de entrada do período.',
+  'Entradas e cancelamentos admitem frações, como médias esperadas. O cálculo guarda a precisão e só a exibição arredonda.',
+] as const

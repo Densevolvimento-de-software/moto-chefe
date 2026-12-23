@@ -1,3 +1,4 @@
+import { fechaNoCentavo } from '@/lib/centavos'
 import { ehUuid } from '@/lib/uuid'
 
 // Limites técnicos do pedido; os mesmos valem como check no banco (migração 0217).
@@ -19,7 +20,6 @@ export type PedidoValido = {
 export type ResultadoPedido = { ok: true; pedido: PedidoValido } | { ok: false; erro: string }
 
 const recusa = (erro: string): ResultadoPedido => ({ ok: false, erro })
-const doisDecimais = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
 
 /**
  * Aceita só o que o orçamento usa, campo a campo: o que vier a mais no pedido não passa. O valor do item só vale
@@ -42,7 +42,7 @@ export function validarPedidoOrcamento(p: PedidoOrcamento, { podeDefinirPreco }:
     let valorUnitario: number | null = null
     if (podeDefinirPreco && i.valorUnitario != null) {
       const v = i.valorUnitario
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > VALOR_MAXIMO || !doisDecimais(v)) return recusa('Valor unitário inválido')
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > VALOR_MAXIMO || !fechaNoCentavo(v)) return recusa('Valor unitário inválido')
       valorUnitario = v
     }
     itens.push({ pecaId: i.pecaId, quantidade: q, valorUnitario })

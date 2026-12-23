@@ -4,6 +4,7 @@ import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitur
 import { ehUuid } from '@/lib/uuid'
 import { INICIO_DO_HISTORICO } from '@/lib/api-leitura-vendas'
 import { ultimoDiaIsoDoMes } from '@/lib/calendario'
+import { diferencaEmMeses } from '@/lib/mes-ano'
 
 /** Um pedido cobre no máximo 12 meses (decisão do Luis em 30/11, comentada na #326). */
 export const LIMITE_MESES_DO_PERIODO = 12
@@ -27,10 +28,7 @@ export function ordemDoMes(mes: string): number {
 }
 
 /** Quantos meses há de `de` a `ate`, contando os dois extremos. */
-function mesesEntre(de: string, ate: string): number {
-  const indice = (mes: string) => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5, 7))
-  return indice(ate) - indice(de) + 1
-}
+const mesesEntre = (de: string, ate: string) => diferencaEmMeses(de, ate) + 1
 
 export function periodoDeMesesDaApi(params: { de?: string | null; ate?: string | null }): PeriodoMeses | null {
   const { de, ate } = params

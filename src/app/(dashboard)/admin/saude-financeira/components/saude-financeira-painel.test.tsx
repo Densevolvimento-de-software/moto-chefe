@@ -154,6 +154,9 @@ test('sem dado pessoal nem travessão: nenhum e-mail, CNPJ ou link na tela', () 
   assert.doesNotMatch(texto, /[—–]/)
 })
 
+// Todas as abas ficam montadas no mesmo HTML; esta pega só o painel da Visão geral (o do Simulador tem campos com unidade em %).
+const soAVisaoGeral = (marcacao: string) => marcacao.split(/<div[^>]*role="tabpanel"[^>]*>/)[1]
+
 test('sem nenhuma unidade: estado vazio sem rosca nem percentuais, zeros em reais, sem faixa, sem NaN, Infinity nem undefined', () => {
   const marcacao = html(vazio)
   const texto = textoVisivel(marcacao)
@@ -162,7 +165,7 @@ test('sem nenhuma unidade: estado vazio sem rosca nem percentuais, zeros em reai
   assert.match(texto, /Nenhuma loja elegível à mensalidade/)
   assert.doesNotMatch(texto, /Regularizar/)
   assert.doesNotMatch(texto, /Monetização atual [^:]/, 'a linha de monetização some; a definição segue nas Observações')
-  assert.doesNotMatch(texto, /%/)
+  assert.doesNotMatch(textoVisivel(soAVisaoGeral(marcacao)), /%/)
   assert.doesNotMatch(marcacao, /recharts/)
   assert.doesNotMatch(texto, /NaN|Infinity|undefined|null/)
 })
@@ -186,10 +189,19 @@ test('pendentes sem motivo nomeado aparecem como "outras"; com zero a legenda n�
   assert.doesNotMatch(textoVisivel(html(resumo)), /outras/)
 })
 
-test('abas: Visão geral e Comercial, na ordem; a aba aberta é a que a página mandou', () => {
+test('abas: Visão geral, Comercial e Simulador, na ordem; a aba aberta é a que a página mandou', () => {
   const abas = (marcacao: string) => [...marcacao.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="(true|false)"[^>]*>([^<]*)</g)].map(m => [m[2], m[1]])
-  assert.deepEqual(abas(html(resumo)), [['Visão geral', 'true'], ['Comercial', 'false']])
-  assert.deepEqual(abas(html(resumo, 'comercial')), [['Visão geral', 'false'], ['Comercial', 'true']])
+  assert.deepEqual(abas(html(resumo)), [['Visão geral', 'true'], ['Comercial', 'false'], ['Simulador', 'false']])
+  assert.deepEqual(abas(html(resumo, 'comercial')), [['Visão geral', 'false'], ['Comercial', 'true'], ['Simulador', 'false']])
+  assert.deepEqual(abas(html(resumo, 'simulador')), [['Visão geral', 'false'], ['Comercial', 'false'], ['Simulador', 'true']])
+})
+
+test('Simulador: parte da posição ao vivo do resumo (unidades, lojas após regularizar e isentas) e já traz o resultado do padrão', () => {
+  const texto = textoVisivel(html(resumo, 'simulador'))
+  assert.match(texto, /Parte da posição de dez\/2026: 14 unidades, 8 lojas pagantes após a regularização e 5 isentas \(inclui 2 CDs\)\./)
+  assert.match(texto, /Resultado simulado/)
+  // 8 pagantes (6 com cobrança + 2 pendentes com valor) e 14 unidades, 6,5 novas por mês, 12 meses, sem cancelamento nem isentas.
+  assert.match(texto, /Total de unidades 92\b/)
 })
 
 test('pendências comerciais: uma linha por loja com adesão, mensalidade e situação, e os totais da Visão geral', () => {
