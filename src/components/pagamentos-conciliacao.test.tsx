@@ -19,7 +19,7 @@ type Actions = typeof import('@/app/(dashboard)/conciliacao/actions')
 type ParaOAlvo = Awaited<ReturnType<Actions['buscarPixParaOAlvo']>>
 type PixRec = Awaited<ReturnType<Actions['buscarPixDoAlvo']>>[number]
 const buscarPixLivres = mock.fn(async (_query: string): Promise<PixLivre[]> => [])
-const paraOAlvo = mock.fn(async (_alvo: AlvoConciliacao, _valor: number): Promise<ParaOAlvo> => ({ esperado: null, taxa: 0, noGrupoAtivo: true, pix: [] }))
+const paraOAlvo = mock.fn(async (_alvo: AlvoConciliacao, _valor: number): Promise<ParaOAlvo> => ({ esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [] }))
 type Cobertura = Awaited<ReturnType<Actions['buscarCoberturaDoPedido']>>
 const vincularPix = mock.fn(async (_pixId: string, _alvo: AlvoConciliacao): Promise<ResultadoAction> => ({ ok: true, dados: undefined }))
 const buscarConciliacoesPorValor = mock.fn(async (..._a: unknown[]): Promise<unknown[]> => [])
@@ -161,7 +161,7 @@ test('vendedor não abre a linha pendente nem vê o Desfazer forçado', async ()
 const PIX_LIVRE: PixLivre = { id: 'pix-1', data: new Date('2026-11-12T14:32:00Z'), valor: '1000.00', pagadorNome: 'Pagador Exemplo', descricao: null }
 
 test('vincular o PIX sugerido envia o PIX e o alvo; a recusa aparece com a frase da action', async () => {
-  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, noGrupoAtivo: true, pix: [PIX_LIVRE] }))
+  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [PIX_LIVRE] }))
   const { tocar } = await montar('aux_adm', [{ tipo: 'pix', valor: 1000 }])
   await tocar(linha('PIX'))
   const vincular = () => tocar(document.querySelector('button[aria-label^="Vincular PIX de Pagador Exemplo"]') ?? undefined)
@@ -184,7 +184,7 @@ const pixRec = (o: Partial<PixRec>): PixRec => ({ id: 'p1', dataPagamento: new D
   observacao: null, valorBruto: '10000.00', custoPix: '20.00', custoPixTaxa: '0.002000', ...o })
 
 test('PIX pendente no grupo com custo: procura perto do valor sem o custo e diz por quê', async () => {
-  paraOAlvo.mock.mockImplementation(async () => ({ esperado: 9980, taxa: 0.002, noGrupoAtivo: true, pix: [{ ...PIX_LIVRE, valor: '9980.00' }] }))
+  paraOAlvo.mock.mockImplementation(async () => ({ esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [{ ...PIX_LIVRE, valor: '9980.00' }] }))
   const { tocar } = await montar('aux_adm', [{ tipo: 'pix', valor: 10000 }])
   await tocar(linha('PIX'))
   assert.deepEqual(paraOAlvo.mock.calls.map(c => c.arguments), [[ALVO, 10000]])
@@ -193,7 +193,7 @@ test('PIX pendente no grupo com custo: procura perto do valor sem o custo e diz 
 })
 
 test('PIX pendente no grupo sem custo: o texto de hoje, pelo valor do pagamento', async () => {
-  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, noGrupoAtivo: true, pix: [PIX_LIVRE] }))
+  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [PIX_LIVRE] }))
   const { tocar } = await montar('aux_adm', [{ tipo: 'pix', valor: 1000 }])
   await tocar(linha('PIX'))
   assert.ok(tela().includes('PIX de valor próximo a R$ 1.000,00 ainda sem vínculo:'), tela())
@@ -201,7 +201,7 @@ test('PIX pendente no grupo sem custo: o texto de hoje, pelo valor do pagamento'
 })
 
 test('PIX de venda de outro grupo: pede para trocar o grupo ativo e não procura nem oferece Vincular nem Forçar', async () => {
-  paraOAlvo.mock.mockImplementation(async () => ({ esperado: 9980, taxa: 0.002, noGrupoAtivo: false, pix: [] }))
+  paraOAlvo.mock.mockImplementation(async () => ({ esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: false, pix: [] }))
   const { tocar } = await montar('aux_adm', [{ tipo: 'pix', valor: 10000 }])
   await tocar(linha('PIX'))
   assert.ok(tela().includes('Este pagamento é de outro grupo. Troque o grupo ativo para procurar e vincular o PIX.'), tela())
@@ -252,9 +252,21 @@ test('vincular a linha de cartão sugerida envia a linha e o alvo; a recusa apar
   assert.ok(document.querySelector('button[aria-label^="Vincular "]') === null, 'o sucesso fecha a busca')
 })
 
+// #634 PR8b: contas com custos de PIX diferentes, a busca já acha cada PIX pela sua conta e a tela não mostra um número só.
+const CUSTOS_DIFERENTES: ParaOAlvo = { esperado: null, taxa: 0.003, custosDiferentes: true, taxaDasContas: true, noGrupoAtivo: true, pix: [PIX_LIVRE] }
+
+test('PIX pendente com contas de custos diferentes: sem a frase do esperado, com o texto do valor próximo, e o PIX segue na lista', async () => {
+  paraOAlvo.mock.mockImplementation(async () => CUSTOS_DIFERENTES)
+  const { tocar } = await montar('aux_adm', [{ tipo: 'pix', valor: 10000 }])
+  await tocar(linha('PIX'))
+  assert.equal(tela().includes('Procurando perto de'), false, tela())
+  assert.ok(tela().includes('PIX de valor próximo a R$ 10.000,00 ainda sem vínculo:'), tela())
+  assert.ok(document.querySelector('button[aria-label^="Vincular PIX de Pagador Exemplo"]'))
+})
+
 // ─── Forçar PIX com o valor que entrou na conta (#92, variante B) ───────────────────────────────────
 const campoRecebido = () => document.querySelector<HTMLInputElement>('input[aria-label="Valor que entrou na conta"]')
-const COM_CUSTO: ParaOAlvo = { esperado: 9980, taxa: 0.002, noGrupoAtivo: true, pix: [] }
+const COM_CUSTO: ParaOAlvo = { esperado: 9980, taxa: 0.002, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [] }
 async function abrirForcarPix(pagamentos: PgtoOS[], pixRecs: PixRec[] = []) {
   paraOAlvo.mock.mockImplementation(async () => COM_CUSTO)
   const t = await montar('aux_adm', pagamentos, pixRecs)
@@ -308,6 +320,31 @@ test('forçar PIX: custo acima de 1% avisa e ainda deixa confirmar', async () =>
   assert.ok(tela().includes('Custo de 40,10% bem acima do custo do PIX do grupo (0,20%). Confira o valor que entrou.'), tela())
   await t.escreverMotivo('PIX caiu na conta pessoal')
   assert.equal(botao('Marcar como recebido')?.disabled, false)
+})
+
+// Achado U1 do #1031: contas "Sim" iguais entre si (0,20%) com o grupo em outro custo: o aviso nomeia as contas, não o grupo.
+const COM_CUSTO_DAS_CONTAS: ParaOAlvo = { ...COM_CUSTO, taxaDasContas: true }
+
+test('forçar PIX com a taxa vinda das contas: o aviso de custo alto diz "custo do PIX das contas", não "do grupo"', async () => {
+  paraOAlvo.mock.mockImplementation(async () => COM_CUSTO_DAS_CONTAS)
+  const t = await montar('aux_adm', [{ tipo: 'pix', valor: 10000 }])
+  await t.tocar(linha('PIX'))
+  await t.clique('Forçar')
+  assert.equal(campoRecebido()?.value, '9.980,00', 'o esperado único das contas segue no campo')
+  await digitarRecebido(t, '5.990,00')
+  assert.ok(tela().includes('Custo de 40,10% bem acima do custo do PIX das contas (0,20%). Confira o valor que entrou.'), tela())
+  assert.equal(tela().includes('custo do PIX do grupo'), false, tela())
+})
+
+test('forçar PIX com contas de custos diferentes: o campo vem com o valor cheio e o aviso compara com o maior custo das contas', async () => {
+  paraOAlvo.mock.mockImplementation(async () => CUSTOS_DIFERENTES)
+  const t = await montar('aux_adm', [{ tipo: 'pix', valor: 10000 }])
+  await t.tocar(linha('PIX'))
+  await t.clique('Forçar')
+  assert.equal(campoRecebido()?.value, '10.000,00')
+  await digitarRecebido(t, '5.990,00')
+  assert.ok(tela().includes('Custo de 40,10% bem acima do maior custo do PIX das contas (0,30%). Confira o valor que entrou.'), tela())
+  assert.equal(tela().includes('custo do PIX do grupo'), false, tela())
 })
 
 test('forçar PIX parcial: parte do que falta, o campo vem com o esperado dessa parte, e a base mostrada vai junto', async () => {
@@ -382,7 +419,7 @@ test('PIX pendente procura na maquininha e no banco; lista única com a origem; 
     id: 'mp-1', operadora: 'mercadopago', autorizacao: null, nsu: '9900004821', valorBruto: '3550.00',
     dataTransacao: '2026-11-06', tipo: 'pix', rawData: null,
   }])
-  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, noGrupoAtivo: true, pix: [{
+  paraOAlvo.mock.mockImplementation(async () => ({ esperado: null, taxa: 0, custosDiferentes: false, taxaDasContas: false, noGrupoAtivo: true, pix: [{
     id: 'bco-1', data: new Date('2026-11-06T17:32:00.000Z'), valor: '3548.00', pagadorNome: 'MARIA SOUZA', descricao: 'PIX recebido',
   } as PixLivre] }))
   const t = await montar('aux_adm', [{ tipo: 'pix', valor: 3550 }])

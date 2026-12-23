@@ -1,8 +1,9 @@
 // Ligar e soltar um PIX recebido do seu alvo (venda, OS, pedido ou venda de peça). As duas telas que
 // fazem isso, a conciliação da venda e a /pix-mcp, gravam por aqui: o PIX só no grupo dado, nunca por cima.
 import { and, eq, isNull, ne, or } from 'drizzle-orm'
-import { custoDoPixVinculado } from './custo-pix'
-import { custoPixTaxaDoGrupo } from './custo-pix-grupo'
+import type { GrupoComConta } from './acesso-grupo'
+import { custoDoPixVinculado, taxaDoPix } from './custo-pix'
+import { custosDoPixDoGrupo } from './custo-pix-da-conta'
 import { db } from './db'
 import { pixRecebimentosMcp } from './db/schema'
 import { COMPLETA_FORCADA, type ForcadaQueOPixCompleta } from './conciliacao-status'
@@ -29,9 +30,10 @@ export type VinculoPix =
 
 
 // `forcadasComCusto`: forçadas de PIX com custo do pedido, cuja parte coberta deixa de contar (#93), para a tela avisar.
-export async function vincularPix(pixId: string, grupoId: string, vinculo: VinculoPix, porId: string): Promise<{ forcadasComCusto: number }> {
+export async function vincularPix(pixId: string, grupo: GrupoComConta, vinculo: VinculoPix, porId: string): Promise<{ forcadasComCusto: number }> {
+  const grupoId = grupo.id
   const [pix] = ehUuid(pixId)
-    ? await db.select({ pagadorNome: pixRecebimentosMcp.pagadorNome, tipo: pixRecebimentosMcp.tipoCorrespondencia, valor: pixRecebimentosMcp.valor, tipoOperacao: pixRecebimentosMcp.tipoOperacao })
+    ? await db.select({ pagadorNome: pixRecebimentosMcp.pagadorNome, tipo: pixRecebimentosMcp.tipoCorrespondencia, valor: pixRecebimentosMcp.valor, tipoOperacao: pixRecebimentosMcp.tipoOperacao, contaMcpai: pixRecebimentosMcp.contaId })
       .from(pixRecebimentosMcp).where(pixDoGrupo(pixId, grupoId)).limit(1)
     : []
   if (!pix) throw new RecusaUsuario(PIX_NAO_ENCONTRADO)
@@ -39,10 +41,10 @@ export async function vincularPix(pixId: string, grupoId: string, vinculo: Vincu
   // O reconhecido pelo nome já conta como interno sem vínculo; marcá-lo à mão não muda nada.
   if (ehTransferenciaInterna(pix.pagadorNome)) throw new RecusaUsuario(vinculo.tipo === 'interna' ? PIX_JA_INTERNO : PIX_INTERNO)
 
-  // A taxa é a do grupo do PIX agora; o que se grava não muda se ela mudar depois. Interna não é venda: sem custo.
+  // A taxa é a de agora, a da conta do PIX no fluxo por conta ou a do grupo; o que se grava não muda se ela mudar depois. Interna não é venda: sem custo.
   const custo = vinculo.tipo === 'interna'
     ? { valorBruto: null, custoPix: null, custoPixTaxa: null }
-    : custoDoPixVinculado(pix.tipoOperacao, Number(pix.valor), await custoPixTaxaDoGrupo(grupoId))
+    : custoDoPixVinculado(pix.tipoOperacao, Number(pix.valor), taxaDoPix(await custosDoPixDoGrupo(grupo), pix.contaMcpai))
   const ligados = await db.update(pixRecebimentosMcp)
     .set({
       tipoCorrespondencia: vinculo.tipo,

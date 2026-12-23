@@ -5,6 +5,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
+import { grupoNoFluxoPorConta } from '@/lib/open-finance-sync-por-conta'
 import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
 import { veOGrupoInteiro } from '@/lib/lojas-do-escopo'
 import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
@@ -45,7 +46,8 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
 
   const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
     taxasDaLoja(lojaId),
-    custoPixTaxaDoGrupo(grupo.id),
+    // No fluxo por conta o custo é de cada conta: a tela recebe `null` e o servidor recusa o campo (a mesma decisão, `grupoNoFluxoPorConta`).
+    grupoNoFluxoPorConta(grupo.id).then(noFluxo => (noFluxo ? null : custoPixTaxaDoGrupo(grupo.id))),
     db.select().from(precificacaoLoja).where(eq(precificacaoLoja.lojaId, lojaId)).orderBy(asc(precificacaoLoja.nome)),
     // O estoque contado é o da loja escolhida: "sem preço" é por loja, e moto de outra loja não tem o que precificar aqui.
     catalogoDePrecificacao(grupo.contaId, [lojaId]),
@@ -141,7 +143,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
           freteKmGratis: taxas.freteKmGratis ?? 40,
           freteValorFixo: taxas.freteValorFixo ?? '0.00',
           imposto: taxas.imposto ?? '0.06',
-          custoPixTaxa: String(custoPixTaxa),
+          custoPixTaxa: custoPixTaxa === null ? null : String(custoPixTaxa),
         }}
         modelos={modelos}
         padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}

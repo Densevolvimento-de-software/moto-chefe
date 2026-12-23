@@ -119,7 +119,11 @@ export const linhaParaGuardar = (grupo: { id: string; contaId: string }, l: Linh
   vistaEm,
 })
 
-type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
+type Gravacao = {
+  grupoId: string; linhas: LinhaLida[]; leituraEm: Date
+  /** Os tipos que a leitura trouxe: só as contas guardadas deles podem ser riscadas por não terem vindo (o sync lê só a lista BANK: o cartão guardado não sumiu por isso). Sem ele, todos. */
+  tiposLidos?: readonly TipoDaConta[]
+} & (
   // Leitura da URL gravada: ela tem de seguir sendo esta.
   | { url: string; troca?: undefined }
   // Troca: a URL gravada tem de ser a do começo do pedido, e a nova entra junto com a lista.
@@ -131,7 +135,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
  * false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. Com `daConversao`, roda na
  * transação de quem chama (a conversão do grupo, que já trancou o grupo); sem ele, abre a própria.
  */
-export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao, daConversao?: Tx): Promise<boolean> {
+export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm, tiposLidos }: Gravacao, daConversao?: Tx): Promise<boolean> {
   const emTransacao = <T>(f: (tx: Tx) => Promise<T>) => (daConversao ? f(daConversao) : db.transaction(f))
   return emTransacao(async tx => {
     // A Conta da linha sai do grupo trancado, nunca do pedido.
@@ -147,9 +151,9 @@ export async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }:
       .limit(1)
     if (maisNova) return false
 
-    const guardadas = await tx.select({ contaMcpai: openFinanceContas.contaMcpai, ausenteDesde: openFinanceContas.ausenteDesde })
+    const guardadas = await tx.select({ contaMcpai: openFinanceContas.contaMcpai, ausenteDesde: openFinanceContas.ausenteDesde, tipo: openFinanceContas.tipo })
       .from(openFinanceContas).where(eq(openFinanceContas.grupoId, grupo.id))
-    const sumidas = contasSumidas(guardadas, linhas)
+    const sumidas = contasSumidas(guardadas.filter(g => !tiposLidos || tiposLidos.includes(g.tipo as TipoDaConta)), linhas)
 
     await tx.insert(openFinanceContas)
       .values(linhas.map(l => linhaParaGuardar(grupo, l, leituraEm)))

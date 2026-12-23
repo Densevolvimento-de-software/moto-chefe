@@ -18,8 +18,8 @@ import { alvoValido, colunasDoAlvo, semAlvos, tipoDoAlvo, type AlvoConciliacao, 
 import { ehUuid } from '@/lib/uuid'
 import { desvincularPix, vincularPix } from '@/lib/pix-vinculo'
 import { CONCILIACAO_NAO_ENCONTRADA, desfazerForcadaEDesvincular, desvincularNaTrava, forcadaQueOItemCompleta, linhaDoCartao } from '@/lib/vinculo-na-trava'
-import { esperadoComTaxa, OPERACAO_COM_CUSTO, type CoberturaDaVenda } from '@/lib/custo-pix'
-import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
+import { custoDaBuscaDePix, esperadosDoPix, OPERACAO_COM_CUSTO, type CoberturaDaVenda, type CustoDaBusca, type CustosDoPix } from '@/lib/custo-pix'
+import { custosDoPixDoGrupo } from '@/lib/custo-pix-da-conta'
 import { comForcado, matchPagamentos, semForcado, type PgtoOS } from '@/lib/conciliacao-status'
 import { parseBRL, parseInfinityPay } from '@/lib/conciliacao-infinitepay-csv'
 import { casarPorAutorizacao, linhaDaTransacao } from '@/lib/conciliacao-casamento'
@@ -28,6 +28,7 @@ import { ehLinhaProcurada, linhaServePagamento, MP_BALANCE_LINE_TYPE, tiposDePag
 import { lerRelatorioCielo } from '@/lib/conciliacao-cielo'
 import { lerRelatorioRede } from '@/lib/conciliacao-rede'
 import { lerRelatorioRendimento } from '@/lib/conciliacao-rendimento'
+import { hojeBrt } from '@/lib/data-venda'
 import { grupos, lojas } from '@/lib/db/schema'
 import { revalidatePath } from 'next/cache'
 import { revalidarTelasDaConciliacao } from '@/lib/revalidar-conciliacao'
@@ -169,6 +170,7 @@ async function importarRelatorio(formData: FormData) {
   let rows: LinhaRelatorio[] = []
   let semCodigo = 0
   let incompletas = 0
+  let naoPagas = 0
   if (operadora === 'infinitypay')      rows = parseInfinityPay(text)
   else if (operadora === 'pagueveloz')  rows = parsePagueVeloz(text)
   else if (operadora === 'stone')       rows = parseStone(text)
@@ -180,10 +182,11 @@ async function importarRelatorio(formData: FormData) {
     semCodigo = lido.semCodigo
   }
   else if (operadora === 'rede') {
-    const lido = lerRelatorioRede(text)
+    const lido = lerRelatorioRede(text, hojeBrt())
     if (!lido.ok) throw new RecusaUsuario(lido.erro)
     rows = lido.transacoes.map(comoLinhaDoRelatorio)
     incompletas = lido.incompletas
+    naoPagas = lido.naoPagas
   }
   else if (operadora === 'rendimento') {
     const lido = lerRelatorioRendimento(text)
@@ -281,7 +284,7 @@ async function importarRelatorio(formData: FormData) {
   }
 
   revalidatePath('/conciliacao')
-  return { importadas, duplicadas, conciliadas, semCodigo, incompletas }
+  return { importadas, duplicadas, conciliadas, semCodigo, incompletas, naoPagas }
 }
 
 // Recusa volta como valor: em produção a mensagem de erro lançado não chega à tela (#404, #129).
@@ -596,22 +599,29 @@ async function pixLivresDoGrupo(grupoId: string, filtro: SQL | undefined): Promi
 }
 
 /**
- * O que a tela mostra ao abrir um pagamento PIX do alvo (#90): o valor esperado no banco (null sem custo
- * do PIX no grupo), se o alvo é do grupo ativo e os PIX livres de valor próximo (± R$ 5, o mesmo do cartão):
- * a linha PIX pelo esperado, a TED ou linha sem tipo pelo valor cheio. Fora do grupo ativo não lista nada:
+ * O que a tela mostra ao abrir um pagamento PIX do alvo (#90): o valor esperado no banco (null sem custo do PIX, ou com custos
+ * diferentes entre as contas, #634), se o alvo é do grupo ativo e os PIX livres de valor próximo (± R$ 5, o mesmo do cartão):
+ * a linha PIX pelo esperado da conta dela, a TED ou linha sem tipo pelo valor cheio. Fora do grupo ativo não lista nada:
  * vincular e forçar só valem no grupo do PIX.
  */
-export async function buscarPixParaOAlvo(alvo: AlvoConciliacao, valor: number): Promise<{ esperado: number | null; taxa: number; noGrupoAtivo: boolean; pix: PixLivre[] }> {
+export async function buscarPixParaOAlvo(alvo: AlvoConciliacao, valor: number): Promise<CustoDaBusca & { noGrupoAtivo: boolean; pix: PixLivre[] }> {
   const usuario = await getUsuarioLogado()
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   const grupo = await getGrupoAtivo(usuario)
-  const [noGrupoAtivo, taxa] = await Promise.all([alvoNoGrupoAtivo(usuario, alvo), custoPixTaxaDoGrupo(grupo.id)])
+  const [noGrupoAtivo, custos] = await Promise.all([alvoNoGrupoAtivo(usuario, alvo), custosDoPixDoGrupo(grupo)])
   // A taxa vai junto para a tela preencher o forçar de PIX com o esperado do que falta (#92).
-  const esperado = esperadoComTaxa(valor, taxa)
-  if (!noGrupoAtivo) return { esperado, taxa, noGrupoAtivo, pix: [] }
-  const filtro = sql`ABS(${pixRecebimentosMcp.valor}::numeric
-    - CASE WHEN ${pixRecebimentosMcp.tipoOperacao} = ${OPERACAO_COM_CUSTO} THEN ${esperado ?? valor}::numeric ELSE ${valor}::numeric END) <= 5`
-  return { esperado, taxa, noGrupoAtivo, pix: await pixLivresDoGrupo(grupo.id, filtro) }
+  const custo = custoDaBuscaDePix(valor, custos)
+  if (!noGrupoAtivo) return { ...custo, noGrupoAtivo, pix: [] }
+  return { ...custo, noGrupoAtivo, pix: await pixLivresDoGrupo(grupo.id, filtroDoPixPeloEsperado(valor, custos)) }
+}
+
+// O PIX procura pelo esperado da conta dele (as contas sem linha, pelo do grupo); a TED e a linha sem tipo, pelo valor cheio.
+function filtroDoPixPeloEsperado(valor: number, custos: CustosDoPix): SQL {
+  const { doGrupo, porConta } = esperadosDoPix(valor, custos)
+  const doPix = porConta.length === 0
+    ? sql`${doGrupo}::numeric`
+    : sql`CASE ${pixRecebimentosMcp.contaId} ${sql.join(porConta.map(([conta, esperado]) => sql`WHEN ${conta} THEN ${esperado}::numeric`), sql` `)} ELSE ${doGrupo}::numeric END`
+  return sql`ABS(${pixRecebimentosMcp.valor}::numeric - CASE WHEN ${pixRecebimentosMcp.tipoOperacao} = ${OPERACAO_COM_CUSTO} THEN ${doPix} ELSE ${valor}::numeric END) <= 5`
 }
 
 /** Busca digitada de PIX livres: pagador, descrição, data (AAAA-MM-DD) ou valor, como o crédito aparece no extrato. */
@@ -642,7 +652,7 @@ async function vincularPixAlvo(pixId: string, alvo: AlvoConciliacao) {
   const vinculo = alvo.tipo === 'peca' ? { tipo: 'peca' as const, pecaVendaId: alvo.id }
     : alvo.tipo === 'os'               ? { tipo: 'os' as const, osId: alvo.id }
     :                                    { tipo: 'venda' as const, vendaId: alvo.id }
-  await vincularPix(pixId, grupo.id, vinculo, usuario.id)
+  await vincularPix(pixId, grupo, vinculo, usuario.id)
 
   revalidarTelasDaConciliacao(alvo)
 }

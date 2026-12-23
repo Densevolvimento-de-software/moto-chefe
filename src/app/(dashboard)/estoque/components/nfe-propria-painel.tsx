@@ -15,38 +15,20 @@ import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { NfeRecusa } from './nfe-recusa'
+import { RecusaEmAbas, type BaseDasAbas } from './recusa-em-abas'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { ORIGENS, PARES_DE_CODIGO, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
 } from '../../vendas/nfe-propria-actions'
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
-
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
-const ROTULO_PAGAMENTO: Record<string, string> = {
-  Dinheiro: 'Dinheiro',
-  PagamentoInstantaneoPix: 'PIX',
-  TransferenciaBancariaCarteiraDigital: 'Transferência',
-  CartaoDeCredito: 'Cartão de crédito',
-  CartaoDeDebito: 'Cartão de débito',
-}
-
-const ORIGENS: [string, string][] = [
-  ['0', '0 — Nacional'],
-  ['1', '1 — Estrangeira, importação direta'],
-  ['2', '2 — Estrangeira, adquirida no mercado interno'],
-  ['3', '3 — Nacional, conteúdo importado 40–70%'],
-  ['4', '4 — Nacional, processo produtivo básico'],
-  ['5', '5 — Nacional, conteúdo importado até 40%'],
-  ['6', '6 — Estrangeira direta, sem similar'],
-  ['7', '7 — Estrangeira interna, sem similar'],
-  ['8', '8 — Nacional, conteúdo importado acima de 70%'],
-]
+import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
+import { lerRascunho, rascunhoDaEdicao, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 type Props = {
   motoId: string
@@ -78,6 +60,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const [cestEdicao, setCestEdicao] = useState<string | null>(null)
   // Observação editada só para esta nota; nula = sai o texto padrão.
   const [observacao, setObservacao] = useState<string | null>(null)
+  // Tributação digitada só para esta nota (#842): o que a pessoa escreveu, por campo. Nada vai ao banco antes do envio, e "Tentar de novo" não a apaga.
+  const [rascunho, setRascunho] = useState<RascunhoDaTributacao>({})
   // Ciclomotor: os dados do veículo se preenchem aqui e vão junto com a transmissão.
   const [renave, setRenave] = useState<DadosRenave | null>(null)
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
@@ -96,6 +80,14 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     return () => onOcupado?.(false)
   }, [pending, transmitindo, onOcupado])
   const [erroCorrecao, setErroCorrecao] = useState<string | null>(null)
+  // Quem não edita lê a tributação da prévia, derivada a cada render: o servidor reaplica a edição guardada da recusa em aberto, e a prévia relida
+  // (recusa nova, "Reenviar") traz a que ele vai reaplicar. O rascunho é a verdade da sessão só de quem edita (#846).
+  const rascunhoDaTela = previa?.tributacao?.editavel ? rascunho : (previa?.tributacaoAnterior ?? {})
+  const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal, semRegra: previa.tributacao.semRegra }) : null
+  // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
+  const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
+  // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
+  const [cadastroSemReler, setCadastroSemReler] = useState(false)
 
   function carregar(abrirRecusa: boolean) {
     setErro('')
@@ -103,6 +95,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       const r = await previsualizarNfePropriaAction(motoId)
       if (!r.ok) { setErro(r.error); return }
       setPrevia(r)
+      setCadastroSemReler(false)
       setFicha(r.ficha ? null : r.sugestao)
       setRenave(r.exigeRenave ? r.renave : null)
       setRenaveOrigem(r.renaveOrigem)
@@ -113,10 +106,33 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       // "Reenviar" volta à conferência: ali não reabre a recusa.
       const recusa = abrirRecusa ? recusaParaAbrir(r.notas, r.ambiente) : null
       if (recusa) setResultado({ nota: recusa })
+      // A recusa reabre, para quem edita, com a tributação que foi editada (#846). Só na abertura: depois, o rascunho é a verdade da sessão, e "Reenviar" não o refaz.
+      if (abrirRecusa && r.tributacao?.editavel && r.tributacaoAnterior) setRascunho(rascunhoDaEdicao(r.tributacaoAnterior))
     })
   }
 
   useEffect(() => carregar(true), [motoId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Só a prévia: o que a pessoa digitou no painel (RENAVE, frete, observação, ano, DIFAL) fica como está, ao contrário do `carregar`.
+  async function relerPrevia() {
+    const p = await previsualizarNfePropriaAction(motoId)
+    if (p.ok) setPrevia(p)
+    return p
+  }
+
+  // A recusa na tela parte do cadastro gravado: se a releitura falha, a trava impede reenviar o de antes (#991).
+  async function relerOuTravar() {
+    setCadastroSemReler(!await relerPrevia().then(p => p.ok, () => false))
+  }
+
+  // Toda nota que chega depois da abertura (envio, reenvio, consulta) entra no resultado por aqui; só o `carregar` não, porque acabou de ler a prévia.
+  // A recusa mostrada parte do cadastro gravado, e o servidor pode tê-lo mudado desde a abertura: o reenvio grava a correção antes de transmitir,
+  // e a recusa pode chegar só depois, por consulta (#991).
+  async function mostrarNota(nota: NotaResumo, erro?: string) {
+    if (ehRecusada(nota.status)) await relerOuTravar()
+    else setCadastroSemReler(false)
+    setResultado({ nota, erro })
+  }
 
   function salvarFicha() {
     if (!ficha) return
@@ -124,9 +140,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     startTransition(async () => {
       const r = await salvarFichaMotoAction(motoId, ficha)
       if (!r.ok) { setErro(r.error); return }
-      const p = await previsualizarNfePropriaAction(motoId)
+      const p = await relerPrevia()
       if (!p.ok) { setErro(p.error); return }
-      setPrevia(p)
       setFicha(p.ficha ? null : p.sugestao)
     })
   }
@@ -137,9 +152,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     startTransition(async () => {
       const r = await salvarCestMotoAction(motoId, cestEdicao)
       if (!r.ok) { setErro(r.error); return }
-      const p = await previsualizarNfePropriaAction(motoId)
+      const p = await relerPrevia()
       if (!p.ok) { setErro(p.error); return }
-      setPrevia(p)
       setCestEdicao(null)
     })
   }
@@ -148,8 +162,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setErro('')
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await transmitirNfePropriaAction(motoId, renave, transporte, observacao, previa?.exigeDifal ? difal : null, anoNota)
-      setTransmitindo(false)
+      const difalDoEnvio = previa?.exigeDifal ? difal : null
+      const r = edicaoDoEnvio
+        ? await transmitirNfePropriaAction(motoId, renave, transporte, observacao, difalDoEnvio, anoNota, edicaoDoEnvio)
+        : await transmitirNfePropriaAction(motoId, renave, transporte, observacao, difalDoEnvio, anoNota)
       if (r.nota) {
         if (r.nota.status === 'Autorizada' && r.nota.ambiente === 'Producao') {
           if (r.nota.linkDanfe) window.open(r.nota.linkDanfe, '_blank')
@@ -158,10 +174,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
             if (previa.certificadoBateria) window.open(`/vendas/${previa.vendaId}/certificado-bateria`, '_blank')
           }
         }
-        setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
+        await mostrarNota(r.nota, r.ok ? undefined : r.error)
       } else if (!r.ok) {
         setErro(r.error)
       }
+      setTransmitindo(false)
     })
   }
 
@@ -170,7 +187,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     startTransition(async () => {
       const r = await consultarNfePropriaAction(notaId)
       if (!r.ok) { setErro(r.error); return }
-      setResultado({ nota: r.nota })
+      await mostrarNota(r.nota)
     })
   }
 
@@ -178,18 +195,38 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setPrevia(p => p && { ...p, notas: p.notas.map(n => (n.id === nota.id ? nota : n)) })
   }
 
-  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null) {
+  // `edicaoDaRecusa` é a tributação que a recusa mostra: lida contra o padrão do comprador em correção, que pode ter outra UF (#847).
+  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null, edicaoDaRecusa?: EdicaoTributacao) {
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
       // O vendedor reenvia só a IE do comprador: os campos fiscais da administração nem saem da tela (#535).
-      const r = podeAdministrar
-        ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
-        : await corrigirEReenviarNfAction(motoId, c)
+      const r = !podeAdministrar
+        ? await corrigirEReenviarNfAction(motoId, c)
+        : edicaoDaRecusa
+          ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota, edicaoDaRecusa)
+          : await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
+      if (r.nota) await mostrarNota(r.nota, r.ok ? undefined : r.error)
+      else if (!r.ok) {
+        setErroCorrecao(r.error)
+        // Sem nota, a correção pode já estar gravada (a transação fecha antes de transmitir): a recusa que fica na tela parte dela.
+        await relerOuTravar()
+      }
       setTransmitindo(false)
-      if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
-      else if (!r.ok) setErroCorrecao(r.error)
     })
+  }
+
+  // Mudar a tributação desmarca o Conferi: quem confirmou conferiu a nota de antes.
+  function mudarTributacao(campo: CampoEditavel, texto: string) {
+    setRascunho(r => ({ ...r, [campo]: texto }))
+    setConferido(false)
+  }
+
+  // Voltar ao código da regra leva a alíquota digitada para outro código junto: a que sobrasse era de um código que a nota já não leva.
+  function voltarTributacao(campo: CampoEditavel) {
+    const doPar = PARES_DE_CODIGO.find(par => par.cst === campo)?.aliquota
+    setRascunho(r => { const resto = { ...r }; delete resto[campo]; if (doPar) delete resto[doPar]; return resto })
+    setConferido(false)
   }
 
   const atualizarRenave = (atualizar: (prev: DadosRenave) => DadosRenave) => setRenave(prev => (prev ? atualizar(prev) : prev))
@@ -254,6 +291,17 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     ? 'O texto foi editado e não traz o ano informado'
     : null
 
+  // O que as abas mostram da nota é o mesmo na conferência e na recusa (#842): monta-se uma vez, antes de saber qual das duas vai à tela.
+  const baseDasAbas: BaseDasAbas | null = r && previa.tributacao && leitura ? {
+    resumo: r, vendaNumero: previa.vendaNumero, comprador: previa.correcao.comprador, chassi: previa.observacaoDados.chassi,
+    tributacao: previa.tributacao, edicao: { digitado: rascunhoDaTela, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao },
+    teste, podeAdministrar, ano: previa.nfAnoRevisao ? anoDoEnvio : null,
+    exigeEntrega, transporte, onTransporte: atualizar => setTransporte(prev => atualizar(prev)),
+    // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
+    observacao: { padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } },
+  } : null
+  const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
+
   if (transmitindo) {
     return (
       <div className="flex flex-col items-center gap-2 py-12 text-center">
@@ -267,18 +315,20 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   if (resultado) {
     return (
       <>
-      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). */}
-      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && (
+      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). Com abas, ele mora na aba Entrega. */}
+      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && !baseDasAbas && (
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
       )}
       <Resultado
         podeAdministrar={podeAdministrar}
         papel={papel}
-        r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
+        r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} cadastroSemReler={cadastroSemReler} pending={pending}
+        tributacaoAlterada={podeAdministrar && edicaoDoEnvio ? (leitura?.mudados ?? []) : []}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
-        onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
+        onReconsultar={reconsultar} onAtualizada={nota => startTransition(() => mostrarNota(nota))} onTentarDeNovo={tentarDeNovo}
         onSalvarEReenviar={salvarEReenviar} onVoltar={onVoltar}
+        abas={baseDasAbas} historico={historico}
       />
       </>
     )
@@ -296,6 +346,17 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       onIr={setPasso}
     />
   )
+
+  // Chave `nf_tributacao_editavel` no grupo que emite (#842): a conferência vira abas. Sem a tributação na prévia, é a tela de hoje.
+  const emAbas = !!(r && previa.tributacao)
+  const deHoje = !emAbas
+  const observacaoLida = observacaoDaNota(observacao, padraoTela)
+  const faltas: Faltas = {
+    veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
+    tributacao: leitura ? rotulosDosErros(leitura) : [], aPreencher: leitura ? rotulosAPreencher(leitura) : [],
+    ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
+  }
+  const motivo = emAbas ? motivoDeNaoEmitir(faltas, conferido) : null
 
   function avancarDoAno() {
     if (!validacaoAno.ok) { setErro(anoPreenchido ? validacaoAno.error : 'Informe o ano de fabricação e o ano do modelo da moto.'); return }
@@ -348,8 +409,25 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     )
   }
 
+  // O botão de baixo (e o que o acompanha) vai ao fim da janela em toda aba: a raiz ocupa a altura toda e o rodapé usa `mt-auto`, como os passos acima.
+  // Sem abas (chave desligada) a tela é a de hoje.
+  const avisoDeErro = erro && cestEdicao == null
+    ? <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>
+    : null
+  const botaoDeBaixo = !r || bloqueadaProducao ? (
+    <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
+  ) : (
+    <Button
+      onClick={transmitir} wrap className="min-h-12 flex-1 gap-2 text-base"
+      disabled={pending || (emAbas ? motivo != null : !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao)}
+      aria-describedby={emAbas ? ID_DO_MOTIVO : undefined}
+    >
+      <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
+    </Button>
+  )
+
   return (
-    <div className="space-y-4">
+    <div className={emAbas ? 'flex min-h-full flex-col gap-4' : 'space-y-4'}>
       {passos || passosAno}
       {teste && (
         <div className="border-l-2 border-l-warning pl-3 text-sm">
@@ -425,7 +503,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {r && (
+      {deHoje && r && (
         <div>
           <p className="text-sm text-muted-foreground">Confira antes de enviar. Toque num bloco para ver tudo.</p>
           <Bloco titulo="Cliente" resumo={r.cliente.nome}>
@@ -480,7 +558,19 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {comEtapas && porParte && (
+      {emAbas && baseDasAbas && (
+        <ConferenciaEmAbas
+          {...baseDasAbas}
+          somenteLeitura={bloqueadaProducao} pedeAdministracao={pedeAdministracao}
+          veiculo={comEtapas && porParte ? { faltamPorParte: porParte, onIr: setPasso } : null}
+          difal={previa.exigeDifal ? { dados: difal, onChange: atualizar => setDifal(prev => atualizar(prev)) } : null}
+          conferiComo={renave ? 'veiculo' : comAno ? 'ano' : null}
+          conferido={conferido} onConferido={setConferido} faltas={faltas} motivo={motivo}
+          historico={historico} outrasFormas={outrasFormas} erro={avisoDeErro} acao={botaoDeBaixo}
+        />
+      )}
+
+      {deHoje && comEtapas && porParte && (
         <div className="space-y-1 text-sm">
           <p className="font-medium">Dados do veículo (RENAVE)</p>
           {PARTES_RENAVE.map((p, i) => (
@@ -491,60 +581,56 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
           ))}
         </div>
       )}
-      {comEtapas && faltamRenave > 0 && (
+      {deHoje && comEtapas && faltamRenave > 0 && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           {faltamRenave === 1 ? 'Falta 1 campo' : `Faltam ${faltamRenave} campos`} nos dados do veículo: volte à etapa marcada.
         </p>
       )}
-      {comEtapas && faltamTransporte && (
+      {deHoje && comEtapas && faltamTransporte && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.
         </p>
       )}
 
-      {r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
+      {deHoje && r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
         <DifalForm dados={difal} onChange={atualizar => setDifal(prev => atualizar(prev))} />
       )}
-      {faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
+      {deHoje && faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe a alíquota interna do estado do comprador antes de transmitir.
         </p>
       )}
 
-      {comAno && faltaAno && (
+      {deHoje && comAno && faltaAno && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.
         </p>
       )}
-      {bloqueiaPelaAdministracao && (
+      {deHoje && bloqueiaPelaAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.
         </p>
       )}
 
-      {erro && cestEdicao == null && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
+      {deHoje && avisoDeErro}
 
-      {r && !bloqueadaProducao && (
+      {deHoje && r && !bloqueadaProducao && (
         <label className="flex cursor-pointer items-start gap-3 py-1">
           <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={conferido} onChange={e => setConferido(e.target.checked)} />
           {renave ? 'Conferi cliente, moto, dados do veículo, valor e pagamentos.' : comAno ? 'Conferi cliente, moto, ano, valor e pagamentos.' : 'Conferi cliente, moto, valor e pagamentos.'}
         </label>
       )}
 
-      {outrasFormas}
+      {deHoje && outrasFormas}
 
-      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />}
+      {deHoje && historico}
 
       {/* Fica preso no rodapé: com os blocos abertos a conferência passa da tela no celular. */}
-      <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
-        {!r || bloqueadaProducao ? (
-          <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
-        ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} wrap className="min-h-12 flex-1 gap-2 text-base">
-            <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
-          </Button>
-        )}
-      </div>
+      {deHoje && (
+        <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
+          {botaoDeBaixo}
+        </div>
+      )}
     </div>
   )
 }
@@ -672,25 +758,31 @@ function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: Not
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
+function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, tributacaoAlterada, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel, abas, historico }: {
   r: { nota: NotaResumo; erro?: string }
   podeAdministrar: boolean
   papel: string
   teste: boolean
   previa: Previa | null
   erroCorrecao: string | null
+  cadastroSemReler: boolean
+  /** A tributação editada nesta nota, que o reenvio leva junto (só leitura aqui). */
+  tributacaoAlterada: MudancaDeCampo[]
   difal: EntradaDifal
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
   onRenave: (atualizar: (prev: DadosRenave) => DadosRenave) => void
   anoDaNota: AnoDaNota
-  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null) => void
+  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoTributacao) => void
   pending: boolean
   onReconsultar: (id: string) => void
   onAtualizada: (nota: NotaResumo) => void
   onTentarDeNovo: () => void
   onVoltar: () => void
+  /** Com a chave `nf_tributacao_editavel` ligada, as abas da nota: a recusa se corrige nelas. Nulo, a tela de hoje. */
+  abas: BaseDasAbas | null
+  historico: React.ReactNode
 }) {
   const { nota } = r
   if (nota.status === 'Autorizada') {
@@ -739,11 +831,23 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
   }
 
   // previa nulo só antes da primeira carga, e o Resultado nunca abre antes dela.
+  if (abas) {
+    return (
+      <RecusaEmAbas
+        // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
+        key={`${nota.id}-${nota.motivoStatus}`}
+        nota={nota} previa={previa!} base={abas} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler}
+        renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
+        historico={historico} onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo}
+      />
+    )
+  }
+
   return (
     <NfeRecusa
-      // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
+      // Recusa nova depois do reenvio: a tela remonta (a do envio a desmonta) e os campos partem da prévia relida, com o cadastro gravado (#991).
       key={`${nota.id}-${nota.motivoStatus}`}
-      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
+      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} cadastroSemReler={cadastroSemReler} podeAdministrar={podeAdministrar} tributacaoAlterada={tributacaoAlterada}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />

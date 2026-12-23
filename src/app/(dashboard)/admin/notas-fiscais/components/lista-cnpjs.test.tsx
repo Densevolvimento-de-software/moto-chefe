@@ -22,12 +22,12 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, classificacaoIbsCbs: false, tributacaoEditavel: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 const PRONTO = linha({
   cnpjGrupoId: 'c1', cnpj: '11111111000111', razaoSocial: 'Vale Motos Ltda', lojas: ['Centro', 'Norte'],
-  a1: { titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
+  a1: { titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, classificacaoIbsCbs: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
 })
 const FALTA_DOIS = linha({
   cnpjGrupoId: 'c2', cnpj: '11111111000292', razaoSocial: 'Vale Motos Ltda', lojas: ['Sul'], ng: { ambiente: 'Homologacao' },
@@ -39,7 +39,7 @@ const FALTA_TRES = linha({
 })
 const OUTRO_PRONTO = linha({
   cnpjGrupoId: 'c4', cnpj: '33333333000133', razaoSocial: 'Litoral Motos Ltda', lojas: ['Praia'],
-  a1: { titular: 'Litoral Motos Ltda', cnpj: '33333333000133', uf: 'RJ', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
+  a1: { titular: 'Litoral Motos Ltda', cnpj: '33333333000133', uf: 'RJ', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true, classificacaoIbsCbs: true,
 })
 
 const GRUPOS: GrupoDaTela[] = [
@@ -101,6 +101,18 @@ test('cada linha mostra o A1, a Nota Gateway, a regra e a logo do próprio CNPJ,
   assert.deepEqual(restoTres.slice(0, 4), ['Não cadastrado', 'Não configurada', 'Falta', 'Nenhuma'])
 })
 
+test('regra gravada sem a classificação do IBS/CBS: a coluna diz "Incompleta" e a falta aparece no selo e para o leitor de tela', async () => {
+  const semClassificacao = linha({
+    cnpjGrupoId: 'c5', cnpj: '44444444000144', razaoSocial: 'Serra Motos Ltda',
+    a1: { titular: 'Serra Motos Ltda', cnpj: '44444444000144', uf: 'MG', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
+    faltas: ['sem classificação tributária do IBS/CBS na regra fiscal'],
+  })
+  await montar([{ grupoId: 'g5', grupoNome: 'Grupo Serra', contaNome: 'Rede Exemplo', cnpjs: [semClassificacao] }])
+  assert.deepEqual(celulas('44.444.444/0001-44').slice(1, 5), ['Até 06/2027', 'Produção', 'Incompleta', 'Nenhuma'])
+  assert.equal(quantas('Falta 1 item'), 2)
+  assert.equal(quantas('. Falta: classificação tributária do IBS/CBS na regra fiscal'), 2)
+})
+
 test('Configurar abre o painel do CNPJ da linha, com o cabeçalho e o que falta; Fechar fecha', async () => {
   const t = await montar(GRUPOS)
   assert.equal(painel(), null)
@@ -116,6 +128,18 @@ test('Configurar abre o painel do CNPJ da linha, com o cabeçalho e o que falta;
   assert.equal(titulo(), '11.111.111/0001-11 · Vale Motos Ltda')
   assert.ok((painel()!.textContent ?? '').includes('Pronto para emitir'))
   assert.ok(!(painel()!.textContent ?? '').includes('Falta:'), 'CNPJ pronto não tem linha de falta')
+})
+
+test('o painel do CNPJ sem regra diz que a tributação é preenchida a cada nota só quando o grupo tem a chave; o selo é o mesmo nos dois (#848)', async () => {
+  const semRegra = linha({ cnpjGrupoId: 'c5', cnpj: '44444444000144', razaoSocial: 'Praça Motos Ltda', a1: PRONTO.a1, ng: { ambiente: 'Producao' }, faltas: [SEM_REGRA_FISCAL] })
+  const t = await montar([{ grupoId: 'g5', grupoNome: 'Grupo Praça', contaNome: 'Rede Exemplo', cnpjs: [semRegra, { ...semRegra, cnpjGrupoId: 'c6', cnpj: '55555555000155', tributacaoEditavel: true }] }])
+  await t.act(async () => { clicar(botaoDaTabela('44.444.444/0001-44')); await esperar(50) })
+  assert.ok((painel()!.textContent ?? '').includes('Falta 1 item'))
+  assert.ok(!(painel()!.textContent ?? '').includes('preenchida a cada nota'), 'sem a chave o detalhe é o de hoje')
+  await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+  await t.act(async () => { clicar(botaoDaTabela('55.555.555/0001-55')); await esperar(50) })
+  assert.ok((painel()!.textContent ?? '').includes('Falta 1 item'))
+  assert.ok((painel()!.textContent ?? '').includes('Falta: regra fiscal. Sem ela, a tributação é preenchida a cada nota e o vendedor não emite.'))
 })
 
 test('tocar no cartão abre o painel do mesmo CNPJ do cartão', async () => {

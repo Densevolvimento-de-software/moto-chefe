@@ -4,12 +4,29 @@ import { observacoesVendaMoto } from './nfe-observacoes'
 import { blingConfig, grupos } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { cifrar, exigirChaveMestra, lerSegredo, pacoteCifrado } from '@/lib/cripto'
 
 const AUTH_URL   = 'https://www.bling.com.br/Api/v3/oauth/authorize'
 const TOKEN_URL  = 'https://www.bling.com.br/Api/v3/oauth/token'
 const API_BASE   = 'https://api.bling.com.br/Api/v3'
 
-async function getCredenciaisGrupo(grupoId: string): Promise<{ clientId: string; clientSecret: string }> {
+// O Client Secret e os tokens ficam cifrados no banco (cripto.ts); o valor gravado antes da cifra (texto puro) ainda vale até a conversão rodar.
+const FRASE_NAO_ABRE = 'A credencial do Bling deste grupo está gravada mas não abre. Cadastre o Client Secret de novo em Admin → Grupos e reconecte em Admin → Bling NF-e.'
+
+/**
+ * Abre um valor gravado, só onde ele é usado. Pacote que não abre (CERT_MASTER_KEY trocada, valor corrompido) vira a frase da tela, sem o valor
+ * nem a mensagem do GCM. Chave ausente não é isso: é configuração do servidor, e segue como o erro que nomeia a variável.
+ */
+function abrirGravado(valor: string): string {
+  if (pacoteCifrado(valor)) exigirChaveMestra()
+  try {
+    return lerSegredo(valor)
+  } catch {
+    throw new RecusaUsuario(FRASE_NAO_ABRE)
+  }
+}
+
+export async function getCredenciaisGrupo(grupoId: string): Promise<{ clientId: string; clientSecret: string }> {
   const [grupo] = await db
     .select({ blingClientId: grupos.blingClientId, blingClientSecret: grupos.blingClientSecret })
     .from(grupos)
@@ -18,7 +35,7 @@ async function getCredenciaisGrupo(grupoId: string): Promise<{ clientId: string;
   if (!grupo?.blingClientId || !grupo?.blingClientSecret) {
     throw new RecusaUsuario('Client ID/Secret do Bling não configurados para este grupo. Configure em Admin → Grupos.')
   }
-  return { clientId: grupo.blingClientId, clientSecret: grupo.blingClientSecret }
+  return { clientId: grupo.blingClientId, clientSecret: abrirGravado(grupo.blingClientSecret) }
 }
 
 function basicHeader(clientId: string, clientSecret: string) {
@@ -63,11 +80,13 @@ async function refreshAccessToken(clientId: string, clientSecret: string, refres
 
 export async function salvarTokens(grupoId: string, access: string, refresh: string, expiresIn: number) {
   const expiresAt = new Date(Date.now() + expiresIn * 1000)
+  const accessToken = cifrar(access)
+  const refreshToken = cifrar(refresh)
   await db.insert(blingConfig)
-    .values({ grupoId, accessToken: access, refreshToken: refresh, expiresAt, atualizadoEm: new Date() })
+    .values({ grupoId, accessToken, refreshToken, expiresAt, atualizadoEm: new Date() })
     .onConflictDoUpdate({
       target: blingConfig.grupoId,
-      set: { accessToken: access, refreshToken: refresh, expiresAt, atualizadoEm: new Date() },
+      set: { accessToken, refreshToken, expiresAt, atualizadoEm: new Date() },
     })
 }
 
@@ -85,11 +104,13 @@ async function getToken(grupoId: string): Promise<string> {
   const agora = new Date()
   // Refresh se o access token expirar nos próximos 5 minutos
   if (!cfg.accessToken || !cfg.expiresAt || cfg.expiresAt <= new Date(agora.getTime() + 5 * 60 * 1000)) {
-    const tokens = await refreshAccessToken(clientId, clientSecret, cfg.refreshToken)
+    // Antes da renovação: se a chave faltasse só na hora de gravar, o refresh token novo se perderia e o antigo já não vale.
+    exigirChaveMestra()
+    const tokens = await refreshAccessToken(clientId, clientSecret, abrirGravado(cfg.refreshToken))
     await salvarTokens(grupoId, tokens.access_token, tokens.refresh_token, tokens.expires_in)
     return tokens.access_token
   }
-  return cfg.accessToken
+  return abrirGravado(cfg.accessToken)
 }
 
 async function blingRequest(grupoId: string, method: string, path: string, body?: unknown) {

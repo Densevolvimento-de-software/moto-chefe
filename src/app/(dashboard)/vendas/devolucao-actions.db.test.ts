@@ -8,7 +8,9 @@ import { cnpjDeTeste, cnpjDoId, semearContaBase, semearSegundoCnpj, semearUsuari
 import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { erroDe } from '@/test/nota-gateway-rede'
-import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import type { DadosVendaMoto, RegraSaida } from '@/lib/notagateway/payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
+import { VENDA_SEM_CLASSIFICACAO_IBSCBS } from '@/lib/notagateway/devolucao'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
 const url = process.env.TEST_DATABASE_URL
@@ -86,7 +88,7 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
     values (${pedidoId}, ${motoId}, ${base.lojaId}, ${admId}, ${admId}, 'Comprador sintético', '35281765043', ${VALOR}, 'pix', '1234') returning id, numero`)
   const notaIdExterno = `mova-orig-${suffix}`
   const chave = '3'.repeat(44)
-  const corpo = payload ?? montarNfeVendaMoto(dadosDaVenda(notaIdExterno), REGRA)
+  const corpo = payload ?? montarNotaComRegra(dadosDaVenda(notaIdExterno), REGRA)
   const notaId = await insertId(sql`insert into notas_fiscais_saida
       (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, data_autorizacao, payload)
     values (${venda.id}, ${venda.numero}, ${base.grupoId}, ${notaIdExterno}, ${ambienteDaNota}, 'Autorizada', '1234', '1', ${chave},
@@ -148,7 +150,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
 const camposDaTela = (extra: Record<string, unknown> = {}) => ({
   natureza: 'Devolução de venda', cfop: '1411', cstIcms: '60', aliquotaIcms: '', baseIcms: '',
   cstPis: '01', aliquotaPis: '0,65', cstCofins: '01', aliquotaCofins: '3', cstIpi: '', aliquotaIpi: '',
-  cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false, ...extra,
+  cstIbsCbs: '000', classTribIbsCbs: '000001', difal: {}, levarVeiculo: false, ...extra,
 }) as unknown as import('@/lib/notagateway/devolucao').CamposFiscaisTela
 
 const devolver = (notaId: string, motivo = 'Cliente devolveu a moto') => actions.transmitirDevolucaoAction(notaId, motivo, camposDaTela())
@@ -442,6 +444,64 @@ test('prévia: dados da original, campos iniciais com CFOP vazio e podeEmitir fe
   const depois = await actions.previsualizarDevolucaoAction(f.notaId)
   assert.equal(depois.ok && depois.podeEmitir, 'Já existe uma devolução desta nota')
   assert.equal(depois.ok && depois.devolucoes.length, 1)
+})
+
+test('NF de venda sem a classificação do IBS/CBS: a prévia já fecha o botão, e transmitir recusa sem gravar nem chamar a NG', async () => {
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-sem-classificacao'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  logado(f.admId)
+  const r = rede(f)
+  const previa = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.equal(previa.ok && previa.podeEmitir, VENDA_SEM_CLASSIFICACAO_IBSCBS)
+  assert.equal(previa.ok && previa.campos.classTribIbsCbs, '')
+
+  // A tela não tem o campo: o pedido leva o que a prévia trouxe, vazio.
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '', classTribIbsCbs: '' }))
+  assert.deepEqual([res.ok, erroDe(res)], [false, VENDA_SEM_CLASSIFICACAO_IBSCBS])
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+  assert.deepEqual([r.posts.length, r.gets.length], [0, 0])
+})
+
+// A tela não tem o campo da classificação: uma chamada direta à action com outro valor não pode furar a trava nem trocar o da venda.
+test('pedido forjado com classificação do IBS/CBS numa venda que saiu sem ela: recusa, sem linha nem chamada à NG', async () => {
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-sem'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
+  assert.deepEqual([res.ok, erroDe(res)], [false, VENDA_SEM_CLASSIFICACAO_IBSCBS])
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+  assert.deepEqual([r.posts.length, r.gets.length], [0, 0])
+})
+
+test('pedido forjado com outra classificação do IBS/CBS: a nota sai com a da venda', async () => {
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-com'), { ...REGRA, classTribIbsCbs: '011003' }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].itens[0].impostos.ibsCbs.classificacaoTributaria, '011003')
+})
+
+// A tela também não tem o campo do CST do IBS/CBS: ele sai só da NF de venda, como a classificação.
+test('pedido forjado com outro CST do IBS/CBS: a nota sai com o CST da venda', async () => {
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-cst-com'), { ...REGRA, cstIbsCbs: '200' }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '410' }))
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].itens[0].impostos.ibsCbs.situacaoTributaria, '200')
+})
+
+test('venda sem CST do IBS/CBS: o CST do pedido forjado não vai na nota', async () => {
+  const f = await cenario(montarNotaComRegra(dadosDaVenda('mova-orig-forjada-cst-sem'), { ...REGRA, cstIbsCbs: null }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '410' }))
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].itens[0].impostos.ibsCbs.situacaoTributaria, undefined)
+  assert.equal(r.posts[0].itens[0].impostos.ibsCbs.classificacaoTributaria, '000001')
 })
 
 test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se ela conhece, atualiza e não descarta', async () => {

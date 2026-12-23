@@ -5,9 +5,6 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
-import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
-import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -25,8 +22,6 @@ const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
 ]
-
-let soltarTrava: (() => Promise<void>) | undefined
 
 const CNPJ_A = cnpjDeTeste()
 const CNPJ_B = cnpjDeTeste()
@@ -49,7 +44,6 @@ const modeloDa = async (contaId: string, rotulo: string) =>
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  soltarTrava = await travarChaveDeTeste()
   const a = await semearContaBase(db, { prefixo: P, nome: 'A', cnpj: CNPJ_A })
   const b = await semearContaBase(db, { prefixo: P, nome: 'B', cnpj: CNPJ_B })
   const irmao = await semearGrupo(db, a.contaId, { prefixo: P, nome: 'A irmao', cnpj: CNPJ_IRMAO })
@@ -81,7 +75,6 @@ before(async () => {
 })
 
 after(async () => {
-  await soltarTrava?.()
   const daSemente = sql`(select id from motos where chassi like ${P + '%'})`
   for (const t of ['historico_estoque', 'motos_fiscal']) await db.execute(sql`delete from ${sql.raw(t)} where moto_id in ${daSemente}`)
   await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
@@ -184,11 +177,11 @@ test('planilha com a ficha do XML e sem destinatário: a moto entra como antes',
   assert.deepEqual(await motosGravadas([P + 'L10']), [{ chassi: P + 'L10', loja_id: semente.lojaA }])
 })
 
-test('chassi que já é moto da Conta com destinatário de fora: mantém a frase de hoje, não a da nota', async () => {
+test('chassi que já é moto da Conta, mesma NF e destinatário de fora: recusa como chassi já existe, com o motivo da mesma NF', async () => {
   usuarioDaSessao = semente.socioA
   await lote([motoDeXml(P + 'L7', CNPJ_A)])
   const r = await lote([{ ...motoDeXml(P + 'L7', CNPJ_IRMAO), emitenteCnpj: emitente.cnpj }])
-  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P}L7: chassi já existe no sistema` })
+  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P}L7: chassi já existe no sistema (a moto já tem entrada com esta NF)` })
 })
 
 test('moto de XML na loja CD com destinatário do CNPJ do grupo entra como antes', async () => {
@@ -368,27 +361,21 @@ test('grupo com 2 CNPJs: entrada manual com destinatário e emitente do 2º CNPJ
   assert.equal(await cnpjEntradaGravado(db, P + 'C18A'), CNPJ_D1)
 })
 
-test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no payload, liberação de mover ligada: a moto existente não se move', async () => {
+test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no payload: a moto existente não se move', async () => {
   usuarioDaSessao = semente.socioA
   const { gravarLoteDeEntrada } = await import('@/lib/entrada-motos')
   await gravarLoteDeEntrada(db, { lojaId: semente.irmaoLoja, usuarioId: semente.socioA.id as string, motos: [planilhaDe(P + 'M5')], fiscais: [] })
-  await ligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'todos')
-  try {
-    const forjada = { chassi: P + 'M5', cor: 'CINZA', motor: '', destinatarioCnpj: CNPJ_A, emitenteCnpj: CNPJ_IRMAO }
-    const r = await manual([forjada], { nf: '1111', cnpjComprador: semente.cnpjIdA })
-    assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P + 'M5'}: chassi já existe no sistema` })
-  } finally {
-    await desligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
-  }
+  const forjada = { chassi: P + 'M5', cor: 'CINZA', motor: '', destinatarioCnpj: CNPJ_A, emitenteCnpj: CNPJ_IRMAO }
+  const r = await manual([forjada], { nf: '1111', cnpjComprador: semente.cnpjIdA })
+  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P + 'M5'}: chassi já existe no sistema` })
   assert.deepEqual(
     await linhas(sql`select m.loja_id, c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${P + 'M5'}`),
     [{ loja_id: semente.irmaoLoja, cnpj: CNPJ_IRMAO }],
   )
 })
 
-test('grupo com 2 CNPJs: moto de XML de fora, chassi já cadastrado e liberação de mover desligada: a frase é a de chassi já existe, não a do banco', async () => {
+test('grupo com 2 CNPJs: moto de XML de fora, chassi já cadastrado: a frase é a de chassi já existe, não a do banco', async () => {
   usuarioDaSessao = semente.socioD
-  await desligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
   const primeira = await lote([motoDeXml(P + 'N3A', CNPJ_D1, semente.modeloD)], { lojaId: semente.lojaD })
   assert.match(primeira.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
   const r = await lote([motoDeXml(P + 'N3A', CNPJ_IRMAO, semente.modeloD)], { lojaId: semente.lojaD })

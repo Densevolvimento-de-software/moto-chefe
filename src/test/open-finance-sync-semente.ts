@@ -5,8 +5,11 @@ import { sql } from 'drizzle-orm'
 import { cifrar } from '@/lib/cripto'
 import type { db as Db } from '@/lib/db'
 import { openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
+import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { instalarMcpaiFalso } from '@/test/mcpai-falso'
 import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 export const novoId = (rotulo: string) => `${rotulo}-${randomUUID()}`
 
@@ -28,6 +31,28 @@ export async function semearRedeComAdmin(db: typeof Db, prefixo: string, rotulo:
 }
 
 export const converterGrupoNaBase = (db: typeof Db, g: Pick<Rede, 'grupoId'>) => db.insert(openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+
+/**
+ * Põe o grupo no fluxo por conta (`grupoNoFluxoPorConta`): chave ligada, conversão feita e URL própria gravada. `tira` deixa um dos três de fora, para provar o
+ * "como hoje" de cada um. A chave vale para todos os grupos: quem a liga segura `comChaveDoOpenFinance`.
+ */
+export async function colocarNoFluxo(db: typeof Db, g: Pick<Rede, 'grupoId'>, tira: 'chave' | 'conversao' | 'url' | null = null) {
+  if (tira !== 'chave') await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'todos')
+  if (tira !== 'conversao') await converterGrupoNaBase(db, g)
+  if (tira !== 'url') await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://mcp.invalido.test/mcp/segredo-ficticio-${randomUUID()}`)} where id = ${g.grupoId}`)
+}
+
+/** Roda `corpo` com a chave do fluxo por conta desligada e a trava de teste na mão; solta a trava antes de o arquivo fechar o pool. */
+export async function comChaveDoOpenFinance(db: typeof Db, corpo: () => Promise<void>) {
+  const soltar = await travarChaveDeTeste()
+  try {
+    await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
+    await corpo()
+  } finally {
+    await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
+    await soltar()
+  }
+}
 
 export type SementeDaConta = Partial<typeof openFinanceContas.$inferInsert>
 const VISTA = new Date('2026-12-01T12:00:00Z')

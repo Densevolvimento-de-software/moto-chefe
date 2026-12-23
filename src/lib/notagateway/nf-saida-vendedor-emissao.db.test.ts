@@ -8,6 +8,7 @@ import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
@@ -66,6 +67,8 @@ before(async () => {
   cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
   notasEmitidas = await import('@/app/(dashboard)/notas-emitidas/actions')
   soltarTrava = await travarChaveDeTeste()
+  // A emissão lê a chave da edição da tributação, que outro arquivo do test:db liga: aqui a nota sai pela regra, como antes.
+  await desligarLiberacao(db, CHAVE_NF_TRIBUTACAO_EDITAVEL)
 })
 afterEach(() => mock.restoreAll())
 beforeEach(async () => {
@@ -102,8 +105,8 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
   await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
 }
 
 const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
@@ -351,7 +354,7 @@ test('disponibilidade: a moto da Conta A não aparece para o vendedor da Conta B
   await ligarChave(a.grupoId)
   await ligarChave(b.grupoId)
   logado(b.vendedorId)
-  assert.deepEqual(await actions.nfePropriaDisponivelAction(a.motoId), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(a.motoId), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   logado(a.vendedorId)
   assert.equal((await actions.nfePropriaDisponivelAction(a.motoId)).disponivel, true)
 })
@@ -360,7 +363,7 @@ test('disponibilidade com id de moto que não é UUID: a tela recebe o mesmo res
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), await actions.nfePropriaDisponivelAction(naoExiste))
 })
 
@@ -931,6 +934,27 @@ test('regra fiscal de saída não cadastrada: a prévia e a transmissão recusam
   assert.equal(await notasGravadas(f.saleId), 0)
 })
 
+test('regra fiscal sem a classificação do IBS/CBS: prévia e transmissão recusam com a falta e quem resolve; nada é gravado nem enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update regras_fiscais_saida set class_trib_ibscbs = null where grupo_id = ${f.grupoId}`)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comConta: true })
+  const cnpj = await cnpjDoCenario(f)
+  const frase = (complemento: string) =>
+    `A NF desta moto sai pelo CNPJ ${cnpj}, que ainda não está pronto para emitir: sem classificação tributária do IBS/CBS na regra fiscal. ${complemento}.`
+  const rede = network()
+
+  logado(f.vendedorId)
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), frase('Peça à administração'))
+  assert.equal(erroDe(await emitir(f.motoId)), frase('Peça à administração'))
+
+  logado(socioId)
+  assert.equal(erroDe(await emitir(f.motoId)), frase('Veja Admin → Notas fiscais'))
+
+  assert.equal(rede.chamadas, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
 test('regra fiscal faltando: aux_adm, que não abre Notas fiscais, recebe "Peça à administração", sem o caminho da tela de Admin; nada sai', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
@@ -1392,7 +1416,7 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
   const { payloads } = network()
   assert.equal(erroDe(await emitir(f.motoId)), 'Sem permissão para emitir NF de saída')
   assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'Sem permissão para emitir NF de saída')
-  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null, tributacaoEditavel: false })
   assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
   assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF gravada')
 })
@@ -1840,8 +1864,8 @@ async function prontoOSegundoCnpj(f: Cenario) {
   await db.execute(sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
     values (${f.grupoId}, ${cnpjB}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-    values (${f.grupoId}, ${cnpjB}, 'Venda de B', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+    values (${f.grupoId}, ${cnpjB}, 'Venda de B', '5102', '00', '6102', '00', '49', '49', '000001')`)
   return { cnpjB, empresaB }
 }
 

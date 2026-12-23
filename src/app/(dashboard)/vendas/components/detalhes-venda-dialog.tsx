@@ -14,7 +14,7 @@ import { TIPOS_CARTAO, type PgtoOS } from '@/lib/conciliacao-status'
 import { PagamentosConciliacao, useConciliacaoAlvo } from '@/components/pagamentos-conciliacao'
 import { CustosDaVenda } from './custos-da-venda'
 import { PainelAssinatura } from './painel-assinatura'
-import { rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
+import { descricaoDoIcms, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { NfSaidaButton } from '../../estoque/components/nf-saida-button'
 import { podeAcompanharNfNaVenda, podeEmitirNfNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { rotuloDoStatus } from '@/lib/status-moto'
@@ -207,9 +207,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
                       )}
                       {tipoPessoaDoDocumento(v.clienteCpf) === 'juridica' && (
                         <Par rotulo="ICMS">
-                          {v.clienteIndicadorIe === 'contribuinte'
-                            ? `Contribuinte — IE ${v.clienteInscricaoEstadual || 'não informada'}`
-                            : v.clienteIndicadorIe === 'isento' ? 'Isenta de inscrição estadual' : 'Não contribuinte'}
+                          {descricaoDoIcms(v.clienteIndicadorIe, v.clienteInscricaoEstadual)}
                         </Par>
                       )}
                       {endereco && <Par rotulo="Endereço">{endereco}</Par>}

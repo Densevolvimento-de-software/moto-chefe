@@ -55,6 +55,8 @@ liga primeiro para alguns grupos e depois para todos.
   #497). Para ela, o grupo que decide é o que emite a NF (`grupoEmissorDaVenda`, #552): o grupo de entrada da moto, quando a transferência entre grupos da Conta está ligada e esse grupo é da mesma Conta; senão, o da loja.
   Exceção decidida pelo Luis em 08/12/2026: grupo com vários CNPJs (ADR-0026), que muda de onde sai
   o CNPJ emissor sem mudar o CNPJ que emite cada moto.
+  Exceção decidida pelo Luis em 15/12/2026: `nf_tributacao_editavel` (editar natureza, CFOP, NCM, CEST e origem só na NF de moto,
+  #842, ADR-0031). O grupo que decide é o mesmo de `nf_ano_revisao`: o que emite a NF.
 - **As opções permanentes do cliente ficam como estão.** Não migram para este mecanismo.
 
 ## Por quê

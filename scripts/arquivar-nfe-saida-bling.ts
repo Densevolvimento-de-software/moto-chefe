@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import postgres from 'postgres'
 import { buscarNfeIdPorNumero } from '../src/lib/bling'
+import { lerSegredo } from '../src/lib/cripto'
 
 const arg = (nome: string) => {
   const i = process.argv.indexOf(nome)
@@ -51,7 +52,7 @@ async function main() {
     // Qualquer chamada autenticada do app passa por getToken, que renova e grava.
     await buscarNfeIdPorNumero(g.id, '1')
     const [c] = await sql`select access_token from bling_config where grupo_id = ${g.id}`
-    token = c.access_token
+    token = lerSegredo(c.access_token)
   }
   await renovar()
 

@@ -14,13 +14,95 @@ import { camposFaltando, type DadosRenave, type OrigemRenave } from '@/lib/notag
 import { ambienteDaNg, NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { NotaResumo, PreviaNfe } from '../../vendas/nfe-propria-actions'
-import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
+import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { DifalForm } from './difal-form'
 import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
+import { DePara, SeloCorrigirAqui } from './conferencia-em-abas'
+import type { MudancaDeCampo } from './rascunho-tributacao'
 
-type Previa = Extract<PreviaNfe, { ok: true }>
-type Comprador = NonNullable<CorrecaoNf['comprador']>
+export type Previa = Extract<PreviaNfe, { ok: true }>
+
+export type Comprador = NonNullable<CorrecaoNf['comprador']>
+export type IeEmCorrecao = { indicador: string; numero: string }
+
+/**
+ * Os campos que a recusa corrige, como o cadastro os tem: o comprador, a ficha da moto e a IE da denegada pelo cliente.
+ * Com a tributação editável (`previa.tributacao`), a ficha não se corrige aqui: NCM e CEST mudam só na nota, pela Tributação (#847).
+ */
+export function useCorrecaoDaRecusa(previa: Previa) {
+  const [comprador, setComprador] = useState<Comprador>(() => ({ ...previa.correcao.comprador }))
+  const [moto, setMoto] = useState(previa.correcao.moto)
+  const [ie, setIe] = useState<IeEmCorrecao>({
+    indicador: previa.correcao.comprador.clienteIndicadorIe ?? '',
+    numero: previa.correcao.comprador.clienteInscricaoEstadual ?? '',
+  })
+  // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
+  const correcao = (): CorrecaoNf => ({
+    comprador,
+    ...(previa.ficha && !previa.tributacao ? { moto } : {}),
+  })
+  const correcaoIe = (): CorrecaoNf => ({
+    ieComprador: { clienteIndicadorIe: ie.indicador || null, clienteInscricaoEstadual: ie.indicador === 'contribuinte' ? ie.numero : null },
+  })
+  return { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe }
+}
+
+/**
+ * Tudo o que a recusa decide a partir da nota, da prévia e do que está sendo corrigido: a tela, o texto do "Por quê?", se pede DIFAL e
+ * quando o reenvio fica à espera da administração. Uma conta só para a tela de hoje e para a recusa em abas.
+ */
+export function regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, renave, difal }: {
+  nota: NotaResumo
+  previa: Previa
+  podeAdministrar: boolean
+  comprador: Comprador
+  ie: IeEmCorrecao
+  renave: DadosRenave | null
+  difal: EntradaDifal
+}) {
+  // `previa.tributacao` é a chave `nf_tributacao_editavel` no grupo que emite: a recusa de CFOP, imposto, NCM e CEST abre a Tributação da nota.
+  const comTributacaoEditavel = !!previa.tributacao
+  const tela = telaDaRecusa(nota, previa.exigeRenave, comTributacaoEditavel)
+  const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
+  const n = nota.numero
+  const porque = tela.tipo === 'duplicidade' && n
+    ? `O número ${n} já foi usado em outra nota da empresa (em geral, uma nota emitida fora do MOVA, como no Bling).`
+    : fraseDaRecusa(nota.motivoStatus, comTributacaoEditavel) ?? nota.motivoStatus ?? 'A SEFAZ não informou o motivo.'
+  const faltamRenave = renave ? camposFaltando(renave).length : 0
+  // A correção pode trocar a UF ou o indicador do comprador, e o DIFAL depende dos dois: recalcula com o que está na tela.
+  const corrigido = compradorParaDifal({
+    clienteEstado: comprador.clienteEstado,
+    clienteIndicadorIe: tela.tipo === 'denegada_cliente' ? ie.indicador : comprador.clienteIndicadorIe,
+  })
+  const exigeDifal = previa.ufEmitente
+    ? vendaExigeDifal({ ufEmitente: previa.ufEmitente, cliente: { indicadorIe: corrigido.indicadorIe, endereco: { uf: corrigido.uf } } })
+    : previa.exigeDifal
+  // O destino da nota com o comprador como está na tela: o padrão de CFOP e de ICMS da Tributação depende dele (#847).
+  const interestadual = previa.ufEmitente
+    ? ehInterestadual({ ufEmitente: previa.ufEmitente, cliente: { endereco: { uf: corrigido.uf } } })
+    : previa.resumo?.interestadual ?? false
+  // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
+  const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
+  // Venda que pede RENAVE, ano ou DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
+  const vendedorSemCampos = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave)
+  const semQuemPreenche = vendedorSemCampos && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // Empresa, duplicidade e denegadas reenviam sem formulário de correção: o mesmo bloqueio vale para o botão.
+  const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
+  const corrigidos = emLista([
+    `a venda nº ${previa.vendaNumero}`,
+    ...(previa.ficha && podeAdministrar && !comTributacaoEditavel ? ['a ficha fiscal da moto'] : []),
+    ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
+    ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),
+  ])
+  const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
+  return {
+    tela, bloqueada, n, porque, faltamRenave, exigeDifal, interestadual, pedeDifal, faltaDifal,
+    vendedorSemCampos, semQuemPreenche, reenviaSemCorrecao, corrigidos, apontados,
+  }
+}
+export type RegrasDaRecusa = ReturnType<typeof regrasDaRecusa>
 
 type Props = {
   nota: NotaResumo
@@ -30,6 +112,10 @@ type Props = {
   podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
+  /** A tributação editada só nesta nota (#842): não se muda aqui, mas o reenvio a leva junto. */
+  tributacaoAlterada: MudancaDeCampo[]
+  /** A prévia não foi relida ao mostrar esta recusa: o formulário tem o cadastro de antes, e salvar o regravaria (#991). Daqui sai o aviso. */
+  cadastroSemReler: boolean
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
@@ -51,84 +137,16 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
-  const tela = telaDaRecusa(nota, previa.exigeRenave)
-  const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
-  const n = nota.numero
-  const porque = tela.tipo === 'duplicidade' && n
-    ? `O número ${n} já foi usado em outra nota da empresa (em geral, uma nota emitida fora do MOVA, como no Bling).`
-    : fraseDaRecusa(nota.motivoStatus) ?? nota.motivoStatus ?? 'A SEFAZ não informou o motivo.'
-
-  const [comprador, setComprador] = useState<Comprador>(() => ({ ...previa.correcao.comprador }))
-  const [moto, setMoto] = useState(previa.correcao.moto)
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+  const { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
+  const regras = regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, renave, difal })
+  const { tela, n, faltamRenave, exigeDifal, pedeDifal, faltaDifal, vendedorSemCampos, semQuemPreenche, reenviaSemCorrecao, corrigidos, apontados } = regras
   const [abertos, setAbertos] = useState<GrupoCorrecao[]>(tela.tipo === 'corrigir' ? tela.abertos : [])
-  const [ie, setIe] = useState({
-    indicador: previa.correcao.comprador.clienteIndicadorIe ?? '',
-    numero: previa.correcao.comprador.clienteInscricaoEstadual ?? '',
-  })
-
-  const faltamRenave = renave ? camposFaltando(renave).length : 0
-  // A correção pode trocar a UF ou o indicador do comprador, e o DIFAL depende dos dois: recalcula com o que está na tela.
-  const corrigido = compradorParaDifal({
-    clienteEstado: comprador.clienteEstado,
-    clienteIndicadorIe: tela.tipo === 'denegada_cliente' ? ie.indicador : comprador.clienteIndicadorIe,
-  })
-  const exigeDifal = previa.ufEmitente
-    ? vendaExigeDifal({ ufEmitente: previa.ufEmitente, cliente: { indicadorIe: corrigido.indicadorIe, endereco: { uf: corrigido.uf } } })
-    : previa.exigeDifal
-  // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
-  const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
-  const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
-  // Venda que pede RENAVE, ano ou DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
-  const vendedorSemCampos = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave)
-  const semQuemPreenche = vendedorSemCampos && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
-  // Empresa, duplicidade e denegadas reenviam sem formulário de correção: o mesmo bloqueio vale para o botão.
-  const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
-  const corrigidos = emLista([
-    `a venda nº ${previa.vendaNumero}`,
-    ...(previa.ficha && podeAdministrar ? ['a ficha fiscal da moto'] : []),
-    ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
-    ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),
-  ])
-  const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
-  // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
-  const correcao = (): CorrecaoNf => ({
-    comprador,
-    ...(previa.ficha ? { moto } : {}),
-  })
-  const correcaoIe = (): CorrecaoNf => ({
-    ieComprador: { clienteIndicadorIe: ie.indicador || null, clienteInscricaoEstadual: ie.indicador === 'contribuinte' ? ie.numero : null },
-  })
 
   return (
     <div className="space-y-4 py-2">
-      <div className="flex items-center gap-3">
-        <span className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-full text-lg font-bold',
-          bloqueada ? 'bg-warning/10 text-warning' : 'bg-destructive/10 text-destructive',
-        )}>!</span>
-        <div>
-          <p className="text-lg font-semibold">{bloqueada ? 'A SEFAZ bloqueou esta nota' : 'A SEFAZ recusou esta nota'}</p>
-          <p className="text-sm text-muted-foreground">{n ? `Nota nº ${n} · ` : ''}venda nº {previa.vendaNumero}</p>
-        </div>
-      </div>
-
-      <div className={cn('space-y-2 rounded-lg px-3.5 py-3 text-sm leading-relaxed', bloqueada ? 'bg-warning/10' : 'bg-destructive/10')}>
-        <p className="wrap-anywhere"><b>Por quê?</b> {porque}</p>
-        {n && (
-          <p>
-            <b>E o número {n}?</b>{' '}
-            {bloqueada
-              ? 'Fica bloqueado e não volta. A nova nota sai com outro número. Isso é normal.'
-              : tela.tipo === 'duplicidade'
-                ? `Já é de outra nota. Acertar a numeração vale para as próximas; no reenvio, esta pode continuar com o nº ${n}.`
-              : tela.tipo === 'corrigir'
-                ? `Continua o mesmo. Corrija abaixo e reenvie: a nota sai de novo com o nº ${n}.`
-                : `Continua o mesmo. Depois da correção, a nota sai de novo com o nº ${n}.`}
-          </p>
-        )}
-      </div>
+      <CabecalhoDaRecusa regras={regras} vendaNumero={previa.vendaNumero} />
 
       {tela.tipo === 'corrigir' && (
         <>
@@ -175,7 +193,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
               {MENSAGEM_ANO_DA_ADMINISTRACAO}
             </p>
           )}
-          {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
+          <OQueFazerDaRecusa tela={tela} nota={nota} previa={previa} />
           <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
             Salvar corrige também {corrigidos}.
           </p>
@@ -187,73 +205,34 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
         </>
       )}
 
-      {tela.tipo === 'empresa' && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
-
-      {tela.tipo === 'duplicidade' && (
-        // Sem número sugerido: o MOVA não vê as notas emitidas fora dele (Bling), e "maior número nosso + 1" poderia repetir a recusa.
-        // Nenhum passo promete que gravar resolve esta nota: o reenvio mantém o número dela (a numeração nova vale para as próximas).
-        <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
-          {previa.podeGravarNumeracao && previa.avisoEmissor && <p className="text-sm">{previa.avisoEmissor}, que comprou a moto.</p>}
-          <ol className="list-decimal space-y-1 pl-5 text-sm">
-            {previa.podeGravarNumeracao ? (
-              <>
-                <li>Em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em {NOME_DO_AMBIENTE[ambienteDaNg(nota.ambiente)]}.</li>
-                <li>Grave o número seguinte ao da última nota emitida pela empresa nesta série, somando as do MOVA e as de outro sistema, como o Bling.</li>
-                <li>Depois, volte aqui e reenvie.</li>
-                <li>Se voltar a mesma recusa, peça à Nota Gateway para acertar o número desta nota.</li>
-              </>
-            ) : (
-              <>
-                <li>Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais.</li>
-                <li>Depois, volte aqui e reenvie.</li>
-                <li>Se voltar a mesma recusa, avise o Admin Geral: ele precisa pedir à Nota Gateway para acertar o número desta nota.</li>
-              </>
-            )}
-          </ol>
-        </div>
-      )}
+      {tela.tipo !== 'corrigir' && <OQueFazerDaRecusa tela={tela} nota={nota} previa={previa} />}
 
       {tela.tipo === 'denegada_cliente' && (
         <IeDoCliente comprador={comprador} ie={ie} onChange={setIe} />
       )}
 
-      {tela.tipo === 'denegada_empresa' && (
-        <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
-          <ol className="list-decimal space-y-1 pl-5 text-sm">
-            <li>Consulte a Inscrição Estadual da empresa no SINTEGRA.</li>
-            <li>Regularize com a SEFAZ (em geral, pelo contador).</li>
-            {previa.podeConfigurarFiscal
-              ? <li>Confira a configuração em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>.</li>
-              : <li>Peça a um Admin Geral ou Sócio para conferir a configuração fiscal.</li>}
-            <li>Depois, volte aqui e emita a nova nota.</li>
-          </ol>
-        </div>
-      )}
-
       {pedeDifal && <DifalForm dados={difal} onChange={onDifal} />}
 
+      {/* O aviso sai da trava na hora de mostrar: desligá-la o apaga, sem estado próprio para limpar. */}
+      {cadastroSemReler && <AvisoSemReleitura />}
       {erro && <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">Detalhes técnicos</summary>
-        <p className="mt-1 whitespace-pre-line wrap-anywhere">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
-      </details>
+      <DetalhesTecnicosDaRecusa motivo={nota.motivoStatus} />
 
       {vendedorSemCampos && tela.tipo !== 'corrigir' && (
         <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{MENSAGEM_ANO_DA_ADMINISTRACAO}</p>
       )}
+      <CartaoDaTributacaoNoReenvio mudancas={tributacaoAlterada} />
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
@@ -270,7 +249,125 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
   )
 }
 
-function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
+/** O título da recusa e as duas caixas de texto (o motivo e o número da nota). */
+export function CabecalhoDaRecusa({ regras: { tela, bloqueada, n, porque }, vendaNumero, tituloRef }: {
+  regras: RegrasDaRecusa
+  vendaNumero: number
+  /** Dá ao título um `tabindex=-1` para a recusa em abas levar o foco até ele (o leitor de tela lê a faixa de cima). */
+  tituloRef?: React.Ref<HTMLParagraphElement>
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <span className={cn(
+          'flex size-9 shrink-0 items-center justify-center rounded-full text-lg font-bold',
+          bloqueada ? 'bg-warning/10 text-warning' : 'bg-destructive/10 text-destructive',
+        )}>!</span>
+        <div>
+          <p ref={tituloRef} tabIndex={tituloRef ? -1 : undefined} className="text-lg font-semibold focus:outline-none">{bloqueada ? 'A SEFAZ bloqueou esta nota' : 'A SEFAZ recusou esta nota'}</p>
+          <p className="text-sm text-muted-foreground">{n ? `Nota nº ${n} · ` : ''}venda nº {vendaNumero}</p>
+        </div>
+      </div>
+
+      <div className={cn('space-y-2 rounded-lg px-3.5 py-3 text-sm leading-relaxed', bloqueada ? 'bg-warning/10' : 'bg-destructive/10')}>
+        <p className="wrap-anywhere"><b>Por quê?</b> {porque}</p>
+        {n && (
+          <p>
+            <b>E o número {n}?</b>{' '}
+            {bloqueada
+              ? 'Fica bloqueado e não volta. A nova nota sai com outro número. Isso é normal.'
+              : tela.tipo === 'duplicidade'
+                ? `Já é de outra nota. Acertar a numeração vale para as próximas; no reenvio, esta pode continuar com o nº ${n}.`
+              : tela.tipo === 'corrigir'
+                ? `Continua o mesmo. Corrija abaixo e reenvie: a nota sai de novo com o nº ${n}.`
+                : `Continua o mesmo. Depois da correção, a nota sai de novo com o nº ${n}.`}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** Os passos das recusas que não se corrigem no cadastro da venda: configuração da empresa, número repetido e IE da empresa denegada. */
+export function OQueFazerDaRecusa({ tela, nota, previa }: { tela: RegrasDaRecusa['tela']; nota: NotaResumo; previa: Previa }) {
+  if (tela.tipo === 'corrigir') return tela.empresa ? <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} /> : null
+  if (tela.tipo === 'empresa') return <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />
+  if (tela.tipo === 'duplicidade') {
+    // Sem número sugerido: o MOVA não vê as notas emitidas fora dele (Bling), e "maior número nosso + 1" poderia repetir a recusa.
+    // Nenhum passo promete que gravar resolve esta nota: o reenvio mantém o número dela (a numeração nova vale para as próximas).
+    return (
+      <div className="space-y-2">
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
+        {previa.podeGravarNumeracao && previa.avisoEmissor && <p className="text-sm">{previa.avisoEmissor}, que comprou a moto.</p>}
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          {previa.podeGravarNumeracao ? (
+            <>
+              <li>Em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em {NOME_DO_AMBIENTE[ambienteDaNg(nota.ambiente)]}.</li>
+              <li>Grave o número seguinte ao da última nota emitida pela empresa nesta série, somando as do MOVA e as de outro sistema, como o Bling.</li>
+              <li>Depois, volte aqui e reenvie.</li>
+              <li>Se voltar a mesma recusa, peça à Nota Gateway para acertar o número desta nota.</li>
+            </>
+          ) : (
+            <>
+              <li>Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais.</li>
+              <li>Depois, volte aqui e reenvie.</li>
+              <li>Se voltar a mesma recusa, avise o Admin Geral: ele precisa pedir à Nota Gateway para acertar o número desta nota.</li>
+            </>
+          )}
+        </ol>
+      </div>
+    )
+  }
+  if (tela.tipo === 'denegada_empresa') {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>Consulte a Inscrição Estadual da empresa no SINTEGRA.</li>
+          <li>Regularize com a SEFAZ (em geral, pelo contador).</li>
+          {previa.podeConfigurarFiscal
+            ? <li>Confira a configuração em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>.</li>
+            : <li>Peça a um Admin Geral ou Sócio para conferir a configuração fiscal.</li>}
+          <li>Depois, volte aqui e emita a nova nota.</li>
+        </ol>
+      </div>
+    )
+  }
+  return null
+}
+
+export function DetalhesTecnicosDaRecusa({ motivo }: { motivo: string | null }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">Detalhes técnicos</summary>
+      <p className="mt-1 whitespace-pre-line wrap-anywhere">{motivo ?? 'Sem motivo informado.'}</p>
+    </details>
+  )
+}
+
+/** A frase da trava `cadastroSemReler` (#991): a tela de hoje e a recusa em abas mostram a mesma, derivada da prop, sem estado próprio. */
+export function AvisoSemReleitura() {
+  return (
+    <p role="alert" className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+      A nota voltou recusada, mas a tela não conseguiu reler o cadastro corrigido. Feche e abra a nota antes de corrigir de novo.
+    </p>
+  )
+}
+
+/** A tributação editada só nesta nota (#842): não se muda na recusa, mas o reenvio a leva junto. */
+export function CartaoDaTributacaoNoReenvio({ mudancas }: { mudancas: MudancaDeCampo[] }) {
+  if (mudancas.length === 0) return null
+  return (
+    <div role="group" aria-label="Tributação alterada nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3 text-sm">
+      <p className="font-medium">Tributação alterada nesta nota, vai junto no reenvio</p>
+      {mudancas.map(m => (
+        <p key={m.campo} className="pt-2 wrap-anywhere"><span className="text-muted-foreground">{m.rotulo}:</span> {m.preenchido ? <b>{m.para}</b> : <DePara de={m.de} para={m.para} />}</p>
+      ))}
+    </div>
+  )
+}
+
+export function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
   titulo: string; resumo: string; apontado: boolean; aberto: boolean; onAbrir: () => void; children: React.ReactNode
 }) {
   return (
@@ -279,7 +376,7 @@ function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
         <>
           <p className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold">
             {titulo}
-            {apontado && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary-text">Corrigir aqui</span>}
+            {apontado && <SeloCorrigirAqui />}
           </p>
           <div className="grid grid-cols-2 gap-2.5 px-3 pb-3">{children}</div>
         </>
@@ -294,21 +391,31 @@ function Grupo({ titulo, resumo, apontado, aberto, onAbrir, children }: {
   )
 }
 
-function Campo({ id, rotulo, valor, onChange, inteiro, inputMode }: {
+export function Campo({ id, rotulo, valor, onChange, inteiro, inputMode, descritoPor }: {
   id: string; rotulo: string; valor: string | null | undefined; onChange: (v: string) => void
   inteiro?: boolean; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']
+  /** Id da dica que descreve o campo para o leitor de tela. */
+  descritoPor?: string
 }) {
   return (
     <div className={cn('space-y-1', inteiro && 'col-span-2')}>
       <Label htmlFor={id} className="text-muted-foreground">{rotulo}</Label>
-      <Input id={id} value={valor ?? ''} onChange={e => onChange(e.target.value)} inputMode={inputMode} className="h-10" />
+      <Input id={id} value={valor ?? ''} onChange={e => onChange(e.target.value)} inputMode={inputMode} aria-describedby={descritoPor} className="h-10" />
     </div>
   )
 }
 
-/** Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535). */
-function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean }) {
+export const ID_DA_DICA_DA_IE = 'corr-ie-dica'
+
+/**
+ * Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535).
+ * `dicaDaIe`: a SEFAZ apontou a IE do cliente (210, 728, 690); a frase fica vermelha sob o campo e descreve a IE, até ela mudar.
+ */
+export function CamposComprador({ valor: v, onChange, podeAdministrar, dicaDaIe }: {
+  valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean; dicaDaIe?: string | null
+}) {
   const juridica = tipoPessoaDoDocumento(v.clienteCpf) === 'juridica'
+  const descritoPor = dicaDaIe ? ID_DA_DICA_DA_IE : undefined
   return (
     <>
       <fieldset disabled={!podeAdministrar} className="contents">
@@ -331,6 +438,7 @@ function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Compr
               id="corr-ind-ie"
               value={v.clienteIndicadorIe ?? 'nao_contribuinte'}
               onChange={e => onChange({ clienteIndicadorIe: e.target.value })}
+              aria-describedby={descritoPor}
               className="h-10 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
             >
               <option value="contribuinte">Tem</option>
@@ -339,18 +447,19 @@ function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Compr
             </select>
           </div>
           {v.clienteIndicadorIe === 'contribuinte' && (
-            <Campo id="corr-ie" rotulo="Número da IE" valor={v.clienteInscricaoEstadual} onChange={x => onChange({ clienteInscricaoEstadual: x })} inputMode="numeric" />
+            <Campo id="corr-ie" rotulo="Número da IE" valor={v.clienteInscricaoEstadual} onChange={x => onChange({ clienteInscricaoEstadual: x })} inputMode="numeric" descritoPor={descritoPor} />
           )}
+          {dicaDaIe && <p id={ID_DA_DICA_DA_IE} className="col-span-2 border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">{dicaDaIe}</p>}
         </>
       )}
     </>
   )
 }
 
-function IeDoCliente({ comprador, ie, onChange }: {
+export function IeDoCliente({ comprador, ie, onChange }: {
   comprador: Comprador
-  ie: { indicador: string; numero: string }
-  onChange: (ie: { indicador: string; numero: string }) => void
+  ie: IeEmCorrecao
+  onChange: (ie: IeEmCorrecao) => void
 }) {
   const opcoes: [string, string, string | null][] = [
     ['contribuinte', 'Sim', 'Informe a inscrição correta abaixo'],

@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
+import { tributacaoDaNota } from './tributacao'
+import { aplicarEdicao } from './tributacao-editada'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { observacoesVendaMoto } from '../nfe-observacoes'
 import {
   camposIniciais, idExternoDevolucao, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
@@ -38,7 +41,7 @@ function venda(extra: Partial<DadosVendaMoto> = {}, obs?: string): DadosVendaMot
 function notaOriginal(extra: Partial<DadosVendaMoto> = {}, obs?: string): NotaOriginal {
   return {
     numero: '1234', chave: '3'.repeat(44), dataAutorizacao: '2026-07-20T15:00:00.000Z',
-    payload: montarNfeVendaMoto(venda(extra, obs), REGRA),
+    payload: montarNotaComRegra(venda(extra, obs), REGRA),
   }
 }
 
@@ -64,6 +67,56 @@ test('payload da devolução', () => {
   assert.match(p.informacoesAdicionais, /^DEVOLUÇÃO REFERENTE À NOTA FISCAL 1234 DATADA DE 20\/07\/2026\nMotivo: Troca/)
   assert.match(p.informacoesAdicionais, /Chassi: /)
   assert.doesNotMatch(p.informacoesAdicionais, /GARANTIA/)
+})
+
+test('devolução de venda com NCM, CEST e origem editados na nota leva os mesmos três; natureza e CFOP são da devolução (#842)', () => {
+  const v = venda()
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), { naturezaOperacao: 'Venda editada', cfop: '5101', ncm: '87116010', cest: '2100100', origem: '3' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const p = devolucao({ ...camposIniciais(o.payload), cfop: '1411' }, o)
+  assert.deepEqual([p.itens[0].ncm, p.itens[0].cest, p.itens[0].impostos.icms.origem], ['87116010', '2100100', 3])
+  assert.deepEqual([p.naturezaOperacao, p.itens[0].cfop], ['Devolução de venda', '1411'])
+})
+
+// Cenário 18 e P10: a devolução parte do payload gravado da venda, então herda o que a nota levou; o IBPT não vai na devolução.
+test('devolução de venda com PIS, COFINS e IPI editados leva os códigos e as alíquotas da nota editada', () => {
+  const v = venda()
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), {
+    cstPis: '07', aliquotaPis: '', cstCofins: '02', aliquotaCofins: '7.6', cstIpi: '50', aliquotaIpi: '5', ibptFederal: '20', ibptEstadual: '10',
+  })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const c = camposIniciais(o.payload)
+  assert.deepEqual(
+    [c.cstPis, c.aliquotaPis, c.cstCofins, c.aliquotaCofins, c.cstIpi, c.aliquotaIpi],
+    ['07', '', '02', '7,6', '50', '5'],
+  )
+  // A tela traz as alíquotas com vírgula; `validarCampos` as devolve com ponto para a nota.
+  const lidos = validarCampos({ ...c, cfop: '1411' })
+  assert.ok(lidos.ok)
+  const impostos = devolucao(lidos.campos, o).itens[0].impostos
+  assert.deepEqual([impostos.pis, impostos.cofins, impostos.ipi], [
+    { situacaoTributaria: '07' },
+    { situacaoTributaria: '02', porAliquota: { aliquota: 7.6 } },
+    { situacaoTributaria: '50', porAliquota: { aliquota: 5 } },
+  ])
+  assert.equal('percentualAproximadoTributos' in impostos, false)
+})
+
+// D1 da Etapa 6 (#844): a venda com IPI 53 sai com porAliquota 0, e a devolução, que parte do payload gravado, leva o grupo do IPI do mesmo jeito.
+test('devolução de venda com IPI editado para 53 traz a alíquota 0 da nota e leva o IPI com porAliquota 0', () => {
+  const v = venda()
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIpi: '53', aliquotaIpi: '' })) }
+  const c = camposIniciais(o.payload)
+  assert.deepEqual([c.cstIpi, c.aliquotaIpi], ['53', '0'])
+  const lidos = validarCampos({ ...c, cfop: '1411' })
+  assert.ok(lidos.ok)
+  assert.deepEqual(devolucao(lidos.campos, o).itens[0].impostos.ipi, { situacaoTributaria: '53', porAliquota: { aliquota: 0 } })
+})
+
+test('devolução de venda editada para "Sem IPI" sai sem o bloco do IPI', () => {
+  const v = venda()
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIpi: '', aliquotaIpi: '' })) }
+  assert.equal('ipi' in devolucao({ ...camposIniciais(o.payload), cfop: '1411' }, o).itens[0].impostos, false)
 })
 
 test('camposIniciais: CFOP vazio e os CST da venda', () => {
@@ -160,6 +213,17 @@ test('validarCampos: entrada que não é objeto', () => {
   }
 })
 
+test('validarCampos: a classificação do IBS/CBS é obrigatória, com 6 números', () => {
+  const SEM_CLASSIFICACAO = 'A NF de venda saiu sem a classificação tributária do IBS/CBS: a devolução pelo MOVA não sai. Fale com o suporte.'
+  const { classTribIbsCbs: _fora, ...semOCampo } = comCfop()
+  for (const campos of [{ ...comCfop(), classTribIbsCbs: '' }, { ...comCfop(), classTribIbsCbs: '   ' }, semOCampo]) {
+    assert.deepEqual(validarCampos(campos), { ok: false, erro: SEM_CLASSIFICACAO })
+  }
+  assert.deepEqual(validarCampos({ ...comCfop(), classTribIbsCbs: '00001' }), { ok: false, erro: 'Classificação tributária do IBS/CBS: use 6 números' })
+  const ok = validarCampos({ ...comCfop(), classTribIbsCbs: ' 000001 ' })
+  assert.equal(ok.ok && ok.campos.classTribIbsCbs, '000001')
+})
+
 test('validarCampos: tipos errados e chave desconhecida', () => {
   const naoTexto = validarCampos({ ...comCfop(), cstPis: 1 })
   assert.ok(!naoTexto.ok && /CST do PIS/.test(naoTexto.erro))
@@ -210,7 +274,7 @@ test('ida e volta: o que a tela traz preenchido volta igual (3 casas, DIFAL, int
     difal: { aliquotaInterna: 18, percentualFcp: 2 } as any,
   })
   const regra3 = { ...REGRA, aliquotaIcmsInterestadual: '12.345', aliquotaPis: '1.65' }
-  const payload = montarNfeVendaMoto({ ...venda({ cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } }, difal: { aliquotaInterna: 18, percentualFcp: 2 } as any }) }, regra3)
+  const payload = montarNotaComRegra({ ...venda({ cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } }, difal: { aliquotaInterna: 18, percentualFcp: 2 } as any }) }, regra3)
   const nota = { ...o, payload }
   const inicial = camposIniciais(payload)
   assert.equal(inicial.aliquotaIcms, '12,345')
@@ -224,6 +288,43 @@ test('ida e volta: o que a tela traz preenchido volta igual (3 casas, DIFAL, int
   assert.equal(p.itens[0].impostos.icms.baseCalculo, i.icms.baseCalculo)
   assert.equal(p.itens[0].impostos.pis.porAliquota.aliquota, i.pis.porAliquota!.aliquota)
   for (const k of Object.keys(inicial.difal)) assert.equal(p.itens[0].impostos.icms[k], (i.icms as any)[k], k)
+})
+
+test('devolução de venda com código e alíquota do ICMS editados, com DIFAL, leva o mesmo código, alíquota, base e DIFAL (#843)', () => {
+  const v = venda({
+    cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } },
+    difal: { aliquotaInterna: 18, percentualFcp: 2 } as any,
+  })
+  const editada = aplicarEdicao(tributacaoDaNota(v, REGRA), { cstIcms: '00', aliquotaIcms: '7' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(v, editada) }
+  const lida = validarCampos({ ...camposIniciais(o.payload), cfop: '2411' })
+  assert.ok(lida.ok)
+  const venda1 = o.payload.itens[0].impostos.icms as Record<string, unknown>
+  const devolvida = devolucao(lida.campos, o).itens[0].impostos.icms
+  assert.deepEqual([venda1.situacaoTributaria, venda1.aliquota, venda1.aliquotaInterestadualDifal], ['00', 7, 7])
+  for (const k of ['situacaoTributaria', 'aliquota', 'baseCalculo', 'aliquotaUFDestinoDifal', 'aliquotaInterestadualDifal', 'valorUFDestinoDifal', 'valorFCPDifal']) {
+    assert.equal(devolvida[k], venda1[k], k)
+  }
+})
+
+test('devolução de venda com CST e classificação do IBS/CBS editados lê os dois do payload da venda e leva os mesmos na nota de entrada (#851)', () => {
+  const editada = aplicarEdicao(tributacaoDaNota(venda(), REGRA), { cstIbsCbs: '011', classTribIbsCbs: '011003' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(venda(), editada) }
+  const inicial = camposIniciais(o.payload)
+  assert.deepEqual([inicial.cstIbsCbs, inicial.classTribIbsCbs], ['011', '011003'])
+  const lida = validarCampos({ ...inicial, cfop: '1411' })
+  assert.ok(lida.ok)
+  assert.deepEqual(devolucao(lida.campos, o).itens[0].impostos.ibsCbs, { situacaoTributaria: '011', classificacaoTributaria: '011003' })
+})
+
+test('devolução de venda com a classificação trocada e o CST vazio leva só a classificação (#851)', () => {
+  const editada = aplicarEdicao(tributacaoDaNota(venda(), REGRA), { classTribIbsCbs: '200001', cstIbsCbs: '' })
+  const o: NotaOriginal = { ...original, payload: montarNfeVendaMoto(venda(), editada) }
+  const inicial = camposIniciais(o.payload)
+  assert.deepEqual([inicial.cstIbsCbs, inicial.classTribIbsCbs], ['', '200001'])
+  const lida = validarCampos({ ...inicial, cfop: '1411' })
+  assert.ok(lida.ok)
+  assert.deepEqual(devolucao(lida.campos, o).itens[0].impostos.ibsCbs, { classificacaoTributaria: '200001' })
 })
 
 test('CST do ICMS esvaziado some do JSON e a origem do original fica', () => {

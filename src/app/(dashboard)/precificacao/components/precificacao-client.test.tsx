@@ -5,6 +5,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar } from '@/test/eventos-dom'
+import type { TaxasDaTela } from '../actions'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -12,8 +13,9 @@ after(desmontarDom)
 const nada = async () => ({ ok: true, dados: undefined })
 const alternar = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefined }))
 const excluir = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefined }))
+const salvarTaxas = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefined }))
 mock.module('../actions', { namedExports: {
-  salvarTaxasAction: nada, salvarPrecoAction: nada, salvarPadraoSimuladorAction: nada, toggleAtivoAction: alternar,
+  salvarTaxasAction: salvarTaxas, salvarPrecoAction: nada, salvarPadraoSimuladorAction: nada, toggleAtivoAction: alternar,
   excluirModeloAction: excluir, previaImportacaoAction: nada, importarPrecosAction: nada, salvarEntradaMinimaReservaAction: nada,
   previaCopiaPrecosAction: nada, copiarPrecosAction: nada,
 } })
@@ -22,6 +24,7 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   alternar.mock.resetCalls()
   excluir.mock.resetCalls()
+  salvarTaxas.mock.resetCalls()
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 
@@ -40,18 +43,21 @@ const MODELOS = [
   modelo('SEMPRECO', { precId: null, valorMinimo: null }),
 ]
 
-async function montar(padraoSimulador: 'taxas' | 'avista_12x', copiarPara?: { id: string; nome: string }[]) {
+async function montar(padraoSimulador: 'taxas' | 'avista_12x', copiarPara?: { id: string; nome: string }[], taxasIniciais: TaxasDaTela = TAXAS) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { PrecificacaoClient } = await import('./precificacao-client')
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => {
-    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', lojaNome: 'Loja A', taxas: TAXAS, modelos: MODELOS, padraoSimulador, lojasEntradaMinima: [], copiarPara }))
+  // `taxas` troca entre renders: é o que a página manda de novo depois do `revalidatePath` de uma action.
+  const render = (taxas: TaxasDaTela = TAXAS) => act(async () => {
+    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', lojaNome: 'Loja A', taxas, modelos: MODELOS, padraoSimulador, lojasEntradaMinima: [], copiarPara }))
   })
+  await render(taxasIniciais)
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
+  return { render }
 }
 
 const texto = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/ /g, ' ')
@@ -130,4 +136,17 @@ test('com lojas de destino o botão fica ao lado de "Importar planilha" e abre o
   assert.match(texto(document.body), /Os preços de Loja A vão para as lojas que você marcar/)
   assert.ok(document.querySelector('input[aria-label="Loja B"]') && document.querySelector('input[aria-label="Loja C"]'))
   assert.equal(document.querySelector('input[aria-label="Loja A"]'), null)
+})
+
+// Grupo no fluxo por conta (#634, PR10a): a tela abre sem o campo do custo do PIX (`custoPixTaxa: null`). Se o grupo sair do fluxo com a tela aberta,
+// o `revalidatePath` manda o custo de verdade: o campo tem de nascer com ele, senão o 2º Salvar grava 0 sobre o custo do grupo.
+test('o grupo sai do fluxo por conta com a tela aberta: o campo do custo do PIX mostra o custo do grupo e o Salvar manda esse custo, não 0', async () => {
+  const t = await montar('taxas', undefined, { ...TAXAS, custoPixTaxa: null })
+  assert.equal(document.getElementById('custo-pix'), null)
+  await t.render({ ...TAXAS, custoPixTaxa: '0.003000' })
+  const campo = document.getElementById('custo-pix') as HTMLInputElement | null
+  assert.equal(campo?.value, '0,3')
+  await clicar([...document.querySelectorAll('button')].find(b => texto(b).trim() === 'Salvar taxas'))
+  assert.equal(salvarTaxas.mock.calls.length, 1)
+  assert.equal((salvarTaxas.mock.calls[0].arguments[1] as { custoPixTaxa?: string }).custoPixTaxa, '0.003')
 })

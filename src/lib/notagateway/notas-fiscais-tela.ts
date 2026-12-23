@@ -3,6 +3,8 @@ import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { certificadosDigitais, cnpjsGrupo, contas, grupos, lojas, motos, motosFiscal, notagatewayConfig, regrasFiscaisSaida, usuarios } from '@/lib/db/schema'
 import { listarGruposVisiveis } from '@/lib/grupo'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { caminhosDaLogo } from '@/lib/logo-danfe'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { ADMINS } from '@/lib/navegacao'
@@ -38,6 +40,10 @@ export type LinhaCnpj = {
   /** O gravado, também sem empresa: o formulário parte dele, senão cadastrar a empresa trocaria Produção por Homologação sem avisar. */
   ambienteGravado: 'Homologacao' | 'Producao' | null
   regra: boolean
+  /** A regra tem a classificação do IBS/CBS: sem ela o CNPJ não emite, e a coluna da regra diz "Incompleta". */
+  classificacaoIbsCbs: boolean
+  /** A edição da tributação por nota está ligada no grupo do CNPJ: sem regra fiscal, quem edita ainda emite (#848). */
+  tributacaoEditavel: boolean
   /** Os valores da regra como o formulário do painel os mostra; nulo sem regra. */
   valoresDaRegra: RegraDoCnpj | null
   siteDanfe: string | null
@@ -134,6 +140,9 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
   const estados = await estadosDosCnpjsParaEmitir(doCnpj.map(r => ({ grupoId: r.grupoId, cnpjGrupoId: r.cnpjGrupoId })), exec)
   const regras = await regrasDosCnpjs(cnpjIds, contaDoEscopo, exec)
   const fichas = await fichasDosCnpjs(cnpjIds, contaDoEscopo, exec)
+  // A chave decide pelo grupo do CNPJ, o que emite a NF (ADR-0022); a leitura vem da memória das liberações, não do banco a cada grupo.
+  const comChave = new Map<string, boolean>()
+  for (const grupoId of new Set(doCnpj.map(r => r.grupoId))) comChave.set(grupoId, await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, grupoId))
 
   const porGrupo = new Map<string, GrupoDaTela>()
   for (const r of rows) {
@@ -150,6 +159,8 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       ng: e.empresa ? { ambiente: ambienteDaNg(r.ambiente ?? '') } : null,
       ambienteGravado: r.ambiente === null ? null : ambienteDaNg(r.ambiente),
       regra: e.regra,
+      classificacaoIbsCbs: e.classificacaoIbsCbs,
+      tributacaoEditavel: comChave.get(r.grupoId) ?? false,
       valoresDaRegra: regras.get(r.cnpjGrupoId) ?? null,
       siteDanfe: r.siteDanfe,
       logoEnviadaEm: r.logoEnviadaEm?.toISOString() ?? null,

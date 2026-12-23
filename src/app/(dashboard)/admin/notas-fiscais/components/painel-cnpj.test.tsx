@@ -41,7 +41,7 @@ afterEach(async () => {
 })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, classificacaoIbsCbs: false, tributacaoEditavel: false, valoresDaRegra: null,
   siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
@@ -55,7 +55,7 @@ const REGRA_EM_BRANCO = Object.fromEntries(Object.keys(REGRA_A).map(k => [k, '']
 // o certificado do C é de outro CNPJ da mesma raiz (a regra do A1 aceita), não do CNPJ da linha.
 const A = linha({
   cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', a1: { titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true },
-  ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A, siteDanfe: 'www.a.com.br', logoEnviadaEm: '2026-12-02T15:00:00.000Z', logoEnviadaPor: 'Ana',
+  ng: { ambiente: 'Producao' }, regra: true, classificacaoIbsCbs: true, tributacaoEditavel: false, valoresDaRegra: REGRA_A, siteDanfe: 'www.a.com.br', logoEnviadaEm: '2026-12-02T15:00:00.000Z', logoEnviadaPor: 'Ana',
   fichas: { total: 5, comFicha: 3 },
 })
 const B = linha({ cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292' })
@@ -174,7 +174,7 @@ test('quando o servidor manda a linha do CNPJ com a empresa e a regra gravadas, 
   const t = await montar()
   await abrir(t, '11.111.111/0002-92')
   assert.ok(textoDaTela().includes('ainda não cadastrada') && textoDaTela().includes('Sem regra cadastrada'))
-  const gravado = { ...B, ng: { ambiente: 'Producao' as const }, regra: true, valoresDaRegra: { ...REGRA_A, naturezaOperacao: 'Venda B' } }
+  const gravado = { ...B, ng: { ambiente: 'Producao' as const }, regra: true, classificacaoIbsCbs: true, valoresDaRegra: { ...REGRA_A, naturezaOperacao: 'Venda B' } }
   await t.redesenhar(props({ grupos: [{ ...GRUPOS[0], cnpjs: [A, gravado] }, GRUPOS[1]] }))
   assert.ok(botao('Trocar'), 'a empresa passou a estar cadastrada')
   assert.ok(!textoDaTela().includes('Sem regra cadastrada'))

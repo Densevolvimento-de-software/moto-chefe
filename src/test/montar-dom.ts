@@ -8,6 +8,8 @@ const GLOBAIS_DA_JANELA = [
   // Upload de arquivo. O File fica o do Node (o FormData do Node só aceita o dele); quem lê com o
   // FileReader cria o arquivo com `dom.window.File`.
   'FileReader',
+  // O Node não entrega localStorage sem arquivo; a tela que guarda preferência usa o do JSDOM.
+  'localStorage',
 ] as const
 
 const g = globalThis as Record<string, unknown>

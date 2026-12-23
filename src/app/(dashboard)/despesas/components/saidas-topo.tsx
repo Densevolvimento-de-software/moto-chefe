@@ -20,11 +20,13 @@ type Props = {
   sincronizarAoAbrir: boolean
   /** URL sem o parâmetro `sync`: depois de um sync pedido por ele, para o F5 não repetir. */
   urlSemSync: string
+  /** Conta nova ou que não veio mais (calculado no servidor, do que está guardado): aparece ao abrir, antes de qualquer sincronização. */
+  avisosDeContas: string[]
 }
 
 // A sincronização com o mcp.ai leva de segundos a mais de 2 min: roda aqui, depois de a tela já ter
 // aparecido com o que está no banco (mesmo desenho da PIX, #126/#129).
-export function SaidasTopo({ itens, from, to, hoje, rotuloSync, modoInicial, sincronizarAoAbrir, urlSemSync }: Props) {
+export function SaidasTopo({ itens, from, to, hoje, rotuloSync, modoInicial, sincronizarAoAbrir, urlSemSync, avisosDeContas }: Props) {
   const router = useRouter()
   const { pendente, disparar } = useAcaoDemorada<ResultadoSyncSaidas>('/api/despesas/sincronizar')
   // falha = nada sincronizou; parcial = alguma conta não foi lida.
@@ -70,6 +72,13 @@ export function SaidasTopo({ itens, from, to, hoje, rotuloSync, modoInicial, sin
 
   return (
     <div className="space-y-6">
+      {avisosDeContas.length > 0 && (
+        <div className="space-y-1">
+          {avisosDeContas.map((texto, i) => (
+            <p key={`${i}:${texto}`} className="border-l-2 border-destructive py-1 pl-3 text-sm text-destructive">{texto}</p>
+          ))}
+        </div>
+      )}
       {aviso?.tipo === 'falha' && (
         // Aviso discreto: o motivo técnico fica no tooltip para não poluir a tela.
         <p className="text-xs text-muted-foreground" title={aviso.detalhe}>

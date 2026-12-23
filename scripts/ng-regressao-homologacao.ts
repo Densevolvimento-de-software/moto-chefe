@@ -22,6 +22,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { criarRegistro, lerCredencialHomologacao, mascarar, rodarColecao, ufDoEmitente, type Regra } from './lib/postman-ng'
 import { montarNfeVendaMoto, type DadosVendaMoto } from '../src/lib/notagateway/payload'
+import { tributacaoDaNota } from '../src/lib/notagateway/tributacao'
 import { formaPagamentoNfe } from '../src/lib/notagateway/venda'
 import { montarVeiculoNovo, sugestaoRenave, validarRenave } from '../src/lib/notagateway/veiculo'
 
@@ -76,7 +77,8 @@ function dadosSinteticos(idExterno: string, ufEmitente: string): DadosVendaMoto 
 }
 
 function payloads(idTeste: string, ufEmitente: string, regra: Regra) {
-  const base = montarNfeVendaMoto(dadosSinteticos(`${idTeste}-n`, ufEmitente), regra)
+  const dados = dadosSinteticos(`${idTeste}-n`, ufEmitente)
+  const base = montarNfeVendaMoto(dados, tributacaoDaNota(dados, regra))
   const variantes = { payloadNota: JSON.stringify(base), textoCarta: TEXTO_CARTA }
   if (!variantes.payloadNota.includes('"ambienteEmissao":"Homologacao"') || variantes.payloadNota.includes('Producao')) {
     throw new Error('payloadNota fora de Homologacao')

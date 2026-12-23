@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import {
-  lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, SEM_NUMERACAO, seloDaLinha, textoDasFaltas,
+  detalheDasFaltas, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, SEM_NUMERACAO, seloDaLinha, textoDasFaltas,
   type Resumo, type Tom,
 } from './resumo-cnpj'
 import { PainelCnpj } from './painel-cnpj'
@@ -55,7 +55,7 @@ function DetalheDoCnpj({ c }: { c: LinhaCnpj }) {
 
 function CartaoDoCnpj({ c, onAbrir }: { c: LinhaCnpj; onAbrir: () => void }) {
   const campos: [string, Resumo][] = [
-    ['Certificado A1', resumoDoA1(c.a1)], ['Nota Gateway', resumoDaNg(c.ng)], ['Regra fiscal', resumoDaRegra(c.regra)], ['Logo', resumoDaLogo(c.logoEnviadaEm)],
+    ['Certificado A1', resumoDoA1(c.a1)], ['Nota Gateway', resumoDaNg(c.ng)], ['Regra fiscal', resumoDaRegra(c)], ['Logo', resumoDaLogo(c.logoEnviadaEm)],
   ]
   return (
     <button type="button" onClick={onAbrir} className="block w-full border-t p-3 text-left first:border-t-0 hover:bg-muted/50 md:p-4">
@@ -117,7 +117,7 @@ export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }:
                     </TableCell>
                     <TableCell className="px-3"><Ponto {...resumoDoA1(c.a1)} /></TableCell>
                     <TableCell className="px-3"><Ponto {...resumoDaNg(c.ng)} /></TableCell>
-                    <TableCell className="px-3"><Ponto {...resumoDaRegra(c.regra)} /></TableCell>
+                    <TableCell className="px-3"><Ponto {...resumoDaRegra(c)} /></TableCell>
                     <TableCell className="px-3"><Ponto {...resumoDaLogo(c.logoEnviadaEm)} /></TableCell>
                     <TableCell className="px-3"><Selo faltas={c.faltas} /></TableCell>
                     <TableCell className="px-3 text-right">
@@ -156,7 +156,7 @@ export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }:
                 </SheetTitle>
                 <p className="text-xs text-muted-foreground">{lojasDoCnpj(alvo.cnpj)}</p>
                 <div className="pt-1"><Selo faltas={faltasDoTopo} /></div>
-                {faltasDoTopo.length > 0 && <p className="text-sm text-warning">Falta: {textoDasFaltas(faltasDoTopo)}.</p>}
+                {faltasDoTopo.length > 0 && <p className="text-sm text-warning">{detalheDasFaltas(alvo.cnpj, faltasDoTopo)}</p>}
               </div>
               <SheetClose render={<Button variant="outline" size="sm" />}>Fechar</SheetClose>
             </SheetHeader>

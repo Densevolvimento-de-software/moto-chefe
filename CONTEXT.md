@@ -331,7 +331,11 @@ Mão de obra do catálogo de uma Rede, cobrada numa OS. Grupos e lojas da mesma 
 o catálogo e o preço de cada serviço. O nome e o valor registrados numa OS preservam seu histórico.
 
 **Peça**:
-Item do catálogo de peças e acessórios, com quantidade em estoque.
+Item do catálogo de peças e acessórios, com quantidade em estoque e, para a nota fiscal, NCM, CEST (opcional) e
+origem. Vêm da última nota de entrada por XML; o NCM e o CEST também se corrigem no cadastro. O preço de venda da peça
+existente se ajusta na própria entrada, só por quem tem o lápis (administração); a peça nova leva o preço de quem registra.
+O custo vem só da nota de compra: nota de remessa (CFOP de saída terminado em 910 ou 949, como bonificação e garantia) soma
+o saldo e não muda o custo.
 
 **Venda de peça**:
 Venda de balcão de peças e acessórios, sem nota fiscal.
@@ -415,12 +419,26 @@ NF da fábrica para o grupo, que dá origem à moto no estoque.
 Os dados fiscais de cada moto, copiados da nota de entrada. O nome do produto vai literal para a
 NF de saída.
 
+**Regra fiscal**:
+A tributação padrão das NFs de saída de um CNPJ: natureza da operação, CFOP e códigos e alíquotas de
+imposto, para venda dentro e fora do estado. Quem cadastra é o `admin_geral` ou o `admin_socio`. Não se
+copia de um CNPJ para outro.
+_Evitar_: tributação (sozinha), configuração fiscal
+
+**Tributação da nota**:
+Os dados fiscais com que uma NF de saída é emitida. Começa com a regra fiscal do CNPJ emissor e a ficha
+fiscal da moto, e quem emite pode mudar para aquela nota, sem alterar nenhuma das duas (ADR-0031). Sem
+regra fiscal no CNPJ, e só com a Liberação gradual da tributação da nota ligada, quem administra (`admin_geral`,
+`admin_socio`, `aux_adm`) preenche a tributação toda na própria nota; o vendedor não emite. A NF de devolução parte dela.
+_Evitar_: regra fiscal (é o padrão do CNPJ), ficha fiscal (é da moto)
+
 **NF de saída**:
 Nota fiscal que o CNPJ de entrada da moto emite ao vendê-la (sem ele, o CNPJ da loja), pela Nota Gateway.
 _Evitar_: nota, nota fiscal (sozinhos), quando houver dúvida entre entrada e saída
 
 **Pronto para emitir**:
 O CNPJ emissor tem o que a NF de saída exige, tudo do próprio CNPJ: certificado A1 válido, empresa na Nota Gateway e regra fiscal de saída. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
+Com a Liberação gradual da tributação da nota ligada para o grupo do CNPJ (ADR-0031), só o A1 e a empresa na Nota Gateway impedem a nota: sem a regra fiscal, a tributação é preenchida a cada nota, e o vendedor não emite.
 _Evitar_: configurado, habilitado (para o CNPJ)
 
 **Cancelamento da NF de saída**:
