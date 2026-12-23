@@ -5,7 +5,7 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { sql } from 'drizzle-orm'
+import { leitorDeLojasGravadas, marcaDeTeste, respostaDaAction as resposta, sinalDeDemanda as sinalDe } from '@/test/lancamento-em-loja'
 import { semearLoja, semearUsuario } from '@/test/semear-conta'
 import { PERSONAS, semearContaComCd, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { usuarioDaRede } from '@/lib/grupos-liberados'
@@ -70,31 +70,19 @@ function entrarComo(c: Conta, p: Persona, lojaId?: string) {
   grupoAtivoNoCookie = c.grupoId
 }
 
-// Maiúscula e sem hífen: serve de texto livre e de chassi.
-const novaMarca = () => `ABA1080${randomUUID().replaceAll('-', '').toUpperCase()}`
-
-/** Loja de cada linha gravada com a marca. */
-const lojasGravadas = async (tabela: string, coluna: string, marca: string): Promise<string[]> =>
-  (await execRows(sql`select loja_id from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`)).map(r => r.loja_id)
-
-// A recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok`.
-const resposta = (p: Promise<ResultadoAction<unknown>>) =>
-  p.then(r => (r.ok ? { ok: true } : r), (e: unknown) => ({ lancou: (e as Error).message }))
+const novaMarca = () => marcaDeTeste('ABA1080')
+const lojasGravadas = leitorDeLojasGravadas(q => execRows(q))
 
 const recusa = (erro: string) => ({ ok: false as const, erro })
 
 const demandaDe = (c: Conta, lojaId: string, marca: string) => ({ modelo: 'ABA1080 Modelo', modeloId: c.modeloId, cor: marca, lojaId })
-const sinalDe = (marca: string) => ({
-  clienteNome: marca, clienteCpf: '52998224725', clienteCelular: '35999991080', clienteEmail: '', clienteCep: '', clienteLogradouro: '',
-  clienteNumero: '', clienteComplemento: '', clienteBairro: '', clienteCidade: '', clienteEstado: '', valorSinal: 100, pagamentos: [{ tipo: 'pix', valor: 100 }],
-})
 
 type Lancamento = {
   rotulo: string
   /** A frase de "sem loja", que cada lançamento tem a sua. */
   semLoja: string
   chamar: (c: Conta, lojaId: string, marca: string) => Promise<ResultadoAction<unknown>>
-  gravados: (marca: string) => Promise<string[]>
+  gravados: (marca: string) => Promise<(string | null)[]>
 }
 
 const OS: Lancamento = {

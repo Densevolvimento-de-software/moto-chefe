@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura } from '@/test/corrida'
+import { leitorDeLojasGravadas, marcaDeTeste, respostaDaAction as resposta, sinalDeDemanda as sinalDe } from '@/test/lancamento-em-loja'
 import { idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { NaoEncontrada } from '@/test/pagina-por-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
@@ -100,12 +101,8 @@ function entrarComo(c: ContaComCd, p: Persona, extra: Record<string, unknown> = 
 // O aux_adm só abre a Entrada com o módulo liberado para ele (liberavelPara em navegacao.ts).
 const COM_ENTRADA = { modulosExtras: ['entrada'] }
 
-// Maiúscula e sem hífen: serve de texto livre e de chassi.
-const novaMarca = () => `CD631L${randomUUID().replaceAll('-', '').toUpperCase()}`
-
-// Lojas das linhas gravadas com a marca, uma entrada por linha (`null`: linha sem loja, como a despesa "Geral").
-const lojasGravadas = async (tabela: string, coluna: string, marca: string): Promise<(string | null)[]> =>
-  (await execRows(sql`select loja_id from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`)).map(r => r.loja_id)
+const novaMarca = () => marcaDeTeste('CD631L')
+const lojasGravadas = leitorDeLojasGravadas(q => execRows(q))
 
 // A despesa muda de categoria quando a edição vale; a categoria separa a linha editada da que já existia.
 const lojasDeDespesas = async (marca: string, categoria?: string): Promise<(string | null)[]> =>
@@ -126,18 +123,10 @@ const contaPagarDe = (lojaId: string, marca: string) => ({
 
 // Demanda: a marca vai na cor (sem sinal) e, com sinal, também no nome do cliente do recibo.
 const demandaDe = (c: ContaComCd, lojaId: string, marca: string) => ({ modelo: 'CD631L Modelo', modeloId: c.modeloId, cor: marca, lojaId })
-const sinalDe = (marca: string) => ({
-  clienteNome: marca, clienteCpf: '52998224725', clienteCelular: '35999990631', clienteEmail: '', clienteCep: '', clienteLogradouro: '',
-  clienteNumero: '', clienteComplemento: '', clienteBairro: '', clienteCidade: '', clienteEstado: '', valorSinal: 100, pagamentos: [{ tipo: 'pix', valor: 100 }],
-})
 // Nenhuma tela cria demanda no CD, mas uma antiga (de uma loja que virou CD) pode estar nele: semeada direto no banco.
 const semearDemanda = (c: ContaComCd, lojaId: string, marca: string, comSinal = false) =>
   idDoInsert(db, sql`insert into demandas (modelo, modelo_id, cor, loja_id, solicitante_id, sinal_recebido, valor_sinal)
     values ('CD631L Modelo', ${c.modeloId}, ${marca}, ${lojaId}, ${c.usuarioIds['socio']}, ${comSinal}, ${comSinal ? '100.00' : null}) returning id`)
-
-// A resposta como a tela a recebe: a recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok` (o id gerado muda a cada chamada).
-const resposta = (p: Promise<ResultadoAction<unknown>>) =>
-  p.then(r => (r.ok ? { ok: true } : r), (e: unknown) => ({ lancou: (e as Error).message }))
 
 type Lancamento = {
   rotulo: string
@@ -323,8 +312,8 @@ for (const l of LANCAMENTOS) {
 
   // Isolamento (CLAUDE.md): a frase do CD só chega a quem já provou que a loja é da sua Conta. Quem forja o CD (ou o registro dele) da
   // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe. Quem só opera a própria loja (aux_adm) manda
-  // uma loja que não é a dele: os lançamentos com loja no pedido a recusam (#1080); o que mesmo assim grava, grava na loja dele, igual
-  // ao que grava com o id inexistente.
+  // uma loja que não é a dele: caixa, OS, agendamento, demanda e garantia a recusam (#1080); o que mesmo assim grava, grava na loja
+  // dele, igual ao que grava com o id inexistente.
   for (const quem of ['admin_socio', ...(l.comOCd?.length ? ['aux_adm'] : [])]) {
     test(`${l.rotulo}: ${quem} da Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado na Conta A`, async () => {
       const a = await novaConta()
