@@ -19,7 +19,9 @@ type Props = { lojas: Loja[]; lojaIdFixa: string | null; modelos: Modelo[]; core
 export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
   const [modeloId, setModeloId] = useState('')
   const [cor, setCor] = useState('')
-  const [lojaId, setLojaId] = useState(lojaIdFixa ?? '')
+  const [lojaEscolhida, setLojaEscolhida] = useState('')
+  // Preso à loja usa a da última página desenhada, a mesma que o campo mostra.
+  const lojaId = lojaIdFixa ?? lojaEscolhida
   const maquininhas = useMaquininhas(lojaId ? { loja: lojaId } : null)
   const [sinalRecebido, setSinalRecebido] = useState(false)
   const [valorSinal, setValorSinal] = useState('')
@@ -43,7 +45,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
     setModeloId(''); setCor(''); setSinalRecebido(false); setValorSinal('')
     setPgtosSinal([{ id: '1', tipo: '', valor: '' }])
     setCliente(CLIENTE_VAZIO)
-    if (!lojaIdFixa) setLojaId('')
+    setLojaEscolhida('')
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -143,7 +145,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
           {lojaIdFixa ? (
             <Input value={lojas.find(l => l.id === lojaIdFixa)?.nome ?? ''} disabled />
           ) : (
-            <Select value={lojaId} onValueChange={v => setLojaId(v ?? '')} required>
+            <Select value={lojaId} onValueChange={v => setLojaEscolhida(v ?? '')} required>
               <SelectTrigger><SelectValue placeholder="Selecionar loja" /></SelectTrigger>
               <SelectContent>
                 {lojas.map(l => (

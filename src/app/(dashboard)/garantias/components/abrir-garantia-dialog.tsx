@@ -22,10 +22,11 @@ type Props = {
   modelos: Modelo[]
   lojas: Loja[]
   isAdmin: boolean
+  lojaUsuarioId: string | null
   lojaUsuarioNome: string | null
 }
 
-export function AbrirGarantiaDialog({ ordens, papel, modelos, lojas, isAdmin, lojaUsuarioNome }: Props) {
+export function AbrirGarantiaDialog({ ordens, papel, modelos, lojas, isAdmin, lojaUsuarioId, lojaUsuarioNome }: Props) {
   const [open, setOpen] = useState(false)
   const [veiculo, setVeiculo] = useState<VeiculoGarantia | null>(null)
   const [osId, setOsId] = useState('')
@@ -81,6 +82,7 @@ export function AbrirGarantiaDialog({ ordens, papel, modelos, lojas, isAdmin, lo
                 modelos={modelos}
                 lojas={lojas}
                 isAdmin={isAdmin}
+                lojaUsuarioId={lojaUsuarioId}
                 lojaUsuarioNome={lojaUsuarioNome}
                 onVeiculoSelecionado={v => { setVeiculo(v); setOsId('') }}
               />

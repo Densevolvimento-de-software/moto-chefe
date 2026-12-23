@@ -6,7 +6,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, escolher } from '@/test/eventos-dom'
-import { botao, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { botao, esperar, montarDialogo, seletorDe, textoDaTela } from '@/test/dialogo-em-tela'
 import { campoPorPlaceholder, NOME_DO_CLIENTE, preencherSinal } from '@/test/sinal-em-tela'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
@@ -16,8 +16,9 @@ type Resposta = { ok: true; dados: { id: string } } | { ok: false; erro: string 
 const ACEITA: Resposta = { ok: true, dados: { id: 'd-1' } }
 let resposta: Resposta = ACEITA
 const avisos: { tipo: 'erro' | 'sucesso'; texto: string }[] = []
+const enviados: { lojaId: string }[] = []
 const mocks = [
-  mock.module('../actions', { namedExports: { criarDemandaAction: async () => resposta } }),
+  mock.module('../actions', { namedExports: { criarDemandaAction: async (dados: { lojaId: string }) => { enviados.push(dados); return resposta } } }),
   mock.module('../../vendas/actions', { namedExports: { buscarClientePorCpfAction: async () => null } }),
   mock.module('@/components/use-maquininhas', { namedExports: { useMaquininhas: () => [] } }),
   mock.module('sonner', { namedExports: { toast: {
@@ -32,19 +33,20 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
   resposta = ACEITA
   avisos.length = 0
+  enviados.length = 0
 })
 
-async function montar() {
+/** Monta a tela desenhada para a `l-1`, ou sem loja fixa para quem escolhe, e devolve como redesenhá-la. */
+async function montar(lojaFixa: string | null = 'l-1') {
   const { NovaDemandaForm } = await import('./nova-demanda-form')
-  const t = await montarDialogo(NovaDemandaForm, {
-    lojas: [{ id: 'l-1', nome: 'Loja' }], lojaIdFixa: 'l-1', modelos: [{ id: 'm-1', marca: 'Marca', modelo: 'X1' }], cores: ['Preta'],
-  })
+  const props = {
+    lojas: [{ id: 'l-1', nome: 'Loja' }, { id: 'l-2', nome: 'Loja Dois' }], lojaIdFixa: lojaFixa,
+    modelos: [{ id: 'm-1', marca: 'Marca', modelo: 'X1' }], cores: ['Preta'],
+  }
+  const t = await montarDialogo(NovaDemandaForm, props)
   montados.push(t.desmontar)
+  return { redesenharNaLoja: (lojaIdFixa: string) => t.redesenhar({ ...props, lojaIdFixa }) }
 }
-
-// Os seletores de modelo e de cor são <select> nativos, sem `id`: acha-se pelo rótulo do bloco.
-const seletorDe = (rotulo: string) =>
-  [...document.querySelectorAll('label')].find(l => (l.textContent ?? '').trim() === rotulo)!.parentElement!.querySelector('select')!
 
 async function preencher(comSinal: boolean) {
   await escolher(seletorDe('Modelo'), 'm-1')
@@ -75,6 +77,29 @@ for (const comSinal of [false, true]) {
     if (comSinal) assert.equal(campoPorPlaceholder('Nome completo do cliente').value, NOME_DO_CLIENTE)
   })
 }
+
+test('quem é preso à loja, com a tela redesenhada em outra, envia a loja nova, que é a que o campo mostra', async () => {
+  const t = await montar()
+  await t.redesenharNaLoja('l-2')
+  await preencher(false)
+  assert.equal(document.querySelector<HTMLInputElement>('input[disabled]')!.value, 'Loja Dois')
+  await enviar(false)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
+})
+
+test('quem escolhe a loja envia a do seletor', async () => {
+  await montar(null)
+  await clicar(document.querySelector('[data-slot="select-trigger"]'))
+  await act(async () => { await esperar(30) })
+  const opcao = [...document.querySelectorAll('[role="option"]')].find(o => (o.textContent ?? '').startsWith('Loja Dois'))
+  assert.ok(opcao, 'opção Loja Dois não encontrada')
+  // O item do base-ui só aceita o clique que começou nele: o pressionar vem antes, como no navegador.
+  await act(async () => { opcao.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  await clicar(opcao)
+  await preencher(false)
+  await enviar(false)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
+})
 
 test('demanda aceita sem sinal avisa o sucesso e limpa o formulário', async () => {
   await montar()

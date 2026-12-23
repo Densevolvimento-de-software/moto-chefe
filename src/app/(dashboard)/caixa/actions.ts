@@ -10,7 +10,8 @@ import { eq, and } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { getGrupoIdDaLoja } from '@/lib/grupo'
-import { caminhoDoComprovanteCaixa, lojaEfetivaDoLancamento, recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { caminhoDoComprovanteCaixa, recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { FRASE_TELA_DE_OUTRA_LOJA, lojaEfetivaDoLancamento } from '@/lib/loja-do-lancamento'
 
 // Outra Conta, loja que ele não opera e id inexistente recebem a mesma frase (#153).
 const NAO_ENCONTRADO = 'Lançamento não encontrado'
@@ -24,8 +25,8 @@ type LancamentoInput = {
   data: string
 }
 
-// Recusa de categoria (#834) volta como { ok: false, erro }: lançada, a mensagem some no build de
-// produção (#404). Os outros erros seguem lançados, como antes.
+// `RecusaUsuario` volta como { ok: false, erro }: lançada, a mensagem some no build de produção (#404).
+// Os `throw new Error` daqui seguem lançados, como antes.
 export async function criarLancamentoAction(dados: LancamentoInput, comprovante?: FormData) {
   return acao(() => criarLancamento(dados, comprovante?.get('file')))
 }
@@ -44,7 +45,10 @@ async function criarLancamento(dados: LancamentoInput, arquivo: FormDataEntryVal
   if (recusa) throw new RecusaUsuario(recusa)
 
   const loja = lojaEfetivaDoLancamento(usuario, dados.lojaId)
-  if ('erro' in loja) throw new Error(loja.erro)
+  if ('recusa' in loja) {
+    if (loja.recusa === 'outra_loja') throw new RecusaUsuario(FRASE_TELA_DE_OUTRA_LOJA)
+    throw new Error('Loja inválida')
+  }
   if (!(await podeAgirNaLoja(usuario, loja.lojaId))) throw new Error('Sem permissão para esta loja')
   await exigirLojaQueLanca(loja.lojaId)
   await conferirCategoriaCaixaDaLoja(db, loja.lojaId, dados.categoria, dados.tipo)

@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { lojaParaLancar } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { ordensServico, osItens, aprovacoesVenda, cuponsRevisao } from '@/lib/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -97,12 +97,8 @@ async function abrirOS(input: AbrirOSInput) {
     throw new RecusaUsuario('Sem permissão para abrir OS')
   }
 
-  // Admins podem escolher qualquer loja; demais usuários ficam restritos à própria loja
-  const isAdmin = (ADMINS as readonly string[]).includes(usuario.papel)
-  const lojaId  = isAdmin ? (input.lojaId || usuario.lojaId) : usuario.lojaId
-  if (!lojaId) throw new RecusaUsuario('Loja não identificada')
-  if (!(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
-  await exigirLojaQueLanca(lojaId)
+  // Admin que não escolhe a loja abre na do cadastro.
+  const lojaId = await lojaParaLancar(usuario, input.lojaId || usuario.lojaId, 'Loja não identificada')
 
   // OS para empresa: sem CNPJ e razão social a impressão não identifica o tomador,
   // e é ela que a empresa leva pra lançar o serviço. Só vale para cliente fora do

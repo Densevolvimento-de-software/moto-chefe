@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { lojaParaLancar } from '@/lib/acesso-registro'
 import { modeloUsavelNaLoja } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas, historicoEstoque } from '@/lib/db/schema'
@@ -44,8 +44,8 @@ export async function buscarVeiculoGarantiaAction(chassi: string): Promise<Veicu
   }))
 }
 
-// Só a recusa do CD volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os `throw new Error`
-// daqui seguem lançados, como antes.
+// Só `RecusaUsuario` (a da loja, a do CD) volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os
+// `throw new Error` daqui seguem lançados, como antes.
 export async function cadastrarVeiculoGarantiaAction(...a: Parameters<typeof cadastrarVeiculoGarantia>) {
   return acao(() => cadastrarVeiculoGarantia(...a))
 }
@@ -66,13 +66,7 @@ async function cadastrarVeiculoGarantia(input: {
   if (!input.cor.trim()) throw new Error('Cor é obrigatória')
   if (!input.notaFiscalEntrada.trim()) throw new Error('Nota fiscal de entrada é obrigatória')
 
-  // aux_adm só cadastra na própria loja; admins escolhem a loja no formulário
-  const lojaId = ['admin_geral', 'admin_socio'].includes(usuario.papel)
-    ? input.lojaId
-    : usuario.lojaId
-  if (!lojaId) throw new Error('Loja é obrigatória')
-  if (!(await podeAgirNaLoja(usuario, lojaId))) throw new Error('Sem permissão para esta loja')
-  await exigirLojaQueLanca(lojaId)
+  const lojaId = await lojaParaLancar(usuario, input.lojaId, 'Loja é obrigatória')
   if (!(await modeloUsavelNaLoja(lojaId, input.modeloId))) throw new Error('Modelo não encontrado')
   // Garantia grava o CNPJ de entrada da loja que a recebe, sem perguntar (#630). O CD, que não tem CNPJ, já foi recusado acima (#631).
   const cnpjDaLoja = await cnpjGrupoDaLoja(await contaDaLoja(lojaId), lojaId)

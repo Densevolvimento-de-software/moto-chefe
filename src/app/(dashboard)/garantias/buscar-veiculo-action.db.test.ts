@@ -76,16 +76,6 @@ const sessao = (id: string, papel: string, contaId: string, lojaId: string | nul
 const entradaDeGarantia = (chassi: string, modeloId: string, lojaId: string) =>
   ({ chassi, modeloId, cor: 'preta', lojaId, notaFiscalEntrada: '9001' })
 
-/** Mensagem do erro que a action devolve; `null` se não deu erro. */
-async function erroDe(p: Promise<unknown>): Promise<string | null> {
-  try {
-    await p
-    return null
-  } catch (e) {
-    return (e as Error).message
-  }
-}
-
 const contaDeMotos = async (chassi: string) =>
   (await db.execute(sql`select count(*)::int as n from motos where chassi = ${chassi}`) as unknown as { rows: { n: number }[] }).rows[0].n
 
@@ -122,9 +112,9 @@ test('Conta B com a loja da Conta A: a mesma frase da loja inexistente, e nada g
   const dois = semente.dois!
   const outra = semente.outra!
   usuarioDaSessao = sessao(semente.socioOutra, 'admin_socio', outra.contaId, null, [outra.grupoId])
-  const daContaA = await erroDe(garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G5', semente.modeloDois, dois.lojaId)))
-  const inexistente = await erroDe(garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G5', semente.modeloDois, '00000000-0000-0000-0000-000000000000')))
-  assert.equal(daContaA, 'Sem permissão para esta loja')
-  assert.equal(daContaA, inexistente)
+  const daContaA = await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G5', semente.modeloDois, dois.lojaId))
+  const inexistente = await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G5', semente.modeloDois, '00000000-0000-0000-0000-000000000000'))
+  assert.deepEqual(daContaA, { ok: false, erro: 'Sem permissão para esta loja' })
+  assert.deepEqual(daContaA, inexistente)
   assert.equal(await contaDeMotos(P + 'G5'), 0)
 })

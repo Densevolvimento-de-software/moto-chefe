@@ -63,7 +63,8 @@ export function AbrirOSDialog({ mecanicos, lojas, papel, lojaIdUsuario }: Props)
     start(async () => {
       try {
         const r = await abrirOSAction({
-          lojaId:             form.lojaId,
+          // Preso à loja manda a da última página desenhada, não a de quando o diálogo foi montado.
+          lojaId:             isAdmin ? form.lojaId : (lojaIdUsuario ?? ''),
           chassiOs:           veiculo.chassi,
           motoId:             veiculo?.motoId || null,
           clienteId:          cliente?.id || null,

@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, lojaParaLancar, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { acao } from '@/lib/resultado-action'
 import { db } from '@/lib/db'
 import { conferirMaquininhas } from '@/lib/maquininhas'
@@ -85,8 +85,8 @@ function snapshotCols(s: ClienteSnapshot) {
   }
 }
 
-// Só a recusa (a do CD, a da maquininha) volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os
-// `throw new Error` daqui seguem lançados, como antes. Vale para esta action e para marcarSinalDemandaAction.
+// Só `RecusaUsuario` (a da loja, a do CD, a da maquininha) volta como { ok: false, erro }: lançada, a frase some no build de
+// produção (#404). Os `throw new Error` daqui seguem lançados, como antes. Vale para esta action e para marcarSinalDemandaAction.
 export async function criarDemandaAction(dados: NovaDemanda) {
   return acao(() => criarDemanda(dados))
 }
@@ -94,11 +94,7 @@ export async function criarDemandaAction(dados: NovaDemanda) {
 async function criarDemanda(dados: NovaDemanda): Promise<{ id: string }> {
   const usuario = await getUsuarioLogado()
   if (!PODE.includes(usuario.papel)) throw new Error('Sem permissão')
-  // Não-admins só criam na própria loja
-  const effectiveLojaId = ADMINS.includes(usuario.papel) ? dados.lojaId : usuario.lojaId
-  if (!effectiveLojaId) throw new Error('Usuário sem loja associada')
-  if (!(await podeAgirNaLoja(usuario, effectiveLojaId))) throw new Error('Sem permissão para esta loja')
-  await exigirLojaQueLanca(effectiveLojaId)
+  const effectiveLojaId = await lojaParaLancar(usuario, dados.lojaId, 'Usuário sem loja associada')
   if (!dados.modelo.trim() || !dados.cor.trim()) throw new Error('Modelo e cor são obrigatórios')
   if (dados.modeloId && !(await modeloUsavelNaLoja(effectiveLojaId, dados.modeloId))) {
     throw new Error('Modelo não encontrado')

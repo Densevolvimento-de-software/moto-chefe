@@ -65,6 +65,8 @@ export default async function GarantiasPage({
   ])
 
   const lojaUsuarioNome = lojaUsuarioRow[0]?.nome ?? null
+  // Só quem é preso à loja; o admin escolhe no formulário.
+  const lojaUsuarioId = isAdmin ? null : usuario.lojaId
 
   const ativas      = lista.filter(g => g.status === 'ativa')
   const encerradas  = lista.filter(g => g.status === 'encerrada')
@@ -103,6 +105,7 @@ export default async function GarantiasPage({
             modelos={modelosOpts}
             lojas={lojasOpts}
             isAdmin={isAdmin}
+            lojaUsuarioId={lojaUsuarioId}
             lojaUsuarioNome={lojaUsuarioNome}
           />
         </div>

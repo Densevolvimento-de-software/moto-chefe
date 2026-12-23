@@ -12,6 +12,10 @@ export const textoDaTela = () => document.body.textContent ?? ''
 export const botao = (texto: string) => [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === texto)
 export const caixa = (rotulo: string) => document.querySelector(`input[type="checkbox"][aria-label="${rotulo}"]`) as HTMLInputElement | null
 
+/** `<select>` nativo sem `id`: acha-se pelo começo do rótulo do bloco (o `*` de obrigatório vem depois). */
+export const seletorDe = (rotulo: string) =>
+  [...document.querySelectorAll('label')].find(l => (l.textContent ?? '').trim().startsWith(rotulo))!.parentElement!.querySelector('select')!
+
 export function clicar(el: Element | null | undefined) {
   assert.ok(el, 'elemento não encontrado')
   el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))

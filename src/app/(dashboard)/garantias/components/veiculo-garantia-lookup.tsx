@@ -12,11 +12,12 @@ type Props = {
   modelos: Modelo[]
   lojas: Loja[]
   isAdmin: boolean
+  lojaUsuarioId: string | null
   lojaUsuarioNome: string | null
   onVeiculoSelecionado: (v: VeiculoGarantia | null) => void
 }
 
-export function VeiculoGarantiaLookup({ modelos, lojas, isAdmin, lojaUsuarioNome, onVeiculoSelecionado }: Props) {
+export function VeiculoGarantiaLookup({ modelos, lojas, isAdmin, lojaUsuarioId, lojaUsuarioNome, onVeiculoSelecionado }: Props) {
   const [chassi, setChassi]         = useState('')
   const [resultados, setResultados] = useState<VeiculoGarantia[]>([])
   const [veiculo, setVeiculo]       = useState<VeiculoGarantia | null>(null)
@@ -80,7 +81,8 @@ export function VeiculoGarantiaLookup({ modelos, lojas, isAdmin, lojaUsuarioNome
           chassi,
           modeloId: novo.modeloId,
           cor: novo.cor,
-          lojaId: novo.lojaId,
+          // Preso à loja manda a da página, para o servidor recusar a tela aberta em outra.
+          lojaId: isAdmin ? novo.lojaId : (lojaUsuarioId ?? ''),
           notaFiscalEntrada: novo.notaFiscalEntrada,
         })
         if (!r.ok) { setErro(r.erro); return }
