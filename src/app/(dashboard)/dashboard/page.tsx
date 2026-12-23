@@ -114,7 +114,7 @@ async function KpiSection({
         getMotoMaisVendida(filtros, { nomeOriginal: papel === 'admin_geral' }),
         isAdmin
           // Só o grupo ativo, como a tela /conciliacao: sem isso o card somava todas as Contas.
-          ? getGrupoAtivo(usuario).then(g => contarPendenciasCartao(g.id))
+          ? getGrupoAtivo(usuario).then(g => contarPendenciasCartao(g))
           : Promise.resolve(0),
         (isVendedor || ocultaFaturamento) ? Promise.resolve({ servicos: 0, pecas: 0 }) : getFaturamentoOS(filtros),
         isVendedor ? getGrupoAtivo(usuario).then(g => db.select().from(premiacaoFaixas).where(eq(premiacaoFaixas.grupoId, g.id))) : Promise.resolve([]),
