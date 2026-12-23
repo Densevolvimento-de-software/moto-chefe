@@ -28,7 +28,8 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   )::uuid
 $$;
 
--- Só as colunas que o app lê ou grava (login em admin/usuarios, data de cadastro nos comunicados).
+-- Só as colunas que os testes de banco usam (e-mail em admin/usuarios, data de cadastro nos comunicados).
+-- A troca de senha em admin/usuarios grava também encrypted_password e raw_user_meta_data, que não estão aqui.
 CREATE TABLE auth.users (
   id                 uuid PRIMARY KEY,
   email              text,
