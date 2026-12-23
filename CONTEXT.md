@@ -300,7 +300,8 @@ mede quem comprou.
 _Evitar_: origem
 
 **Comunicado**:
-Aviso do grupo para os funcionários, filtrado por papel, com controle de leitura.
+Aviso do grupo para os funcionários, filtrado por papel, com controle de leitura. Quem se cadastra
+depois da data dele (a de postagem; sem ela, a de criação) não o recebe.
 
 **Novidades da versão**:
 Texto para as lojas sobre o que mudou numa versão do MOVA, igual para todas as Redes. Aparece numa

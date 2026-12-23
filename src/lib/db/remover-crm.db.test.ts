@@ -1,7 +1,7 @@
 // Teste de banco: Postgres descartável, como src/lib/cliente-da-os.db.test.ts.
 // Migração 0188 (#927): tira o gatilho do `auth.users` e apaga o schema; as tabelas do `crm` saem do realtime junto.
-// O banco do CI não tem `auth.users` nem a publicação `supabase_realtime`: o teste cria os dois dentro da
-// transação desfeita, junto com um `crm` mínimo, e roda o SQL do arquivo da migração.
+// O banco do CI não tem a publicação `supabase_realtime`, e o `auth.users` dele vem sem gatilho: o teste cria os
+// dois dentro da transação desfeita, junto com um `crm` mínimo, e roda o SQL do arquivo da migração.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -103,7 +103,7 @@ test('rodar de novo e rodar num banco sem crm não dá erro e não mexe no resto
     assert.equal(await schemaCrm(tx), 0)
     assert.deepEqual(await noRealtime(tx), ['public.t927_fora'])
   })
-  // Sem crm e sem auth.users, como no CI e no staging.
+  // Sem crm, como no CI e no staging.
   await emTransacaoDesfeita(async tx => {
     await publicacaoComTabelaDeFora(tx)
     await aplicar(tx)
