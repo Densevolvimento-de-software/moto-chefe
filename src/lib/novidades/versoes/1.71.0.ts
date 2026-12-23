@@ -6,7 +6,7 @@ const novidade: NovidadeDaVersao = {
   novidades: [
     {
       titulo: 'Vendedor pode emitir a NF de saída',
-      texto: 'O sócio escolhe quem pode: no cadastro do vendedor, em Usuários, marque "Pode emitir a NF de saída". O vendedor escolhido emite e consulta a nota das vendas da própria loja. Cancelamento e carta de correção seguem com a administração.',
+      texto: 'O sócio marca "Pode emitir a NF de saída" no cadastro do vendedor, em Usuários, e ele passa a emitir e consultar a nota das vendas da própria loja. Cancelamento e carta de correção seguem com a administração.',
     },
   ],
 }
