@@ -94,7 +94,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const [comunicadosNaoLidos] = await Promise.all([
     // Comunicados são acessórios: se demorar/falhar, o app abre sem o modal em vez
     // de pendurar. É a consulta que estava travando o layout inteiro.
-    withTimeout(buscarComunicadosNaoLidosAction(), 8000).catch(() => []),
+    withTimeout(buscarComunicadosNaoLidosAction(), 8000).catch(e => {
+      console.error('[comunicados] não lidos:', e instanceof Error ? e.message : e)
+      return []
+    }),
     // Toda página tenta; o índice único deixa só a 1ª do dia por grupo (#198).
     grupoAtivo
       ? withTimeout((async () => registrarSemFalhar({
