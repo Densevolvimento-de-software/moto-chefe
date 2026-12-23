@@ -54,7 +54,8 @@ export function NovoAgendamentoDialog({ lojas, mecanicos, papel, lojaIdUsuario, 
     start(async () => {
       try {
         const r = await criarAgendamentoAction({
-          lojaId:           form.lojaId,
+          // Preso à loja manda a da última página desenhada, não a de quando o diálogo foi montado.
+          lojaId:           isAdmin ? form.lojaId : (lojaIdUsuario ?? ''),
           mecanicoId:       form.mecanicoId || null,
           clienteNome:      form.clienteNome,
           clienteFone:      form.clienteFone,

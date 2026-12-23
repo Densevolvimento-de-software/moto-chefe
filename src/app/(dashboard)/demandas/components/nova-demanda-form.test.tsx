@@ -16,8 +16,9 @@ type Resposta = { ok: true; dados: { id: string } } | { ok: false; erro: string 
 const ACEITA: Resposta = { ok: true, dados: { id: 'd-1' } }
 let resposta: Resposta = ACEITA
 const avisos: { tipo: 'erro' | 'sucesso'; texto: string }[] = []
+const enviados: { lojaId: string }[] = []
 const mocks = [
-  mock.module('../actions', { namedExports: { criarDemandaAction: async () => resposta } }),
+  mock.module('../actions', { namedExports: { criarDemandaAction: async (dados: { lojaId: string }) => { enviados.push(dados); return resposta } } }),
   mock.module('../../vendas/actions', { namedExports: { buscarClientePorCpfAction: async () => null } }),
   mock.module('@/components/use-maquininhas', { namedExports: { useMaquininhas: () => [] } }),
   mock.module('sonner', { namedExports: { toast: {
@@ -32,14 +33,19 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
   resposta = ACEITA
   avisos.length = 0
+  enviados.length = 0
 })
 
+/** Monta a tela desenhada para a `l-1` e devolve como redesenhá-la. */
 async function montar() {
   const { NovaDemandaForm } = await import('./nova-demanda-form')
-  const t = await montarDialogo(NovaDemandaForm, {
-    lojas: [{ id: 'l-1', nome: 'Loja' }], lojaIdFixa: 'l-1', modelos: [{ id: 'm-1', marca: 'Marca', modelo: 'X1' }], cores: ['Preta'],
-  })
+  const props = {
+    lojas: [{ id: 'l-1', nome: 'Loja' }, { id: 'l-2', nome: 'Loja Dois' }], lojaIdFixa: 'l-1',
+    modelos: [{ id: 'm-1', marca: 'Marca', modelo: 'X1' }], cores: ['Preta'],
+  }
+  const t = await montarDialogo(NovaDemandaForm, props)
   montados.push(t.desmontar)
+  return { redesenharNaLoja: (lojaIdFixa: string) => t.redesenhar({ ...props, lojaIdFixa }) }
 }
 
 async function preencher(comSinal: boolean) {
@@ -71,6 +77,15 @@ for (const comSinal of [false, true]) {
     if (comSinal) assert.equal(campoPorPlaceholder('Nome completo do cliente').value, NOME_DO_CLIENTE)
   })
 }
+
+test('quem é preso à loja, com a tela redesenhada em outra, envia a loja nova, que é a que o campo mostra', async () => {
+  const t = await montar()
+  await t.redesenharNaLoja('l-2')
+  await preencher(false)
+  assert.equal(document.querySelector<HTMLInputElement>('input[disabled]')!.value, 'Loja Dois')
+  await enviar(false)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
+})
 
 test('demanda aceita sem sinal avisa o sucesso e limpa o formulário', async () => {
   await montar()
