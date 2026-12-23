@@ -12,6 +12,8 @@ import { CATEGORIA_NAO_ENCONTRADA, mesmoNome } from '@/lib/categorias-do-grupo'
 import { TIPOS_CATEGORIA_CAIXA, tiposDeLancamentoDa, tiposQueRepetem } from '@/lib/categoria-caixa-tipo'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>
+// A edição abre a própria transação: quem chama não tem como gravar o cadastro sem os lançamentos.
+type ComTransacao = Pick<typeof db, 'transaction'>
 
 export type DadosCategoriaCaixa = { nome: string; tipo: string }
 export type DadosCategoriaDespesa = {
@@ -43,6 +45,10 @@ function exigirEncontrada<T>(linhas: T[]): T {
 const daDespesaNoGrupo = (grupoId: string, id: string) =>
   and(eq(categoriasDespesa.id, id), eq(categoriasDespesa.grupoId, grupoId))
 
+/** Lançamentos do grupo que usam a categoria: a despesa e o extrato guardam o nome, não o id. */
+const comACategoria = (tabela: typeof despesas | typeof despesasOpenFinance, grupoId: string, nome: string) =>
+  and(eq(tabela.grupoId, grupoId), mesmoNome(tabela.categoria, nome))
+
 async function recusarNomeRepetidoDespesa(exec: Executor, grupoId: string, nome: string, idAtual?: string) {
   recusarSeHouver(await exec.select({ id: categoriasDespesa.id }).from(categoriasDespesa).where(and(
     eq(categoriasDespesa.grupoId, grupoId), mesmoNome(categoriasDespesa.nome, nome),
@@ -58,13 +64,21 @@ export async function criarCategoriaDespesa(exec: Executor, grupoId: string, dad
 }
 
 export async function editarCategoriaDespesa(
-  exec: Executor, grupoId: string, id: string, dados: DadosCategoriaDespesa,
+  exec: ComTransacao, grupoId: string, id: string, dados: DadosCategoriaDespesa,
 ): Promise<void> {
   const nome = nomeLimpo(dados.nome)
   const classificacao = normalizarClassificacao(dados)
-  await recusarNomeRepetidoDespesa(exec, grupoId, nome, id)
-  exigirEncontrada(await exec.update(categoriasDespesa).set({ nome, ...classificacao })
-    .where(daDespesaNoGrupo(grupoId, id)).returning({ id: categoriasDespesa.id }))
+  await exec.transaction(async tx => {
+    // `for update`: duas edições ao mesmo tempo não partem do mesmo nome antigo.
+    const antiga = exigirEncontrada(await tx.select({ nome: categoriasDespesa.nome }).from(categoriasDespesa)
+      .where(daDespesaNoGrupo(grupoId, id)).for('update'))
+    await recusarNomeRepetidoDespesa(tx, grupoId, nome, id)
+    await tx.update(categoriasDespesa).set({ nome, ...classificacao }).where(daDespesaNoGrupo(grupoId, id))
+    if (antiga.nome === nome) return
+    // Sem isto o lançamento antigo fica com um nome desconhecido e passa a contar como operacional (#1085).
+    await tx.update(despesas).set({ categoria: nome }).where(comACategoria(despesas, grupoId, antiga.nome))
+    await tx.update(despesasOpenFinance).set({ categoria: nome }).where(comACategoria(despesasOpenFinance, grupoId, antiga.nome))
+  })
 }
 
 export async function definirCategoriaDespesaAtiva(exec: Executor, grupoId: string, id: string, ativo: boolean): Promise<void> {
@@ -77,10 +91,9 @@ export async function excluirCategoriaDespesa(exec: Executor, grupoId: string, i
   const cat = exigirEncontrada(await exec.select({ nome: categoriasDespesa.nome }).from(categoriasDespesa)
     .where(daDespesaNoGrupo(grupoId, id)).limit(1))
   const [manual, banco] = await Promise.all([
-    exec.select({ id: despesas.id }).from(despesas)
-      .where(and(eq(despesas.grupoId, grupoId), mesmoNome(despesas.categoria, cat.nome))).limit(1),
+    exec.select({ id: despesas.id }).from(despesas).where(comACategoria(despesas, grupoId, cat.nome)).limit(1),
     exec.select({ id: despesasOpenFinance.id }).from(despesasOpenFinance)
-      .where(and(eq(despesasOpenFinance.grupoId, grupoId), mesmoNome(despesasOpenFinance.categoria, cat.nome))).limit(1),
+      .where(comACategoria(despesasOpenFinance, grupoId, cat.nome)).limit(1),
   ])
   recusarSeHouver([...manual, ...banco], COM_LANCAMENTOS)
   await exec.delete(categoriasDespesa).where(daDespesaNoGrupo(grupoId, id))
@@ -91,8 +104,7 @@ export async function excluirCategoriaDespesa(exec: Executor, grupoId: string, i
  * Finance guarda a categoria como texto, então o total real é maior. Serve de ordem de grandeza.
  */
 export async function contarLancamentosDaCategoriaDespesa(exec: Executor, grupoId: string, nome: string): Promise<number> {
-  const [linha] = await exec.select({ qtd: count() }).from(despesas)
-    .where(and(eq(despesas.grupoId, grupoId), mesmoNome(despesas.categoria, nome)))
+  const [linha] = await exec.select({ qtd: count() }).from(despesas).where(comACategoria(despesas, grupoId, nome))
   return Number(linha?.qtd ?? 0)
 }
 
@@ -100,6 +112,17 @@ export async function contarLancamentosDaCategoriaDespesa(exec: Executor, grupoI
 
 const daCaixaNoGrupo = (grupoId: string, id: string) =>
   and(eq(categoriasCaixa.id, id), eq(categoriasCaixa.grupoId, grupoId))
+
+/**
+ * Lançamentos de caixa que usam a categoria. lancamentos_caixa não tem grupo_id: o grupo vem da loja do
+ * lançamento. Só o tipo que a categoria atende ("ambos" vale para os dois): a "Ajuste" de entrada não é
+ * usada pela saída.
+ */
+const noCaixaComACategoria = (exec: Pick<typeof db, 'select'>, grupoId: string, cat: { nome: string; tipo: string }) => and(
+  inArray(lancamentosCaixa.lojaId, exec.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupoId))),
+  mesmoNome(lancamentosCaixa.categoria, cat.nome),
+  inArray(lancamentosCaixa.tipo, tiposDeLancamentoDa(cat.tipo)),
+)
 
 function dadosCaixa(dados: DadosCategoriaCaixa) {
   const nome = nomeLimpo(dados.nome)
@@ -121,11 +144,17 @@ export async function criarCategoriaCaixa(exec: Executor, grupoId: string, dados
   await exec.insert(categoriasCaixa).values({ grupoId, ...valores })
 }
 
-export async function editarCategoriaCaixa(exec: Executor, grupoId: string, id: string, dados: DadosCategoriaCaixa): Promise<void> {
+export async function editarCategoriaCaixa(exec: ComTransacao, grupoId: string, id: string, dados: DadosCategoriaCaixa): Promise<void> {
   const valores = dadosCaixa(dados)
-  await recusarNomeRepetidoCaixa(exec, grupoId, valores.nome, valores.tipo, id)
-  exigirEncontrada(await exec.update(categoriasCaixa).set(valores)
-    .where(daCaixaNoGrupo(grupoId, id)).returning({ id: categoriasCaixa.id }))
+  await exec.transaction(async tx => {
+    const antiga = exigirEncontrada(await tx.select({ nome: categoriasCaixa.nome, tipo: categoriasCaixa.tipo })
+      .from(categoriasCaixa).where(daCaixaNoGrupo(grupoId, id)).for('update'))
+    await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, valores.tipo, id)
+    await tx.update(categoriasCaixa).set(valores).where(daCaixaNoGrupo(grupoId, id))
+    if (antiga.nome === valores.nome) return
+    // Com o tipo de antes: é o que os lançamentos gravados usam, mesmo que a edição troque o tipo.
+    await tx.update(lancamentosCaixa).set({ categoria: valores.nome }).where(noCaixaComACategoria(tx, grupoId, antiga))
+  })
 }
 
 export async function definirCategoriaCaixaAtiva(exec: Executor, grupoId: string, id: string, ativo: boolean): Promise<void> {
@@ -140,20 +169,10 @@ export async function definirContaComoDespesaCaixa(
     .where(daCaixaNoGrupo(grupoId, id)).returning({ id: categoriasCaixa.id }))
 }
 
-/**
- * lancamentos_caixa não tem grupo_id: o grupo vem da loja do lançamento. Só conta o lançamento
- * do tipo da categoria ("ambos" vale para os dois): a "Ajuste" de entrada não é usada pela saída.
- */
 export async function excluirCategoriaCaixa(exec: Executor, grupoId: string, id: string): Promise<void> {
   const cat = exigirEncontrada(await exec.select({ nome: categoriasCaixa.nome, tipo: categoriasCaixa.tipo })
     .from(categoriasCaixa).where(daCaixaNoGrupo(grupoId, id)).limit(1))
   recusarSeHouver(await exec.select({ id: lancamentosCaixa.id }).from(lancamentosCaixa)
-    .innerJoin(lojas, eq(lancamentosCaixa.lojaId, lojas.id))
-    .where(and(
-      eq(lojas.grupoId, grupoId),
-      mesmoNome(lancamentosCaixa.categoria, cat.nome),
-      inArray(lancamentosCaixa.tipo, tiposDeLancamentoDa(cat.tipo)),
-    ))
-    .limit(1), COM_LANCAMENTOS)
+    .where(noCaixaComACategoria(exec, grupoId, cat)).limit(1), COM_LANCAMENTOS)
   await exec.delete(categoriasCaixa).where(daCaixaNoGrupo(grupoId, id))
 }

@@ -1,12 +1,13 @@
 // Teste de banco: Postgres descartável, como src/lib/maquininhas-admin.db.test.ts.
 // Categorias de despesa e de caixa por grupo (#834): a Conta B não vê, não edita, não apaga e não
 // usa na classificação as categorias da Conta A.
-// Os casos de cadastro rodam numa transação desfeita; configDespesas e o DRE usam o db global, então
-// esses gravam de verdade e o after apaga pelo prefixo CAT834 e pelos CNPJs do teste.
+// Os casos de cadastro rodam numa transação desfeita; configDespesas, o DRE e os casos de falha forçada usam o
+// db global, então esses gravam de verdade e o after apaga pelo prefixo CAT834 e pelos CNPJs do teste.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { falharUpdateQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 import { semearDespesa, semearLancamentoCaixa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 
 const url = process.env.TEST_DATABASE_URL
@@ -24,8 +25,13 @@ let leitura: typeof import('@/lib/categorias-do-grupo')
 let configDespesas: typeof import('@/lib/queries/config-despesas')['configDespesas']
 let dreDoMes: typeof import('@/lib/queries/dre')['dreDoMes']
 let memorandoDoMes: typeof import('@/lib/queries/dre')['memorandoDoMes']
+let fontesDespesaDoPeriodo: typeof import('@/lib/queries/dre')['fontesDespesaDoPeriodo']
+let somarDespesas: typeof import('@/lib/despesas-operacionais')['somarDespesas']
 
-const CNPJS_GLOBAIS = ['83400000000101', '83400000000202', '83400000000303', '83400000000404']
+const CNPJS_GLOBAIS = [
+  '83400000000101', '83400000000202', '83400000000303', '83400000000404',
+  '83400000000505', '83400000000606', '83400000000707',
+]
 const NAO_ENCONTRADA = { message: 'Categoria não encontrada' }
 const REPETIDA = { message: 'Já existe uma categoria com esse nome' }
 
@@ -34,10 +40,15 @@ before(async () => {
   admin = await import('@/lib/categorias-admin')
   leitura = await import('@/lib/categorias-do-grupo')
   ;({ configDespesas } = await import('@/lib/queries/config-despesas'))
-  ;({ dreDoMes, memorandoDoMes } = await import('@/lib/queries/dre'))
+  ;({ dreDoMes, memorandoDoMes, fontesDespesaDoPeriodo } = await import('@/lib/queries/dre'))
+  ;({ somarDespesas } = await import('@/lib/despesas-operacionais'))
 })
 
 after(async () => {
+  const gruposGlobais = sql`(select id from grupos where cnpj in (${sql.join(CNPJS_GLOBAIS.map(c => sql`${c}`), sql`, `)}))`
+  await db.execute(sql`delete from despesas_open_finance where grupo_id in ${gruposGlobais}`)
+  await db.execute(sql`delete from lancamentos_caixa where loja_id in (select id from lojas where grupo_id in ${gruposGlobais})`)
+  await db.execute(sql`delete from despesas where grupo_id in ${gruposGlobais}`)
   await db.execute(sql`delete from despesas where categoria like 'CAT834 %'`)
   await db.execute(sql`delete from categorias_despesa where nome like 'CAT834 %'`)
   await db.execute(sql`delete from categorias_caixa where nome like 'CAT834 %'`)
@@ -340,4 +351,193 @@ test('investimento do A não muda o DRE do B, que tem categoria de mesmo nome op
   assert.equal(memoB.investimentos, 0, 'o B não ganha investimento')
   const dreB = await dreDoMes({ grupoId: b.grupoId, lojaIds: [b.lojaId], ano: 2026, mes: 9 })
   assert.deepEqual(dreB.colunas.map(c => c.entrada.despesasPorGrupo), [{ administrativas: 100 }], 'o valor do B entra nas despesas dele')
+})
+
+// ─── Renomear leva os lançamentos junto (#1085) ──────────────────────────────
+
+type Grupo = { grupoId: string; lojaId: string; usuarioId: string }
+
+async function linhas<T>(exec: Exec, consulta: ReturnType<typeof sql>): Promise<T[]> {
+  return ((await exec.execute(consulta)) as unknown as { rows: T[] }).rows
+}
+const gravadas = async (exec: Exec, tabela: 'despesas' | 'despesas_open_finance', g: Grupo) =>
+  (await linhas<{ categoria: string }>(exec, sql`select categoria from ${sql.raw(tabela)} where grupo_id = ${g.grupoId}`))
+    .map(l => l.categoria).sort()
+const noCaixa = async (exec: Exec, g: Grupo) =>
+  (await linhas<{ tipo: string; categoria: string }>(exec, sql`select tipo, categoria from lancamentos_caixa where loja_id = ${g.lojaId}`))
+    .map(l => `${l.tipo}:${l.categoria}`).sort()
+
+const caixaDoGrupo = (exec: Exec, g: Grupo, categoria: string, tipo: 'entrada' | 'saida') =>
+  semearLancamentoCaixa(exec, { lojaId: g.lojaId, usuarioId: g.usuarioId, categoria, tipo })
+
+async function idDespesa(tx: Tx, grupoId: string, nome: string) {
+  return (await leitura.categoriasDespesaDoGrupo(tx, grupoId)).find(c => c.nome === nome)!.id
+}
+async function idCaixa(tx: Tx, grupoId: string, nome: string, tipo: string) {
+  return (await leitura.categoriasCaixaDoGrupo(tx, grupoId)).find(c => c.nome === nome && c.tipo === tipo)!.id
+}
+
+/** Grupo A, outro grupo (A2) da mesma Conta e a Conta B. */
+async function semearVizinhos(exec: Exec, nome: string, cnpj: string) {
+  const a = await semearGrupoComSocio(exec, `${nome} A`, `${cnpj}01`)
+  const outroGrupo = await semearGrupo(exec, a.contaId, { prefixo: 'CAT834', nome: `${nome} A2`, cnpj: `${cnpj}02` })
+  const a2 = { ...outroGrupo, usuarioId: a.usuarioId }
+  const b = await semearGrupoComSocio(exec, `${nome} B`, `${cnpj}03`)
+  return { a, a2, b }
+}
+
+test('renomear categoria de despesa leva despesas e extrato do grupo, e só dele (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, a2, b } = await semearVizinhos(tx, 'Renomeia', '834000000120')
+    for (const g of [a, a2, b]) {
+      await admin.criarCategoriaDespesa(tx, g.grupoId, { nome: 'CAT834 Transferencia', ...OPERACIONAL })
+      await despesa(tx, g, 'CAT834 Transferencia')
+      await semearSaidaDoExtrato(tx, { grupoId: g.grupoId, categoria: 'CAT834 Transferencia' })
+    }
+    await despesa(tx, a, ' cat834 TRANSFERENCIA ')
+    await despesa(tx, a, 'CAT834 Aluguel')
+    await semearSaidaDoExtrato(tx, { grupoId: a.grupoId, categoria: 'cat834 transferencia' })
+    await semearSaidaDoExtrato(tx, { grupoId: a.grupoId, categoria: null })
+
+    await admin.editarCategoriaDespesa(tx, a.grupoId, await idDespesa(tx, a.grupoId, 'CAT834 Transferencia'), { nome: 'CAT834 Entre contas', ...OPERACIONAL })
+
+    assert.deepEqual(await gravadas(tx, 'despesas', a), ['CAT834 Aluguel', 'CAT834 Entre contas', 'CAT834 Entre contas'])
+    assert.deepEqual(await gravadas(tx, 'despesas_open_finance', a), ['CAT834 Entre contas', 'CAT834 Entre contas', null])
+    for (const g of [a2, b]) {
+      assert.deepEqual(await gravadas(tx, 'despesas', g), ['CAT834 Transferencia'])
+      assert.deepEqual(await gravadas(tx, 'despesas_open_finance', g), ['CAT834 Transferencia'])
+    }
+  })
+})
+
+test('despesa: sem mudar o nome os lançamentos ficam como estão; mudar só a grafia regrava (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Grafia Despesa', '83400000012101')
+    await admin.criarCategoriaDespesa(tx, a.grupoId, { nome: 'CAT834 Agua', ...OPERACIONAL })
+    await despesa(tx, a, ' cat834 agua ')
+    await semearSaidaDoExtrato(tx, { grupoId: a.grupoId, categoria: 'cat834 AGUA' })
+    const id = await idDespesa(tx, a.grupoId, 'CAT834 Agua')
+
+    await admin.editarCategoriaDespesa(tx, a.grupoId, id, { nome: 'CAT834 Agua', contaComoDespesa: false, motivoNaoOperacional: 'investimento', grupoDre: null })
+    assert.deepEqual(await gravadas(tx, 'despesas', a), [' cat834 agua '])
+    assert.deepEqual(await gravadas(tx, 'despesas_open_finance', a), ['cat834 AGUA'])
+
+    await admin.editarCategoriaDespesa(tx, a.grupoId, id, { nome: 'CAT834 AGUA', ...OPERACIONAL })
+    assert.deepEqual(await gravadas(tx, 'despesas', a), ['CAT834 AGUA'])
+    assert.deepEqual(await gravadas(tx, 'despesas_open_finance', a), ['CAT834 AGUA'])
+  })
+})
+
+test('renomear categoria de caixa leva só os lançamentos do tipo dela, nas lojas do grupo (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, a2, b } = await semearVizinhos(tx, 'Caixa', '834000000130')
+    for (const g of [a, a2, b]) {
+      await admin.criarCategoriaCaixa(tx, g.grupoId, { nome: 'CAT834 Sangria', tipo: 'saida' })
+      await caixaDoGrupo(tx, g, 'CAT834 Sangria', 'saida')
+    }
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Sangria', tipo: 'entrada' })
+    await caixaDoGrupo(tx, a, ' cat834 SANGRIA ', 'saida')
+    await caixaDoGrupo(tx, a, 'CAT834 Sangria', 'entrada')
+
+    await admin.editarCategoriaCaixa(tx, a.grupoId, await idCaixa(tx, a.grupoId, 'CAT834 Sangria', 'saida'), { nome: 'CAT834 Deposito', tipo: 'saida' })
+
+    assert.deepEqual(await noCaixa(tx, a), ['entrada:CAT834 Sangria', 'saida:CAT834 Deposito', 'saida:CAT834 Deposito'])
+    for (const g of [a2, b]) assert.deepEqual(await noCaixa(tx, g), ['saida:CAT834 Sangria'])
+  })
+})
+
+test('caixa: "ambos" leva entrada e saída; mudar o tipo junto com o nome leva o que a categoria atendia antes (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Caixa Tipo', '83400000014001')
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Troco', tipo: 'ambos' })
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Gaveta', tipo: 'saida' })
+    await caixaDoGrupo(tx, a, 'CAT834 Troco', 'entrada')
+    await caixaDoGrupo(tx, a, 'cat834 troco', 'saida')
+    await caixaDoGrupo(tx, a, 'CAT834 Gaveta', 'saida')
+    await caixaDoGrupo(tx, a, 'CAT834 Gaveta', 'entrada')
+
+    await admin.editarCategoriaCaixa(tx, a.grupoId, await idCaixa(tx, a.grupoId, 'CAT834 Troco', 'ambos'), { nome: 'CAT834 Moedas', tipo: 'ambos' })
+    await admin.editarCategoriaCaixa(tx, a.grupoId, await idCaixa(tx, a.grupoId, 'CAT834 Gaveta', 'saida'), { nome: 'CAT834 Cofre', tipo: 'entrada' })
+
+    assert.deepEqual(await noCaixa(tx, a), ['entrada:CAT834 Gaveta', 'entrada:CAT834 Moedas', 'saida:CAT834 Cofre', 'saida:CAT834 Moedas'])
+  })
+})
+
+test('caixa: sem mudar o nome os lançamentos ficam como estão, mesmo trocando o tipo (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Caixa Sem Nome', '83400000015001')
+    await admin.criarCategoriaCaixa(tx, a.grupoId, { nome: 'CAT834 Vale', tipo: 'saida' })
+    await caixaDoGrupo(tx, a, ' cat834 vale ', 'saida')
+
+    await admin.editarCategoriaCaixa(tx, a.grupoId, await idCaixa(tx, a.grupoId, 'CAT834 Vale', 'saida'), { nome: 'CAT834 Vale', tipo: 'ambos' })
+
+    assert.deepEqual(await noCaixa(tx, a), ['saida: cat834 vale '])
+  })
+})
+
+const falhaForcada = (e: unknown) => (e as { cause?: { message?: string } }).cause?.message === MENSAGEM_DA_FALHA
+
+// Sem transação de quem chama (`db`): a atomicidade é da própria função.
+test('falha ao levar os lançamentos da despesa: o cadastro e as despesas ficam como antes (#1085)', async () => {
+  const a = await semearGrupoComSocio(db, 'Falha Despesa', CNPJS_GLOBAIS[4])
+  await admin.criarCategoriaDespesa(db, a.grupoId, { nome: 'CAT834 Falha', ...OPERACIONAL })
+  await despesa(db, a, 'CAT834 Falha')
+  await semearSaidaDoExtrato(db, { grupoId: a.grupoId, categoria: 'CAT834 Falha' })
+  const [cat] = (await leitura.categoriasDespesaDoGrupo(db, a.grupoId)).filter(c => c.nome === 'CAT834 Falha')
+
+  const desfazer = await falharUpdateQuando(db, 'despesas_open_finance', `new.grupo_id = '${a.grupoId}'`)
+  try {
+    await assert.rejects(admin.editarCategoriaDespesa(db, a.grupoId, cat.id, { nome: 'CAT834 Falhou', ...OPERACIONAL }), falhaForcada)
+  } finally {
+    await desfazer()
+  }
+
+  assert.deepEqual((await leitura.categoriasDespesaDoGrupo(db, a.grupoId)).map(c => c.nome), ['CAT834 Falha'])
+  assert.deepEqual(await gravadas(db, 'despesas', a), ['CAT834 Falha'])
+  assert.deepEqual(await gravadas(db, 'despesas_open_finance', a), ['CAT834 Falha'])
+})
+
+test('falha ao levar os lançamentos de caixa: o cadastro fica como antes (#1085)', async () => {
+  const a = await semearGrupoComSocio(db, 'Falha Caixa', CNPJS_GLOBAIS[5])
+  await admin.criarCategoriaCaixa(db, a.grupoId, { nome: 'CAT834 Falha', tipo: 'saida' })
+  await caixaDoGrupo(db, a, 'CAT834 Falha', 'saida')
+  const [cat] = (await leitura.categoriasCaixaDoGrupo(db, a.grupoId)).filter(c => c.nome === 'CAT834 Falha')
+
+  const desfazer = await falharUpdateQuando(db, 'lancamentos_caixa', `new.loja_id = '${a.lojaId}'`)
+  try {
+    await assert.rejects(admin.editarCategoriaCaixa(db, a.grupoId, cat.id, { nome: 'CAT834 Falhou', tipo: 'saida' }), falhaForcada)
+  } finally {
+    await desfazer()
+  }
+
+  assert.deepEqual((await leitura.categoriasCaixaDoGrupo(db, a.grupoId)).map(c => c.nome), ['CAT834 Falha'])
+  assert.deepEqual(await noCaixa(db, a), ['saida:CAT834 Falha'])
+})
+
+test('renomear categoria não operacional não muda o total de despesas nem o DRE (#1085)', async () => {
+  const a = await semearGrupoComSocio(db, 'Total', CNPJS_GLOBAIS[6])
+  await admin.criarCategoriaDespesa(db, a.grupoId, { nome: 'CAT834 Entre contas', contaComoDespesa: false, motivoNaoOperacional: 'transferencia_interna', grupoDre: null })
+  await admin.criarCategoriaDespesa(db, a.grupoId, { nome: 'CAT834 Aluguel', ...OPERACIONAL, grupoDre: 'ocupacao' })
+  await admin.criarCategoriaCaixa(db, a.grupoId, { nome: 'CAT834 Deposito', tipo: 'saida' })
+  const [deposito] = await leitura.categoriasCaixaDoGrupo(db, a.grupoId)
+  await admin.definirContaComoDespesaCaixa(db, a.grupoId, deposito.id, false)
+  await despesa(db, a, 'CAT834 Entre contas')
+  await despesa(db, a, 'CAT834 Aluguel')
+  await semearSaidaDoExtrato(db, { grupoId: a.grupoId, categoria: 'CAT834 Entre contas', data: '2026-09-10' })
+  await caixaDoGrupo(db, a, 'CAT834 Deposito', 'saida')
+
+  // O total sai de `somarDespesas`, a soma que o Financeiro também usa, sobre as fontes que o DRE lê.
+  const numeros = async () => {
+    const f = await fontesDespesaDoPeriodo(a.grupoId, [a.lojaId], new Date('2026-09-01T00:00:00Z'), new Date('2026-10-01T00:00:00Z'))
+    const dre = await dreDoMes({ grupoId: a.grupoId, lojaIds: [a.lojaId], ano: 2026, mes: 9 })
+    return { total: somarDespesas(f.banco, f.manuais, f.config, f.caixa).total, dre: dre.colunas.map(c => c.entrada.despesasPorGrupo) }
+  }
+  const antes = await numeros()
+  assert.deepEqual(antes, { total: 100, dre: [{ ocupacao: 100 }] })
+
+  const despesaId = (await leitura.categoriasDespesaDoGrupo(db, a.grupoId)).find(c => c.nome === 'CAT834 Entre contas')!.id
+  await admin.editarCategoriaDespesa(db, a.grupoId, despesaId, { nome: 'CAT834 Transferencia', contaComoDespesa: false, motivoNaoOperacional: 'transferencia_interna', grupoDre: null })
+  await admin.editarCategoriaCaixa(db, a.grupoId, deposito.id, { nome: 'CAT834 Banco', tipo: 'saida' })
+
+  assert.deepEqual(await numeros(), antes)
 })
