@@ -76,7 +76,7 @@ test('cartão estornado não conta como pendência no dashboard; o aprovado sem 
   await cartao(base.grupoId, 1000, 'aprovado', null)
   await cartao(base.grupoId, 1000, 'estornado', vendaId)
   await cartao(base.grupoId, 500, 'estornado', null)
-  assert.equal(await contarPendenciasCartao(base.grupoId), 1)
+  assert.equal(await contarPendenciasCartao({ id: base.grupoId, inicioConciliacao: null }), 1)
 })
 
 test('cartão estornado não é oferecido na busca livre nem na busca por valor', async () => {
