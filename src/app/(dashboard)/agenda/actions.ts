@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, lojaParaLancar, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, lojaParaLancar } from '@/lib/acesso-registro'
 import { ehLojaCd } from '@/lib/loja-cd'
 import { db } from '@/lib/db'
 import { agendamentos, ordensServico, lojas } from '@/lib/db/schema'
