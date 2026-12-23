@@ -4,7 +4,7 @@
 --
 -- Só o que o baseline e o app usam: os papéis do Supabase (policies `TO authenticated`),
 -- `auth.uid()` (funções de permissão) e `auth.users`. Migração nova que mexa em `storage.*`
--- ou no `auth` falha no CI até este arquivo ganhar o stub correspondente.
+-- ou em tabelas do `auth` falha no CI até este arquivo ganhar o stub correspondente.
 
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;

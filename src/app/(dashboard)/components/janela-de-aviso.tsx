@@ -22,7 +22,8 @@ export function JanelaDeAviso({ titulo, subtitulo, textoDoBotao, ocupado = false
   const principal = useRef<HTMLButtonElement>(null)
   return (
     <Dialog open onOpenChange={() => {}} disablePointerDismissal>
-      {/* O secundário vem 1º no DOM (à esquerda; embaixo no celular) e receberia o foco padrão: um Enter ao abrir o acionaria. */}
+      {/* O secundário vem 1º no DOM (à esquerda; embaixo no celular) e receberia o foco padrão:
+          um Enter ao abrir o acionaria. */}
       <DialogContent className="sm:max-w-lg" showCloseButton={false} initialFocus={botaoSecundario && principal}>
         <DialogHeader>
           <DialogTitle className="text-lg">{titulo}</DialogTitle>

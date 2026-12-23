@@ -54,13 +54,6 @@ const desabilitados = () => botoes().map(b => b.disabled)
 const alerta = () => document.querySelector('[role="alert"]')?.textContent ?? null
 const filasEnviadas = () => marcarTodos.mock.calls.map(c => c.arguments[0])
 
-/** Gravação em curso: a promessa só resolve no `liberar()`. */
-function pendente() {
-  let liberar!: () => void
-  const promessa = new Promise<undefined>(resolve => { liberar = () => resolve(undefined) })
-  return { promessa, liberar }
-}
-
 /** O que o navegador dispara num clique no fundo escuro, fora da janela. */
 async function clicarFora(act: (f: () => Promise<void>) => Promise<void>) {
   const fundo = document.querySelector('[data-slot="dialog-overlay"]')
@@ -130,6 +123,11 @@ test('comunicado: com 2 ou mais na fila, o botão de marcar todos vem antes do L
   assert.match(textoDaTela(), /1 de 3/)
 })
 
+test('comunicado: com 2 na fila já há o botão de marcar todos', async () => {
+  await montarComunicados()
+  assert.deepEqual(rotulos(), [MARCAR_TODOS, 'LIDO'])
+})
+
 test('comunicado: com um só na fila, só o LIDO, sem contador', async () => {
   await montarComunicados([COMUNICADOS[0]])
   assert.deepEqual(rotulos(), ['LIDO'])
@@ -161,26 +159,26 @@ test('comunicado: o publicado com a janela aberta fica fora do marcar todos', as
 })
 
 test('comunicado: gravando todos, os dois botões ficam desabilitados, o LIDO mantém o texto e Esc não fecha', async () => {
-  const gravacao = pendente()
-  marcarTodos.mock.mockImplementationOnce(() => gravacao.promessa)
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarTodos.mock.mockImplementationOnce(() => gravacao.promise)
   const t = await montarComunicados(TRES)
   await t.clique(MARCAR_TODOS)
   await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
   assert.deepEqual(rotulos(), ['Marcando todos...', 'LIDO'])
   assert.deepEqual(desabilitados(), [true, true])
   assert.equal(janelasAbertas(), 1)
-  await t.act(async () => { gravacao.liberar(); await esperar(0) })
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
   assert.equal(janelasAbertas(), 0)
 })
 
 test('comunicado: gravando o LIDO, os dois botões ficam desabilitados e o de marcar todos mantém o texto', async () => {
-  const gravacao = pendente()
-  marcarComoLido.mock.mockImplementationOnce(() => gravacao.promessa)
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarComoLido.mock.mockImplementationOnce(() => gravacao.promise)
   const t = await montarComunicados(TRES)
   await t.clique('LIDO')
   assert.deepEqual(rotulos(), [MARCAR_TODOS, 'Registrando...'])
   assert.deepEqual(desabilitados(), [true, true])
-  await t.act(async () => { gravacao.liberar(); await esperar(0) })
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
   assert.deepEqual(desabilitados(), [false, false])
 })
 
@@ -194,11 +192,11 @@ test('comunicado: falha ao marcar todos mantém a janela com a frase fixa e deix
   assert.deepEqual(rotulos(), [MARCAR_TODOS, 'LIDO'])
   assert.deepEqual(desabilitados(), [false, false])
 
-  const gravacao = pendente()
-  marcarTodos.mock.mockImplementationOnce(() => gravacao.promessa)
+  const gravacao = Promise.withResolvers<undefined>()
+  marcarTodos.mock.mockImplementationOnce(() => gravacao.promise)
   await t.clique(MARCAR_TODOS)
   assert.equal(alerta(), null)
-  await t.act(async () => { gravacao.liberar(); await esperar(0) })
+  await t.act(async () => { gravacao.resolve(undefined); await esperar(0) })
   assert.equal(janelasAbertas(), 0)
 })
 
