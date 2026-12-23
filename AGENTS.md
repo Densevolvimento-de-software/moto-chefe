@@ -214,8 +214,9 @@ leitura e gravação:
   tela conta só as linhas que de fato entraram.
 - Gravação que referencia outro registro (moto, cliente, loja) confere no servidor que ele é
   da Conta.
-- Lançamento novo que grava em loja chama `exigirLojaQueLanca` (`src/lib/acesso-registro.ts`)
-  depois de conferir a Conta e o acesso: o CD não recebe lançamento (ADR-0030), e a frase dele
+- Lançamento novo que grava na loja que a tela mandou usa `lojaParaLancar`
+  (`src/lib/acesso-registro.ts`): recusa a tela aberta em outra loja e confere o acesso e o CD.
+  Fora dele, chame `exigirLojaQueLanca` depois de conferir a Conta e o acesso: o CD não recebe lançamento (ADR-0030), e a frase dele
   antes da conferência diria a quem forja um id que a loja de outra Conta é um CD.
 - Arquivo com dado pessoal ou fiscal no Storage: bucket privado, caminho montado a partir do
   `grupoId` ou do CNPJ dele (`cnpjGrupoId`), lido no servidor (nunca de entrada do usuário),
