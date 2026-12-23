@@ -6,6 +6,9 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { revalidatePath } from 'next/cache'
 
+// Data do comunicado: a de postagem; sem ela, a de criação.
+const dataDoComunicado = sql`COALESCE(${comunicados.dataPostagem}, ${comunicados.criadoEm})`
+
 async function requireAdmin() {
   const u = await getUsuarioLogado()
   if (!['admin_geral', 'admin_socio'].includes(u.papel)) throw new Error('Sem permissão')
@@ -28,7 +31,7 @@ export async function listarComunicadosAction() {
     })
     .from(comunicados)
     .where(eq(comunicados.grupoId, grupo.id))
-    .orderBy(sql`COALESCE(${comunicados.dataPostagem}, ${comunicados.criadoEm}) DESC`)
+    .orderBy(sql`${dataDoComunicado} DESC`)
 }
 
 export async function criarComunicadoAction(dados: {
@@ -132,8 +135,10 @@ export async function buscarComunicadosNaoLidosAction() {
         sql`(array_length(${comunicados.papeis}, 1) IS NULL OR ${u.papel} = ANY(${comunicados.papeis}))`,
         sql`${comunicados.id} NOT IN (
           SELECT comunicado_id FROM comunicados_lidos WHERE usuario_id = ${u.id}
-        )`
+        )`,
+        // Quem entra novo não recebe o histórico do grupo. Sem data de cadastro, recebe tudo.
+        sql`${dataDoComunicado} >= COALESCE((SELECT created_at FROM auth.users WHERE id = ${u.id}), '-infinity')`
       )
     )
-    .orderBy(sql`COALESCE(${comunicados.dataPostagem}, ${comunicados.criadoEm})`)
+    .orderBy(dataDoComunicado)
 }
