@@ -120,35 +120,27 @@ export function trocouLojaOuPapel(
 }
 
 /** Por que o vendedor não emite nem vê a NF desta venda (#535). */
-export type RecusaDaVendaNf = 'fora_da_loja' | 'sem_permissao' | 'liberacao_desligada'
+export type RecusaDaVendaNf = 'fora_da_loja' | 'sem_permissao'
 
 /**
- * O vendedor emite e vê a NF só da venda da própria loja, com a permissão ligada e a função liberada na loja e no
- * grupo que emite (moto de outro CNPJ, #552). Venda de outra loja responde como inexistente: não revela que existe.
+ * O vendedor emite e vê a NF só da venda da própria loja, com a permissão ligada. Venda de outra loja responde como
+ * inexistente: não revela que existe.
  */
 export function recusaDaVendaParaVendedor(c: {
   papel: string; emiteNfSaida: boolean; lojaDoUsuario: string | null; lojaDaVenda: string
-  liberadaNaLoja: boolean; liberadaNoEmissor: boolean
 }): RecusaDaVendaNf | null {
   if (c.lojaDoUsuario !== c.lojaDaVenda) return 'fora_da_loja'
-  if (!temPermissaoDeNfSaida(c)) return 'sem_permissao'
-  return c.liberadaNaLoja && c.liberadaNoEmissor ? null : 'liberacao_desligada'
+  return temPermissaoDeNfSaida(c) ? null : 'sem_permissao'
 }
 
-/**
- * Ids das vendas da lista em que o vendedor vê o botão de NF (#535). A tela usa a mesma regra do
- * servidor, venda por venda: o grupo que emite entra na conta (moto de outro CNPJ, #552).
- */
+/** Ids das vendas da lista em que o vendedor vê o botão de NF (#535). A tela usa a mesma regra do servidor, venda por venda. */
 export function vendasComNfDoVendedor(c: {
   papel: string; emiteNfSaida: boolean; lojaDoUsuario: string | null
-  vendas: { id: string; lojaId: string; grupoEmissorId: string | null }[]
-  liberadaNaLoja: (lojaId: string) => boolean; liberadaNoGrupo: (grupoId: string) => boolean
+  vendas: { id: string; lojaId: string }[]
 }): Set<string> {
   return new Set(c.vendas
     .filter(v => recusaDaVendaParaVendedor({
       papel: c.papel, emiteNfSaida: c.emiteNfSaida, lojaDoUsuario: c.lojaDoUsuario, lojaDaVenda: v.lojaId,
-      liberadaNaLoja: c.liberadaNaLoja(v.lojaId),
-      liberadaNoEmissor: v.grupoEmissorId !== null && c.liberadaNoGrupo(v.grupoEmissorId),
     }) === null)
     .map(v => v.id))
 }

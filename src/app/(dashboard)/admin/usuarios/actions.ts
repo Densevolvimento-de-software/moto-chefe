@@ -6,11 +6,8 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
 import { contaDoEditor, getGrupoIdDaLoja, UsuarioSemGrupo } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
-import { COM_HISTORICO, MENSAGEM_NAO_ENCONTRADO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
+import { COM_HISTORICO, MENSAGEM_ESCOLHA_A_LOJA, MENSAGEM_NAO_ENCONTRADO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
 import { getUsuarioLogado } from '@/lib/auth'
-import { liberadaParaLoja } from '@/lib/liberacao-gradual'
-import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel } from '@/lib/nf-saida-vendedor'
 import { ehUuid } from '@/lib/uuid'
 import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
@@ -435,9 +432,8 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDoAlvoNfSaida(atual.papel))
-    // Mesma função da tela (page.tsx, lojasOndeVale): a liberação vale pelo grupo da loja do alvo.
-    const liberada = atual.lojaId !== null && (await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, atual.lojaId))
-    if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
+    // A permissão só vale na loja da venda (#535): sem loja gravada ela não serviria a nada, e a tela esconde a caixa.
+    if (atual.lojaId === null) throw new Recusa(MENSAGEM_ESCOLHA_A_LOJA)
     if (atual.emiteNfSaida === ligado) return
     const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })
       .where(porIdDaConta(id, conta))

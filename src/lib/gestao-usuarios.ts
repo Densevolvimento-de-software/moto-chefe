@@ -122,7 +122,7 @@ export function recusaDaGravacao(
   // Sem loja nem grupo, o usuário sairia do alcance do próprio sócio que o criou.
   // Só o sócio usa grupos de acesso; os demais papéis precisam de loja.
   if (depois.grupoDaLoja === null && (depois.papel !== 'admin_socio' || depois.gruposAcesso.length === 0)) {
-    return 'Escolha a loja do usuário'
+    return MENSAGEM_ESCOLHA_A_LOJA
   }
   if (!podeGerenciar(gestor, depois)) return 'Você só pode usar lojas e grupos que você mesmo vê'
   // Só o que o sócio acrescenta passa pelo limite de telas: o que o admin_geral já deu
@@ -193,6 +193,7 @@ export type LimitesDaTela = ReturnType<typeof limitesDaTela>
 export const COM_HISTORICO = 'Este usuário tem histórico no sistema. Desative em vez de excluir.'
 // Mesma frase para id de outra Conta e id inexistente: não revela que o registro existe (AGENTS.md, "Multi-grupo").
 export const MENSAGEM_NAO_ENCONTRADO = 'Usuário não encontrado'
+export const MENSAGEM_ESCOLHA_A_LOJA = 'Escolha a loja do usuário'
 
 // Excluir apaga o login e esbarra no histórico (vendas, OS) que aponta para o usuário.
 export function podeExcluir(gestor: { papel: string }): boolean {

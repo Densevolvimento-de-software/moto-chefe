@@ -2,6 +2,7 @@
 export const ABAS = [
   { id: 'visao-geral', rotulo: 'Visão geral' },
   { id: 'comercial', rotulo: 'Comercial' },
+  { id: 'simulador', rotulo: 'Simulador' },
 ] as const
 
 export type AbaId = (typeof ABAS)[number]['id']

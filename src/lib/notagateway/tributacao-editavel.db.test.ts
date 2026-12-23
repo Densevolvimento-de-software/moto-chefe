@@ -11,7 +11,7 @@ import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { erroDe, network } from '@/test/nota-gateway-rede'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { CHAVE_NF_SAIDA_VENDEDOR, CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { FRASE_CLASSIFICACAO_IBSCBS_FORMATO } from './ibscbs'
 import { idExternoNfe } from '@/lib/notagateway/venda'
@@ -44,7 +44,7 @@ const ligarChave = async (grupoId: string) => {
   gruposComChave.add(grupoId)
   await ligarLiberacao(db, CHAVE, 'escolhidos', [...gruposComChave])
 }
-const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao', CHAVE_NF_SAIDA_VENDEDOR]
+const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao']
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -134,12 +134,11 @@ async function fixture(o: Opcoes = {}) {
 }
 type Cenario = Awaited<ReturnType<typeof fixture>>
 
-/** Outro usuário da loja, com o papel pedido (o vendedor com a permissão de NF e a função liberada no grupo). */
+/** Outro usuário da loja, com o papel pedido (o vendedor com a permissão de NF). */
 async function entrar(f: Cenario, papel: string) {
   const id = await semearUsuario(db, f, { papel, comConta: true })
   if (papel !== 'vendedor') return { id, papel, lojaId: f.lojaId, contaId: f.contaId, gruposAcesso: [] }
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${id}`)
-  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [f.grupoId])
   return { ...(await lerLinhaDoUsuario(execRows, id)), gruposLiberados: [] }
 }
 

@@ -298,7 +298,7 @@ test('painel (#558): desativar e depois reativar alterna de verdade; excluir fec
   document.body.appendChild(container)
   const limites = limitesDaTela({ id: 'geral', papel: 'admin_geral', gruposVisiveis: [], gruposAprovacao: [], itensLiberaveis: [], aprovaPagamentoSensivel: false })
   const usuario = { id: 'u1', nome: 'Helena Prado', email: 'helena@exemplo.com', papel: 'vendedor', papeisExtras: [], lojaId: null, lojaNome: 'Loja Centro', conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, categorizaDespesaBanco: false, gruposAcesso: [], grupoDaLojaId: null, ativo: true, modulosExtras: [], modulosBloqueados: [], cargoId: null, contaId: 'A', emiteNfSaida: false, nfSaidaLiberada: false }
+    gruposAprovacao: [], aprovaPagamentoSensivel: false, categorizaDespesaBanco: false, gruposAcesso: [], grupoDaLojaId: null, ativo: true, modulosExtras: [], modulosBloqueados: [], cargoId: null, contaId: 'A', emiteNfSaida: false }
   await act(async () => {
     createRoot(container).render(React.createElement(UsuariosTable, {
       usuarios: [usuario], lojas: [], grupos: [], limites, cargos: [], contaAtiva: 'A', liberaveis: null, liberadosPorUsuario: {},
@@ -366,19 +366,19 @@ test('a caixa Categoriza saídas do banco aparece para cargo com base Admin Sóc
 })
 
 // ─── NF de saída pelo vendedor (#533, ADR-0024) ────────────────────────────────
-const vendedorLiberado = { ...base, id: 'v1', nome: 'Ana Vendas', papel: 'vendedor', lojaId: 'l1', cargoId: null, nfSaidaLiberada: true, emiteNfSaida: false }
+const vendedorComLoja = { ...base, id: 'v1', nome: 'Ana Vendas', papel: 'vendedor', lojaId: 'l1', cargoId: null, emiteNfSaida: false }
 const checkboxNf = () => caixaDe('Pode emitir a NF de saída') ?? null
 const abrirVendedor = async (nome: string) => clicar([...document.querySelectorAll('button')].find(b => b.textContent?.includes(nome)))
 
-test('controle de NF de saída aparece para vendedor de grupo liberado (#533)', async () => {
-  await montar('admin_geral', [vendedorLiberado])
+test('controle de NF de saída aparece para vendedor com loja (#533)', async () => {
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   assert.ok(checkboxNf(), 'o controle aparece')
   assert.equal(checkboxNf()?.checked, false)
 })
 
-test('controle de NF de saída some quando o grupo da loja não está liberado (#533)', async () => {
-  await montar('admin_geral', [{ ...vendedorLiberado, nfSaidaLiberada: false }])
+test('controle de NF de saída some para vendedor gravado sem loja (#533)', async () => {
+  await montar('admin_geral', [{ ...vendedorComLoja, lojaId: null }])
   await abrirVendedor('Ana Vendas')
   assert.equal(checkboxNf(), null)
 })
@@ -398,9 +398,9 @@ async function escolherFuncao(texto: string) {
 
 test('trocar a função no formulário sem salvar não mostra o controle: vale o papel gravado (#533)', async () => {
   const { rotuloDoPapelGravado } = await import('@/lib/rotulo-do-papel')
-  await montar('admin_geral', [{ ...vendedorLiberado, nome: 'Mário Mecânico', papel: 'mecanico' }])
+  await montar('admin_geral', [{ ...vendedorComLoja, nome: 'Mário Mecânico', papel: 'mecanico' }])
   await abrirVendedor('Mário Mecânico')
-  assert.ok(!checkboxNf(), 'mecânico gravado: sem controle, mesmo em grupo liberado')
+  assert.ok(!checkboxNf(), 'mecânico gravado: sem controle, mesmo com loja')
   await escolherFuncao(rotuloDoPapelGravado('vendedor'))
   assert.ok(campoFuncao()?.textContent?.includes(rotuloDoPapelGravado('vendedor')), 'o select já mostra Vendedor: a troca está no formulário')
   assert.ok(!checkboxNf(), 'vendedor só no formulário, sem salvar: o servidor ainda vê mecânico')
@@ -409,7 +409,7 @@ test('trocar a função no formulário sem salvar não mostra o controle: vale o
 test('marcar concede na hora e o checkbox só mostra marcado depois da resposta do servidor (#533)', async () => {
   concedidas.length = 0
   respostaNf = Promise.resolve({ ok: true })
-  await montar('admin_geral', [vendedorLiberado])
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   assert.deepEqual(concedidas, [{ id: 'v1', ligado: true }])
@@ -418,13 +418,13 @@ test('marcar concede na hora e o checkbox só mostra marcado depois da resposta 
 
 test('recusa do servidor: o checkbox volta ao estado anterior e a frase aparece no diálogo (#533)', async () => {
   concedidas.length = 0
-  respostaNf = Promise.resolve({ ok: false, erro: 'Esta função não está disponível' })
-  await montar('admin_geral', [vendedorLiberado])
+  respostaNf = Promise.resolve({ ok: false, erro: 'Escolha a loja do usuário' })
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   assert.equal(checkboxNf()?.checked, false)
   const aviso = [...document.querySelectorAll('[role=alert]')].map(a => a.textContent).join(' ')
-  assert.ok(aviso.includes('Esta função não está disponível'), `aviso na tela: "${aviso}"`)
+  assert.ok(aviso.includes('Escolha a loja do usuário'), `aviso na tela: "${aviso}"`)
 })
 
 test('enquanto o envio não volta, o checkbox fica desabilitado (#533)', async () => {
@@ -432,7 +432,7 @@ test('enquanto o envio não volta, o checkbox fica desabilitado (#533)', async (
   concedidas.length = 0
   let liberar: (r: { ok: true }) => void = () => {}
   respostaNf = new Promise(resolve => { liberar = resolve })
-  await montar('admin_geral', [vendedorLiberado])
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   assert.equal(checkboxNf()?.disabled, true)
@@ -443,7 +443,7 @@ test('enquanto o envio não volta, o checkbox fica desabilitado (#533)', async (
 
 test('falha de rede ao alterar a NF mostra a frase de falha de rede, sem o texto cru (#533)', async () => {
   erroNf = new TypeError('Failed to fetch')
-  await montar('admin_geral', [vendedorLiberado])
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   const texto = dom.window.document.body.textContent ?? ''
@@ -454,7 +454,7 @@ test('falha de rede ao alterar a NF mostra a frase de falha de rede, sem o texto
 
 test('falha do servidor ao alterar a NF mostra a frase compartilhada de falha, sem o texto cru (#533)', async () => {
   erroNf = new Error('boom interno')
-  await montar('admin_geral', [vendedorLiberado])
+  await montar('admin_geral', [vendedorComLoja])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   const texto = dom.window.document.body.textContent ?? ''

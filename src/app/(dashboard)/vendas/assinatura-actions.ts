@@ -12,7 +12,7 @@ import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
 import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
 import { podeOperarNfSaida } from './papeis-nf-saida'
-import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
+import { recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { empresaDaVenda, vendedoraDoDocumento } from '@/lib/empresa-da-venda'
 import {
@@ -243,8 +243,8 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   if (!venda) return { vendaId: null, bloqueio: null, podeLiberar }
   // Moto de outra loja: responde como se não houvesse venda pendente.
   if (!await vendaNoEscopo(venda.id, 'ler')) return { vendaId: null, bloqueio: null, podeLiberar }
-  // A função liberada na loja da venda e no grupo que emite decide, como na emissão (#535).
-  if (!podeOperarNfSaida(usuario.papel) && await recusaDaVendaNf(usuario, venda, await grupoEmissorIdDaVenda(motoId, venda.lojaId))) {
+  // A mesma regra da emissão decide (#535): venda da própria loja, com a permissão.
+  if (!podeOperarNfSaida(usuario.papel) && recusaDaVendaNf(usuario, venda)) {
     return { vendaId: null, bloqueio: null, podeLiberar }
   }
 
