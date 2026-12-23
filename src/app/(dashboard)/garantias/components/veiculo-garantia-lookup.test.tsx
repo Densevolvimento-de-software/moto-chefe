@@ -1,5 +1,6 @@
 // Cadastro de veículo na busca da garantia (#631): a recusa do servidor (a do CD, por exemplo) aparece como erro no formulário,
-// que segue aberto, sem selecionar veículo; o cadastro aceito seleciona o veículo devolvido. As actions são a fronteira de fora.
+// que segue aberto, sem selecionar veículo; o cadastro aceito seleciona o veículo devolvido. Quem é preso à loja manda a loja da
+// página (#1080). As actions são a fronteira de fora.
 import { createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,9 +16,10 @@ const VEICULO = { motoId: 'm-1', chassi: 'ABC123', marca: 'Marca', modelo: 'Mode
 type Cadastro = { ok: true; dados: typeof VEICULO } | { ok: false; erro: string }
 let cadastro: Cadastro = { ok: true, dados: VEICULO }
 const selecionados: (typeof VEICULO | null)[] = []
+const enviados: { lojaId: string }[] = []
 mock.module('../buscar-veiculo-action', { namedExports: {
   buscarVeiculoGarantiaAction: async () => [],
-  cadastrarVeiculoGarantiaAction: async () => cadastro,
+  cadastrarVeiculoGarantiaAction: async (input: { lojaId: string }) => { enviados.push(input); return cadastro },
 } })
 
 const montados: (() => Promise<void>)[] = []
@@ -25,6 +27,7 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
   cadastro = { ok: true, dados: VEICULO }
   selecionados.length = 0
+  enviados.length = 0
 })
 
 async function montar() {
@@ -37,7 +40,7 @@ async function montar() {
   await act(async () => {
     root.render(createElement(VeiculoGarantiaLookup, {
       modelos: [{ id: 'mod-1', marca: 'Marca', modelo: 'Modelo' }], lojas: [{ id: 'l-1', nome: 'Loja Teste' }],
-      isAdmin: false, lojaUsuarioNome: 'Loja Teste', onVeiculoSelecionado: v => { selecionados.push(v) },
+      isAdmin: false, lojaUsuarioId: 'l-1', lojaUsuarioNome: 'Loja Teste', onVeiculoSelecionado: v => { selecionados.push(v) },
     }))
   })
   let montado = true
@@ -66,6 +69,16 @@ test('recusa do servidor aparece como erro no formulário, que segue aberto, sem
   assert.ok(textoDaTela().includes(FRASE_CD_SO_MOTO))
   assert.ok(botao('Salvar veículo'))
   assert.deepEqual(selecionados, [])
+  assert.equal(campo('Cor *').value, 'PRETA')
+  assert.equal(campo('Nota fiscal de entrada *').value, '9001')
+})
+
+test('quem é preso à loja envia a loja da página', async () => {
+  await montar()
+  await abrirOCadastro()
+  await clicar(botao('Salvar veículo'))
+  await esperar(50)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-1'])
 })
 
 test('cadastro aceito seleciona o veículo devolvido e mostra o chassi dele', async () => {
