@@ -12,6 +12,7 @@
 
 import {
   motivoForaDoCalculo,
+  temCategoria,
   valorDespesa,
   ROTULO_MOTIVO_FORA,
   type ConfigDespesas,
@@ -121,7 +122,7 @@ export function linhasDespesa(
   }))
 
   const doCaixa = fontes.caixa.map((c): LinhaDespesaExport => {
-    const fora = config.categoriasCaixaForaDoCalculo?.has(c.categoria) ?? false
+    const fora = temCategoria(config.categoriasCaixaForaDoCalculo ?? new Set(), c.categoria)
     return {
       origem: 'Caixa da loja',
       data: dataBr(c.data),
