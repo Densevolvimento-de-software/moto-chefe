@@ -37,7 +37,7 @@ let admin: typeof import('@/lib/categorias-admin')
 let base: Base
 let geralId = ''
 let socioId = ''
-// O editar atualiza o e-mail em auth.users (Supabase); o Postgres descartável não tem esse schema.
+// O editar atualiza o e-mail em auth.users (Supabase); um Postgres descartável antigo pode não ter essa tabela.
 let criouAuthUsers = false
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
