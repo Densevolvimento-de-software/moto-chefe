@@ -36,11 +36,11 @@ afterEach(async () => {
   enviados.length = 0
 })
 
-/** Monta a tela desenhada para a `l-1` e devolve como redesenhá-la. */
-async function montar() {
+/** Monta a tela desenhada para a `l-1`, ou sem loja fixa para quem escolhe, e devolve como redesenhá-la. */
+async function montar(lojaFixa: string | null = 'l-1') {
   const { NovaDemandaForm } = await import('./nova-demanda-form')
   const props = {
-    lojas: [{ id: 'l-1', nome: 'Loja' }, { id: 'l-2', nome: 'Loja Dois' }], lojaIdFixa: 'l-1',
+    lojas: [{ id: 'l-1', nome: 'Loja' }, { id: 'l-2', nome: 'Loja Dois' }], lojaIdFixa: lojaFixa,
     modelos: [{ id: 'm-1', marca: 'Marca', modelo: 'X1' }], cores: ['Preta'],
   }
   const t = await montarDialogo(NovaDemandaForm, props)
@@ -83,6 +83,20 @@ test('quem é preso à loja, com a tela redesenhada em outra, envia a loja nova,
   await t.redesenharNaLoja('l-2')
   await preencher(false)
   assert.equal(document.querySelector<HTMLInputElement>('input[disabled]')!.value, 'Loja Dois')
+  await enviar(false)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
+})
+
+test('quem escolhe a loja envia a do seletor', async () => {
+  await montar(null)
+  await clicar(document.querySelector('[data-slot="select-trigger"]'))
+  await act(async () => { await esperar(30) })
+  const opcao = [...document.querySelectorAll('[role="option"]')].find(o => (o.textContent ?? '').startsWith('Loja Dois'))
+  assert.ok(opcao, 'opção Loja Dois não encontrada')
+  // O item do base-ui só aceita o clique que começou nele: o pressionar vem antes, como no navegador.
+  await act(async () => { opcao.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  await clicar(opcao)
+  await preencher(false)
   await enviar(false)
   assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
 })

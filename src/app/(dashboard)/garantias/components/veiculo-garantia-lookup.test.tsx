@@ -30,7 +30,7 @@ afterEach(async () => {
   enviados.length = 0
 })
 
-async function montar() {
+async function montar(isAdmin = false) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { VeiculoGarantiaLookup } = await import('./veiculo-garantia-lookup')
@@ -39,8 +39,8 @@ async function montar() {
   const root = createRoot(container)
   await act(async () => {
     root.render(createElement(VeiculoGarantiaLookup, {
-      modelos: [{ id: 'mod-1', marca: 'Marca', modelo: 'Modelo' }], lojas: [{ id: 'l-1', nome: 'Loja Teste' }],
-      isAdmin: false, lojaUsuarioId: 'l-1', lojaUsuarioNome: 'Loja Teste', onVeiculoSelecionado: v => { selecionados.push(v) },
+      modelos: [{ id: 'mod-1', marca: 'Marca', modelo: 'Modelo' }], lojas: [{ id: 'l-1', nome: 'Loja Teste' }, { id: 'l-2', nome: 'Loja Dois' }],
+      isAdmin, lojaUsuarioId: isAdmin ? null : 'l-1', lojaUsuarioNome: isAdmin ? null : 'Loja Teste', onVeiculoSelecionado: v => { selecionados.push(v) },
     }))
   })
   let montado = true
@@ -79,6 +79,15 @@ test('quem é preso à loja envia a loja da página', async () => {
   await clicar(botao('Salvar veículo'))
   await esperar(50)
   assert.deepEqual(enviados.map(e => e.lojaId), ['l-1'])
+})
+
+test('quem escolhe a loja envia a do seletor', async () => {
+  await montar(true)
+  await abrirOCadastro()
+  await escolher(document.querySelectorAll('select')[1], 'l-2')
+  await clicar(botao('Salvar veículo'))
+  await esperar(50)
+  assert.deepEqual(enviados.map(e => e.lojaId), ['l-2'])
 })
 
 test('cadastro aceito seleciona o veículo devolvido e mostra o chassi dele', async () => {
