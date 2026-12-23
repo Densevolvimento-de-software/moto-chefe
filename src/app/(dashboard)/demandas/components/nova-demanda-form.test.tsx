@@ -6,7 +6,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, escolher } from '@/test/eventos-dom'
-import { botao, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { botao, esperar, montarDialogo, seletorDe, textoDaTela } from '@/test/dialogo-em-tela'
 import { campoPorPlaceholder, NOME_DO_CLIENTE, preencherSinal } from '@/test/sinal-em-tela'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
@@ -41,10 +41,6 @@ async function montar() {
   })
   montados.push(t.desmontar)
 }
-
-// Os seletores de modelo e de cor são <select> nativos, sem `id`: acha-se pelo rótulo do bloco.
-const seletorDe = (rotulo: string) =>
-  [...document.querySelectorAll('label')].find(l => (l.textContent ?? '').trim() === rotulo)!.parentElement!.querySelector('select')!
 
 async function preencher(comSinal: boolean) {
   await escolher(seletorDe('Modelo'), 'm-1')
