@@ -1,7 +1,7 @@
 'use server'
 import { db } from '@/lib/db'
 import { comunicados, comunicadosLidos } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { revalidatePath } from 'next/cache'
@@ -100,20 +100,28 @@ export async function excluirComunicadoAction(id: string) {
 
 // Só comunicado do grupo ativo, o mesmo grupo da lista que a janela mostra. Fora do alcance e
 // inexistente terminam iguais, sem erro e sem gravar, para não revelar o que existe em outra Conta.
-export async function marcarComoLidoAction(comunicadoId: string) {
+async function marcarComoLidos(comunicadoIds: string[]) {
   const u = await getUsuarioLogado()
   const grupo = await getGrupoAtivo(u)
-  const [doGrupo] = await db
+  const doGrupo = await db
     .select({ id: comunicados.id })
     .from(comunicados)
-    .where(and(eq(comunicados.id, comunicadoId), eq(comunicados.grupoId, grupo.id)))
-    .limit(1)
-  if (!doGrupo) return
+    .where(and(inArray(comunicados.id, comunicadoIds), eq(comunicados.grupoId, grupo.id)))
+  // O insert do Drizzle recusa lista vazia.
+  if (!doGrupo.length) return
   await db
     .insert(comunicadosLidos)
-    .values({ comunicadoId: doGrupo.id, usuarioId: u.id })
+    .values(doGrupo.map(c => ({ comunicadoId: c.id, usuarioId: u.id })))
     .onConflictDoNothing()
   revalidatePath('/', 'layout')
+}
+
+export async function marcarComoLidoAction(comunicadoId: string) {
+  await marcarComoLidos([comunicadoId])
+}
+
+export async function marcarTodosComoLidosAction(comunicadoIds: string[]) {
+  await marcarComoLidos(comunicadoIds)
 }
 
 export async function buscarComunicadosNaoLidosAction() {

@@ -1,4 +1,4 @@
-// Teste de banco: marcar comunicado como lido só grava para comunicado do grupo ativo de quem pede.
+// Teste de banco: marcar comunicado como lido, um ou todos, só grava para comunicado do grupo ativo de quem pede.
 // Pedido forjado com id de outra Conta ou inexistente: mesma resposta e nada gravado (#939).
 // A busca dos não lidos não traz o que é de antes do cadastro de quem entra (#1052).
 // Roda no Postgres descartável do CI. Local: `npm run test:db:local`.
@@ -26,6 +26,7 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let execRows: Db['execRows']
 let marcarComoLidoAction: typeof import('./actions')['marcarComoLidoAction']
+let marcarTodosComoLidosAction: typeof import('./actions')['marcarTodosComoLidosAction']
 let buscarComunicadosNaoLidosAction: typeof import('./actions')['buscarComunicadosNaoLidosAction']
 let listarComunicadosAction: typeof import('./actions')['listarComunicadosAction']
 const s = { contaA: '', grupoA: '', contaB: '', grupoB: '', comunicadoA: '', comunicadoB: '' }
@@ -63,7 +64,7 @@ const DEPOIS_DO_CADASTRO = '2026-06-11T12:00:00Z'
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
-  ;({ marcarComoLidoAction, buscarComunicadosNaoLidosAction, listarComunicadosAction } = await import('./actions'))
+  ;({ marcarComoLidoAction, marcarTodosComoLidosAction, buscarComunicadosNaoLidosAction, listarComunicadosAction } = await import('./actions'))
   // A action usa o db global: a semente é gravada e apagada no after.
   a = await semearContaBase(db, { prefixo: 'CL939', nome: 'A', cnpj: '00000000093901' })
   const b = await semearContaBase(db, { prefixo: 'CL939', nome: 'B', cnpj: '00000000093902' })
@@ -177,4 +178,76 @@ test('o que é de antes do cadastro só deixa de aparecer: o total de lidos do a
 
   comoSocio(usuarios.socioA)
   assert.equal((await listarComunicadosAction()).find(c => c.id === antigo)?.totalLidos, 1)
+})
+
+test('marcar todos grava os comunicados enviados só para quem pediu, e eles não voltam', async () => {
+  const ids = [
+    await semearComunicado(a.grupoId, 'Lote 1'),
+    await semearComunicado(a.grupoId, 'Lote 2'),
+    await semearComunicado(a.grupoId, 'Lote 3'),
+  ]
+  const quem = await novoVendedor('lote')
+  const colega = await novoVendedor('colega')
+  comoVendedor(quem)
+  await marcarTodosComoLidosAction(ids)
+  assert.deepEqual((await lidosPor(quem)).sort(), [...ids].sort())
+  assert.deepEqual(await lidosPor(colega), [])
+  assert.deepEqual(await naoLidosEntre(ids), [])
+})
+
+test('lote com um já lido e um id repetido: sem erro, uma linha por comunicado, e a leitura antiga fica como estava', async () => {
+  const lido = await semearComunicado(a.grupoId, 'Já lido')
+  const novo = await semearComunicado(a.grupoId, 'Ainda não lido')
+  const quem = await novoVendedor('repetido')
+  comoVendedor(quem)
+  await marcarComoLidoAction(lido)
+  await db.execute(sql`update comunicados_lidos set lido_em = ${CADASTRO} where usuario_id = ${quem}`)
+
+  await marcarTodosComoLidosAction([lido, lido, novo])
+
+  const linhas = await execRows(sql`
+    select comunicado_id, lido_em = ${CADASTRO}::timestamptz as intacta from comunicados_lidos where usuario_id = ${quem}`)
+  assert.equal(linhas.length, 2)
+  assert.deepEqual(Object.fromEntries(linhas.map(l => [l.comunicado_id, l.intacta])), { [lido]: true, [novo]: false })
+})
+
+test('lote forjado com id de outra Conta e inexistente: mesma resposta e só o do próprio grupo é gravado', async () => {
+  const meu = await semearComunicado(a.grupoId, 'Do grupo')
+  const quem = await novoVendedor('forjado')
+  comoVendedor(quem)
+  assert.equal(await marcarTodosComoLidosAction([meu, s.comunicadoB, randomUUID()]), undefined)
+  assert.deepEqual(await lidosPor(quem), [meu])
+})
+
+test('lote só com ids de fora, ou vazio: sem erro e nada gravado', async () => {
+  const quem = await novoVendedor('defora')
+  comoVendedor(quem)
+  await marcarTodosComoLidosAction([s.comunicadoB, randomUUID()])
+  await marcarTodosComoLidosAction([])
+  assert.deepEqual(await lidosPor(quem), [])
+})
+
+test('sócio sem loja marca em lote só o do grupo que ele acessa', async () => {
+  const meu = await semearComunicado(a.grupoId, 'Do grupo do sócio')
+  const quem = await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'sociolote', semLoja: true, comGrupo: true })
+  comoSocio(quem)
+  await marcarTodosComoLidosAction([meu, s.comunicadoB])
+  assert.deepEqual(await lidosPor(quem), [meu])
+})
+
+test('login sem grupo é recusado no lote e não grava nada', async () => {
+  sessao = { id: usuarios.vendedorSemLoja, papel: 'vendedor', lojaId: null, gruposAcesso: [], contaId: a.contaId, grupoLiberado: null }
+  await assert.rejects(marcarTodosComoLidosAction([s.comunicadoA]), /Usuário sem loja associada/)
+  assert.deepEqual(await lidosPor(usuarios.vendedorSemLoja), [])
+})
+
+test('o publicado depois da busca, fora da lista enviada, não é marcado e é o único que volta', async () => {
+  const quem = await novoVendedor('janela')
+  await semearComunicado(a.grupoId, 'Na fila 1')
+  await semearComunicado(a.grupoId, 'Na fila 2')
+  comoVendedor(quem)
+  const fila = await naoLidos()
+  const publicadoDepois = await semearComunicado(a.grupoId, 'Publicado depois')
+  await marcarTodosComoLidosAction(fila)
+  assert.deepEqual(await naoLidos(), [publicadoDepois])
 })
