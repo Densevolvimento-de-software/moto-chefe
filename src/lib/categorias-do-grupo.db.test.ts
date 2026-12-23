@@ -489,6 +489,29 @@ test('caixa: mudar nome e tipo juntos recusa o nome que já existe no tipo de an
   })
 })
 
+test('caixa: recusa o nome de uma entrada marcada fora do cálculo, que tiraria a saída operacional do total (#1085)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupoComSocio(tx, 'Marca A', '83400000016001')
+    for (const [nome, tipo] of [['CAT834 Deposito', 'entrada'], ['CAT834 Sangria', 'saida'], ['CAT834 Reforco', 'entrada'], ['CAT834 Cofre', 'saida']]) {
+      await admin.criarCategoriaCaixa(tx, a.grupoId, { nome, tipo })
+    }
+    const deposito = await idCaixa(tx, a.grupoId, 'CAT834 Deposito', 'entrada')
+    const sangria = await idCaixa(tx, a.grupoId, 'CAT834 Sangria', 'saida')
+    const cofre = await idCaixa(tx, a.grupoId, 'CAT834 Cofre', 'saida')
+    await admin.definirContaComoDespesaCaixa(tx, a.grupoId, deposito, false)
+    await admin.definirContaComoDespesaCaixa(tx, a.grupoId, cofre, false)
+    await caixaDoGrupo(tx, a, 'CAT834 Sangria', 'saida')
+
+    const recusa = { message: 'Esse nome já é de uma categoria que conta diferente nas despesas. Escolha outro nome.' }
+    await assert.rejects(admin.editarCategoriaCaixa(tx, a.grupoId, sangria, { nome: 'CAT834 Deposito', tipo: 'saida' }), recusa)
+    await assert.rejects(admin.editarCategoriaCaixa(tx, a.grupoId, deposito, { nome: 'cat834 sangria', tipo: 'entrada' }), recusa)
+    assert.deepEqual(await noCaixa(tx, a), ['saida:CAT834 Sangria'])
+
+    // A saída fora do cálculo pode dividir o nome com a entrada comum: a marca que vale é a dela.
+    await admin.editarCategoriaCaixa(tx, a.grupoId, cofre, { nome: 'CAT834 Reforco', tipo: 'saida' })
+  })
+})
+
 const falhaForcada = (e: unknown) => (e as { cause?: { message?: string } }).cause?.message === MENSAGEM_DA_FALHA
 
 // Sem transação de quem chama (`db`): a atomicidade é da própria função.

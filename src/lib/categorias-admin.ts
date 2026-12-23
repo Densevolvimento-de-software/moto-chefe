@@ -138,6 +138,23 @@ async function recusarNomeRepetidoCaixa(exec: Executor, grupoId: string, nome: s
   )).limit(1), 'Já existe uma categoria com esse nome')
 }
 
+/**
+ * A classificação da saída de caixa olha só o nome (`configDespesas`): uma entrada fora do cálculo com o nome de
+ * uma saída operacional tiraria essa saída do total.
+ */
+async function recusarMarcaDiferenteCaixa(
+  exec: Executor, grupoId: string, id: string, editada: { nome: string; tipo: string; contaComoDespesa: boolean },
+) {
+  const mesmas = await exec.select({ tipo: categoriasCaixa.tipo, contaComoDespesa: categoriasCaixa.contaComoDespesa })
+    .from(categoriasCaixa).where(and(eq(categoriasCaixa.grupoId, grupoId), mesmoNome(categoriasCaixa.nome, editada.nome), ne(categoriasCaixa.id, id)))
+  const juntas = [...mesmas, editada]
+  const entradaFora = juntas.some(c => c.tipo === 'entrada' && !c.contaComoDespesa)
+  const saidaOperacional = juntas.some(c => c.tipo !== 'entrada' && c.contaComoDespesa)
+  if (entradaFora && saidaOperacional) {
+    throw new RecusaUsuario('Esse nome já é de uma categoria que conta diferente nas despesas. Escolha outro nome.')
+  }
+}
+
 export async function criarCategoriaCaixa(exec: Executor, grupoId: string, dados: DadosCategoriaCaixa): Promise<void> {
   const valores = dadosCaixa(dados)
   await recusarNomeRepetidoCaixa(exec, grupoId, valores.nome, valores.tipo)
@@ -147,11 +164,14 @@ export async function criarCategoriaCaixa(exec: Executor, grupoId: string, dados
 export async function editarCategoriaCaixa(exec: ComTransacao, grupoId: string, id: string, dados: DadosCategoriaCaixa): Promise<void> {
   const valores = dadosCaixa(dados)
   await exec.transaction(async tx => {
-    const antiga = exigirEncontrada(await tx.select({ nome: categoriasCaixa.nome, tipo: categoriasCaixa.tipo })
+    const antiga = exigirEncontrada(await tx.select({ nome: categoriasCaixa.nome, tipo: categoriasCaixa.tipo, contaComoDespesa: categoriasCaixa.contaComoDespesa })
       .from(categoriasCaixa).where(daCaixaNoGrupo(grupoId, id)).for('update'))
     await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, valores.tipo, id)
     // Os lançamentos do tipo de antes vão levar o nome novo: se outra categoria já o usa nesse tipo, os dois históricos se misturariam.
-    if (antiga.nome !== valores.nome) await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, antiga.tipo, id)
+    if (antiga.nome !== valores.nome) {
+      await recusarNomeRepetidoCaixa(tx, grupoId, valores.nome, antiga.tipo, id)
+      await recusarMarcaDiferenteCaixa(tx, grupoId, id, { ...valores, contaComoDespesa: antiga.contaComoDespesa })
+    }
     await tx.update(categoriasCaixa).set(valores).where(daCaixaNoGrupo(grupoId, id))
     if (antiga.nome === valores.nome) return
     // Com o tipo de antes: é o que os lançamentos gravados usam, mesmo que a edição troque o tipo.
