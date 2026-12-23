@@ -526,7 +526,7 @@ test('renomear categoria não operacional não muda o total de despesas nem o DR
   await semearSaidaDoExtrato(db, { grupoId: a.grupoId, categoria: 'CAT834 Entre contas', data: '2026-09-10' })
   await caixaDoGrupo(db, a, 'CAT834 Deposito', 'saida')
 
-  // O total sai de `somarDespesas`, a soma que o Financeiro também usa, sobre as fontes que o DRE lê.
+  // Prova `somarDespesas` sobre as fontes do DRE; as consultas próprias da página do Financeiro não passam por aqui.
   const numeros = async () => {
     const f = await fontesDespesaDoPeriodo(a.grupoId, [a.lojaId], new Date('2026-09-01T00:00:00Z'), new Date('2026-10-01T00:00:00Z'))
     const dre = await dreDoMes({ grupoId: a.grupoId, lojaIds: [a.lojaId], ano: 2026, mes: 9 })

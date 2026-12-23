@@ -21,7 +21,7 @@ import { ResumoDespesasPorLoja } from './components/resumo-despesas-loja'
 import { ResumoDespesasGeral } from './components/resumo-despesas-geral'
 import { ResumoDespesasLojaCategoria } from './components/resumo-despesas-loja-categoria'
 import { ResumoRetiradas } from './components/resumo-retiradas'
-import { somarDespesas, valorDespesa, type MotivoForaDoCalculo } from '@/lib/despesas-operacionais'
+import { somarDespesas, temCategoria, valorDespesa, type MotivoForaDoCalculo } from '@/lib/despesas-operacionais'
 import { configDespesas } from '@/lib/queries/config-despesas'
 import { calcularResultadoPorLoja, cdSemMovimento } from '@/lib/resultado-por-loja'
 import { ehLojaCd } from '@/lib/loja-cd'
@@ -372,10 +372,10 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   const CATEGORIAS_COMPRA = new Set(['Compra de Motos', 'Compra Capacetes', 'Compra de PEÇAS'])
   const totalCompras =
     saidasBanco
-      .filter(s => s.categoria && CATEGORIAS_COMPRA.has(s.categoria))
+      .filter(s => s.categoria && temCategoria(CATEGORIAS_COMPRA, s.categoria))
       .reduce((t, s) => t + valorDespesa(s.valor), 0)
     + manuaisForaDoBanco
-      .filter(m => CATEGORIAS_COMPRA.has(m.categoria))
+      .filter(m => temCategoria(CATEGORIAS_COMPRA, m.categoria))
       .reduce((t, m) => t + valorDespesa(m.valor), 0)
 
   const receitaBruta = faturamentoLiquido - totalCusto
