@@ -223,7 +223,7 @@ test('ordem direta: forçada de R$ 10.000 (custo 20), depois PIX de R$ 1.000 (cu
   const { venda, pedido } = await vendaMoto(c, 10_000, [{ tipo: 'pix', valor: 10_000, conciliadoManual: marcaPix(c, 10_000, 20) }])
   await semearCustoPixDoGrupo(db, c.grupoId, 0.005)
   const pix = await semearPixRecebido(db, c.grupoId, { valor: 995 })
-  await vinculo.vincularPix(pix, c.grupoId, { tipo: 'pedido', pedidoId: pedido }, c.usuarioId)
+  await vinculo.vincularPix(pix, { id: c.grupoId, contaId: c.contaId }, { tipo: 'pedido', pedidoId: pedido }, c.usuarioId)
   assert.equal(await liquido(venda), 10_000 - 5 - 18)
   await vinculo.desvincularPix(pix, c.grupoId)
   assert.equal(await liquido(venda), 10_000 - 20)

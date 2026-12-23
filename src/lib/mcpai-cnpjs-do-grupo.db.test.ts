@@ -187,7 +187,7 @@ test('grupo junto, conta de CNPJ de fora do grupo cadastrada pelo item: só no b
   instalar({ contas: { BANK: [corrente('c-fora', cnpjFora, 'i-fora')], CREDIT: [cartao('k-fora', 'i-fora')] }, saldos: [saldo('c-fora')] })
   const bancos = await lerBancos(g)
   assert.deepEqual(bancos.contas, [])
-  assert.deepEqual(bancos.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj })), [{ id: 'c-fora', cnpj: cnpjFora }])
+  assert.deepEqual(bancos.contasDeOutroCnpj.map(c => ({ id: c.id, titularDocumento: c.titularDocumento })), [{ id: 'c-fora', titularDocumento: cnpjFora }])
   assert.deepEqual((await lerCartoes(g)).cartoes, [])
 })
 
@@ -202,7 +202,7 @@ test('grupo junto, conta sem titular informado: com a liberação ligada fica no
   assert.deepEqual(ligada.contas, [])
   assert.deepEqual(ids(ligada.contasDeOutroCnpj), ['c-sem'])
   // Titular ausente sai como null (não informado).
-  assert.equal(ligada.contasDeOutroCnpj[0]?.cnpj, null)
+  assert.equal(ligada.contasDeOutroCnpj[0]?.titularDocumento, null)
   assert.deepEqual((await lerCartoes(g)).cartoes, [])
   falso?.restaurar()
 
@@ -214,7 +214,7 @@ test('grupo junto, conta sem titular informado: com a liberação ligada fica no
   assert.deepEqual(saldosPedidos(), [])
 })
 
-test('conta com taxNumber vazio ou só espaços, com a liberação ligada: vai ao bloco à parte com cnpj null', async () => {
+test('conta com taxNumber vazio ou só espaços, com a liberação ligada: vai ao bloco à parte com titularDocumento null', async () => {
   const g = await semearGrupo({ junto: true, pixIds: ['i-vazio', 'i-espaco'] })
   await ligarLiberacao(db, CHAVE_BANCOS, 'escolhidos', [g.grupoId])
   instalar({
@@ -223,9 +223,9 @@ test('conta com taxNumber vazio ou só espaços, com a liberação ligada: vai a
   })
   const r = await lerBancos(g)
   assert.deepEqual(r.contas, [])
-  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj })).sort((a, b) => a.id.localeCompare(b.id)), [
-    { id: 'c-espaco', cnpj: null },
-    { id: 'c-vazio', cnpj: null },
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, titularDocumento: c.titularDocumento })).sort((a, b) => a.id.localeCompare(b.id)), [
+    { id: 'c-espaco', titularDocumento: null },
+    { id: 'c-vazio', titularDocumento: null },
   ])
 })
 

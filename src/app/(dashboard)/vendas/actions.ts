@@ -48,7 +48,8 @@ import { daContaDo, motoDoUsuario, travarMotoNaLoja } from '@/lib/moto-do-usuari
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
 import { vendedorDaConta } from '@/lib/vendedor-da-conta'
-import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
+import { vendedorDoLancamento } from '@/lib/vendedor-do-lancamento'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { reservaDoUsuario } from '@/lib/reserva-do-usuario'
 import { vendaDoUsuario, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { ehUuid } from '@/lib/uuid'
@@ -517,10 +518,9 @@ async function registrarVendaCompleta(data: DadosVendaCompleta) {
   const prec = await buscarPrecificacao(usuario, moto.modeloId, moto.lojaId)
   if (!podeVenderAbaixoDoMinimo) exigirPrecoMinimo(prec, data.pagamentos)
 
-  const vendedorId = vendedorDaVenda(usuario, data.vendedorId)
-  if (vendedorId !== usuario.id && !(await vendedorDaConta(vendedorId, moto.lojaId, usuario.grupoLiberado))) {
-    throw new RecusaUsuario('Vendedor não encontrado')
-  }
+  const vendedorId = await vendedorDoLancamento(usuario, data.vendedorId, {
+    grupoId: await getGrupoIdDaLoja(moto.lojaId), papeis: PAPEIS_VENDE, motoVendida: moto,
+  })
 
   const dataVendaFinal = data.dataVenda ? parseDataInput(data.dataVenda) : new Date()
 
@@ -1140,10 +1140,9 @@ async function registrarReserva(data: DadosReserva) {
     // Apenas a entrada mínima da loja da moto é obrigatória para reservas
   }
 
-  const vendedorIdReserva = vendedorDaVenda(usuario, data.vendedorId)
-  if (vendedorIdReserva !== usuario.id && !(await vendedorDaConta(vendedorIdReserva, moto.lojaId, usuario.grupoLiberado))) {
-    throw new RecusaUsuario('Vendedor não encontrado')
-  }
+  const vendedorIdReserva = await vendedorDoLancamento(usuario, data.vendedorId, {
+    grupoId: await getGrupoIdDaLoja(moto.lojaId), papeis: PAPEIS_VENDE,
+  })
 
   let reservaId = ''
 
@@ -1714,10 +1713,9 @@ async function solicitarAprovacaoVenda(
     motivoFinal = motivo.trim()
   }
 
-  const vendedorId = vendedorDaVenda(usuario, data.vendedorId)
-  if (vendedorId !== usuario.id && !(await vendedorDaConta(vendedorId, moto.lojaId, usuario.grupoLiberado))) {
-    throw new RecusaUsuario('Vendedor não encontrado')
-  }
+  const vendedorId = await vendedorDoLancamento(usuario, data.vendedorId, {
+    grupoId: await getGrupoIdDaLoja(moto.lojaId), papeis: PAPEIS_VENDE, motoVendida: moto,
+  })
 
   await db.transaction(async (tx) => {
     await travarMotoNaLoja(tx, moto.id, moto.lojaId)

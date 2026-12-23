@@ -6,16 +6,16 @@ import { toast } from 'sonner'
 import { Download, Upload } from 'lucide-react'
 import { carregarConferenciaPlanilhaPecas, registrarEntradaPlanilhaPecas } from '../actions'
 import { lerPlanilhaPecas, linhaDaPlanilha, MODELO_PLANILHA_PECAS, type ItemPlanilhaPecas } from '@/lib/planilha-pecas'
-import { paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
+import { escolherPeca, paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 import type { ConferenciaPlanilha } from '@/lib/entrada-pecas'
 import { cnpjValido } from '@/lib/documento'
 import { AVISO_ENTRADA_PLANILHA_DE_PECAS_NO_CD } from '@/lib/loja-cd'
 import { ConferenciaPecas } from './conferencia-pecas'
 
-type Props = { lojaId: string; lojaNome: string; lojaEhCd?: boolean; onRegistrado?: () => void; onOcupado?: (ocupado: boolean) => void }
+type Props = { lojaId: string; lojaNome: string; lojaEhCd?: boolean; onRegistrado?: () => void; onOcupado?: (ocupado: boolean) => void; podeMudarPreco: boolean }
 
 /** Peças e acessórios sem nota (#519): a planilha passa pela mesma conferência do XML. */
-export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistrado, onOcupado }: Props) {
+export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistrado, onOcupado, podeMudarPreco }: Props) {
   const arquivoRef = useRef<HTMLInputElement>(null)
   const [itens, setItens] = useState<ItemPlanilhaPecas[]>([])
   const [errosLeitura, setErrosLeitura] = useState<string[]>([])
@@ -44,10 +44,10 @@ export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistr
       setConferencia(r.conferencia)
       // Como no XML: a peça do catálogo volta para a sugestão desta Conta; o resto fica.
       setLinhas(prev => itens.map((it, i) => {
-        const nova = linhaDaPlanilha(it, r.conferencia.sugestoes[i])
+        const nova = linhaDaPlanilha(it, r.conferencia.sugestoes[i], r.conferencia.pecas)
         const antes = prev.length === itens.length ? prev[i] : null
         if (!antes) return nova
-        return antes.destino === 'catalogo' ? { ...nova, quantidade: antes.quantidade } : { ...antes, pecaId: '' }
+        return antes.destino === 'catalogo' ? { ...nova, quantidade: antes.quantidade } : { ...antes, ...escolherPeca(r.conferencia.pecas, '') }
       }))
       setLancarRepetida(false)
     })
@@ -180,6 +180,7 @@ export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistr
               pecas={conferencia.pecas}
               sugestoes={conferencia.sugestoes}
               lojaNome={lojaNome}
+              podeMudarPreco={podeMudarPreco}
             />
           )}
           <div className="flex items-center justify-end gap-4">

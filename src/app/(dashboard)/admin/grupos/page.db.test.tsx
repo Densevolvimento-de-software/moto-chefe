@@ -14,10 +14,15 @@ import { cnpjDeTeste, semearGrupo } from '@/test/semear-conta'
 
 const PREFIXO = 'GRP632P'
 const pagina = paginaPorConta(PREFIXO)
+// O que a página entrega aos botões de cliente: é o que o React serializa para o navegador, mesmo com o diálogo fechado.
+const propsDoEditar: unknown[] = []
 const stubs = [
   mock.module('./components/grupo-dialog', { namedExports: {
     NovoGrupoButton: () => createElement('output', { id: 'novo' }),
-    EditarGrupoButton: (props: { grupo: { id: string }; comTexto?: boolean }) => createElement('output', { 'data-editar': props.grupo.id, 'data-texto': String(!!props.comTexto) }),
+    EditarGrupoButton: (props: { grupo: { id: string }; comTexto?: boolean }) => {
+      propsDoEditar.push(props.grupo)
+      return createElement('output', { 'data-editar': props.grupo.id, 'data-texto': String(!!props.comTexto) })
+    },
   } }),
   mock.module('./components/mover-grupo-dialog', { namedExports: {
     MoverGrupoButton: (props: { grupo: { id: string }; comTexto?: boolean }) => createElement('output', { 'data-mover': props.grupo.id, 'data-texto': String(!!props.comTexto) }),
@@ -154,4 +159,18 @@ test('lista em cartões até 1279 px e tabela só a partir de 1280 px (xl), como
   const caixaDaTabela = classesDe(html, /<div class="([^"]*)"><div data-slot="table-container"/)
   assert.ok(lista.includes('xl:hidden'), `lista em cartões: ${lista.join(' ')}`)
   assert.ok(caixaDaTabela.includes('hidden') && caixaDaTabela.includes('xl:block'), `caixa da tabela: ${caixaDaTabela.join(' ')}`)
+})
+
+// #1035: o diálogo recebe a linha do grupo como prop de cliente, e ela vai no HTML/RSC da página de todos os grupos. O Client Secret do Bling não pode ir.
+test('o Client Secret do Bling não vai ao navegador: nem no HTML da página nem nas props do Editar de nenhum grupo; só se há Secret e o Client ID', async () => {
+  const c = await cenario()
+  const segredo = 'segredo-bling-ficticio-1035'
+  await pagina.db().execute(sql`update grupos set bling_client_id = 'cliente-bling-1035', bling_client_secret = ${segredo} where id = ${c.a1.grupoId}`)
+  propsDoEditar.length = 0
+  const html = await comoAdminGeral(c)
+
+  assert.equal(html.includes(segredo), false)
+  assert.equal(JSON.stringify(propsDoEditar).includes(segredo), false)
+  const doA1 = propsDoEditar.find(g => (g as { id: string }).id === c.a1.grupoId) as Record<string, unknown>
+  assert.deepEqual([doA1.blingClientId, doA1.blingSecretConfigurado, 'blingClientSecret' in doA1], ['cliente-bling-1035', true, false])
 })

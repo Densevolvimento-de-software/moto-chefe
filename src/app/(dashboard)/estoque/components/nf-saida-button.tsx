@@ -74,6 +74,8 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
     setErro('')
     setNf('')
     setOutras(false)
+    // Sem isto, ao reabrir, a janela teria a forma da abertura anterior até a resposta nova.
+    setPropria(SEM_EMISSAO)
     setAberto(true)
     // 'verificando' até saber da trava — senão o vendedor veria por um instante
     // a tela normal e clicaria num caminho que a action vai recusar.
@@ -180,8 +182,12 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
         descricao={descricao}
         // Emissão pelo MOVA: altura fixa, para as etapas do ciclomotor não mudarem o tamanho a cada passo.
         className={cn('sm:max-w-xl', etapa === 'propria' && 'sm:h-[90vh] sm:max-w-2xl')}
+        // Chave `nf_tributacao_editavel` do grupo que emite (#842): a janela inteira vira painel; antes da resposta é a de hoje.
+        lateral={propria.tributacaoEditavel}
       >
-          <div className="flex-1 overflow-y-auto px-4 pt-4">
+          {/* Painel com abas: o gatilho das abas (em cima) e o rodapé (embaixo) ficam presos, e o campo com foco não pode ficar atrás deles.
+              O espaço de baixo é a altura do rodapé, que a conferência em abas mede e grava em `scroll-padding-bottom` aqui. */}
+          <div className={cn('flex-1 overflow-y-auto px-4 pt-4', propria.tributacaoEditavel && 'scroll-pt-16')}>
           {etapa === 'verificando' && (
             <p className="py-10 text-center text-sm text-muted-foreground">Verificando o contrato desta venda…</p>
           )}

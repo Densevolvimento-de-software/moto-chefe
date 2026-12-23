@@ -11,6 +11,9 @@ import type { CompradorVenda } from './venda-comprador'
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
 const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
 
+/** O vendedor só vê a tributação da nota (#842): a edição forjada que muda a nota, válida ou não, é recusada no servidor. */
+export const MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO = 'A tributação da nota é alterada pela administração.'
+
 /** Venda que exige o ano da nota: quem não administra não o preenche, então o reenvio espera a administração (#535). */
 export const MENSAGEM_ANO_DA_ADMINISTRACAO = 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.'
 
@@ -22,7 +25,8 @@ const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe'
 /** O cadastro inteiro que a recusa compara: todo campo do comprador, para que nenhum pedido passe sem referência. */
 export type CadastroDaVenda = { comprador: Partial<Record<keyof CompradorVenda, string | null>>; moto: { ncm: string; cest: string } }
 
-const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
+/** Vazio e nulo contam como igual: o campo que alguém apagou de volta é o que o cadastro tem. */
+export const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
 
 /** Campo que não é IE e muda o cadastro, ou que o cadastro nem tem (campo sem referência não passa). */
 const mudaAlemDaIe = (campos: object | null | undefined, doCadastro: Record<string, unknown>) =>

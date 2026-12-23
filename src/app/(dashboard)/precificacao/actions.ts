@@ -10,7 +10,8 @@ import { ehPadraoSimulador } from '@/lib/simulador-padrao'
 import { ehMatrizDePlanilha } from '@/lib/planilha-precos'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { gravarImportacao, previaDaImportacao } from '@/lib/importar-precos'
-import { CUSTO_PIX_FORA_DA_FAIXA, lerCustoPixTaxa } from '@/lib/custo-pix'
+import { CUSTO_PIX_FORA_DA_FAIXA, CUSTO_PIX_POR_CONTA, lerCustoPixTaxa } from '@/lib/custo-pix'
+import { grupoNoFluxoPorConta } from '@/lib/open-finance-sync-por-conta'
 import { lerEntradasMinimas } from '@/lib/entrada-minima-reserva'
 import { lojasDaConta } from '@/lib/conta'
 import { exigirLojaEditavel } from '@/lib/taxas-da-loja'
@@ -47,19 +48,36 @@ export type TaxasPayload = {
   freteKmGratis: number
   freteValorFixo: string
   imposto: string
-  /** Custo do PIX em fração (0.002 = 0,20%). É do grupo, não da loja (#634). */
-  custoPixTaxa: string
+  /**
+   * Custo do PIX em fração (0.002 = 0,20%). É do grupo, não da loja (#634). Ausente não mexe no custo do grupo; no grupo que lê o
+   * Open Finance por conta (`grupoNoFluxoPorConta`) o custo é de cada conta e o servidor recusa o campo (PR10a).
+   */
+  custoPixTaxa?: string
+}
+
+/** O que a tela recebe: igual ao pedido, mas o custo do PIX é `null` no grupo no fluxo por conta, onde a aba PIX só avisa e o Salvar não o manda. */
+export type TaxasDaTela = Omit<TaxasPayload, 'custoPixTaxa'> & { custoPixTaxa: string | null }
+
+/**
+ * O custo do PIX do pedido, na faixa: `undefined` se o campo não veio (o custo do grupo não muda). No grupo no fluxo por conta o campo
+ * é recusado, mesmo válido: quem o manda tem a tela de antes da conversão aberta, e a recusa diz por que nada foi gravado.
+ */
+async function lerCustoPixDoPedido(grupoId: string, campo: unknown): Promise<number | undefined> {
+  if (campo === undefined) return undefined
+  if (await grupoNoFluxoPorConta(grupoId)) throw new RecusaUsuario(CUSTO_PIX_POR_CONTA)
+  const custoPixTaxa = lerCustoPixTaxa(campo)
+  if (custoPixTaxa === null) throw new RecusaUsuario(CUSTO_PIX_FORA_DA_FAIXA)
+  return custoPixTaxa
 }
 
 /**
- * Taxas, frete e imposto vão para a loja escolhida (#882); o custo do PIX, para o grupo ativo, na mesma transação. A loja precisa ser
+ * Taxas, frete e imposto vão para a loja escolhida (#882); o custo do PIX, se veio, para o grupo ativo, na mesma transação. A loja precisa ser
  * ativa, do grupo ativo e da Conta dele; qualquer outra recebe "Loja não encontrada".
  */
 export async function salvarTaxasAction(lojaId: string, data: TaxasPayload) {
   return acao(async () => {
     const grupo = await checarAdmin()
-    const custoPixTaxa = lerCustoPixTaxa(data.custoPixTaxa)
-    if (custoPixTaxa === null) throw new RecusaUsuario(CUSTO_PIX_FORA_DA_FAIXA)
+    const custoPixTaxa = await lerCustoPixDoPedido(grupo.id, data.custoPixTaxa)
     // Só os campos do formulário; a loja é a conferida na transação e o grupo é sempre o ativo do servidor.
     const taxas = {
       taxasCartao: data.taxasCartao,
@@ -81,14 +99,16 @@ export async function salvarTaxasAction(lojaId: string, data: TaxasPayload) {
           set: { ...taxas, atualizadoEm: sql`NOW()` },
           setWhere: eq(configuracaoTaxasLoja.lojaId, loja),
         })
-      await tx
-        .insert(configuracaoTaxas)
-        .values({ grupoId: grupo.id, custoPixTaxa: String(custoPixTaxa) })
-        .onConflictDoUpdate({
-          target: configuracaoTaxas.grupoId,
-          set: { custoPixTaxa: String(custoPixTaxa), atualizadoEm: sql`NOW()` },
-          setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
-        })
+      if (custoPixTaxa !== undefined) {
+        await tx
+          .insert(configuracaoTaxas)
+          .values({ grupoId: grupo.id, custoPixTaxa: String(custoPixTaxa) })
+          .onConflictDoUpdate({
+            target: configuracaoTaxas.grupoId,
+            set: { custoPixTaxa: String(custoPixTaxa), atualizadoEm: sql`NOW()` },
+            setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
+          })
+      }
     })
     revalidatePath('/precificacao')
     revalidatePath('/simulador')

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { avisoDaSituacao, avisoDoRegime } from './avisos-cadastro'
+import { avisoDaSituacao, avisoDoRegime, regimeDoCodigo } from './avisos-cadastro'
 
 const EM_AVALIACAO = 'A empresa está Em avaliação na Nota Gateway. A emissão pode ser recusada até ela ser habilitada.'
 const AGUARDANDO = 'A empresa está Aguardando avaliação na Nota Gateway. A emissão pode ser recusada até ela ser habilitada.'
@@ -79,4 +79,10 @@ test('regime: optante ausente não tem aviso, mesmo com CST de 2 dígitos', () =
 test('regime: código que não tem 2 nem 3 dígitos não entra na conta', () => {
   assert.equal(avisoDoRegime(regra(true, '1', 'ABC0')), null)
   assert.equal(avisoDoRegime(regra(false, '0000', '')), null)
+})
+
+test('regimeDoCodigo: 2 dígitos é CST (regime normal), 3 é CSOSN (Simples) e outro formato não é nenhum', () => {
+  for (const cst of ['00', '40', '41', '60', '20']) assert.equal(regimeDoCodigo(cst), 'normal', cst)
+  for (const csosn of ['102', '103', '300', '400', '500']) assert.equal(regimeDoCodigo(csosn), 'simples', csosn)
+  for (const outro of ['', '1', '0000', 'ABC', '1a', ' 00']) assert.equal(regimeDoCodigo(outro), null, JSON.stringify(outro))
 })

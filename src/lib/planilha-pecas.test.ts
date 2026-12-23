@@ -56,15 +56,23 @@ test('cada erro aponta a linha da planilha', () => {
   ])
 })
 
-test('item da planilha vira linha da conferência; o preço de venda já vem na peça nova', async () => {
+test('item da planilha vira linha da conferência; o preço de venda da planilha vale só para peça nova', async () => {
   const { linhaDaPlanilha } = await import('@/lib/planilha-pecas')
   const { paraGravacao, problemaDaLinha } = await import('@/lib/conferencia-pecas')
   const item = { linha: 2, codigo: 'L1', descricao: 'Luva', quantidade: 2, custoUnitario: 10, precoVenda: 25 }
-  const nova = linhaDaPlanilha(item, null)
+  const pecas = [{ id: 'p1', nome: 'Luva', valor: '90.00' }]
+  // A planilha não tem NCM, CEST nem origem (#992), nem CFOP (#993): a linha de gravação sai com os quatro vazios.
+  const SEM_FISCAL = { ncm: '', cest: '', origem: '' }
+  const nova = linhaDaPlanilha(item, null, pecas)
   assert.equal(problemaDaLinha(nova), null)
-  assert.deepEqual(paraGravacao([nova]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, nova: { nome: 'Luva', valor: 25 } }])
-  assert.deepEqual(paraGravacao([linhaDaPlanilha(item, 'p1')]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, pecaId: 'p1' }])
-  assert.match(problemaDaLinha(linhaDaPlanilha({ ...item, precoVenda: null }, null)) ?? '', /preço de venda/)
+  assert.deepEqual(paraGravacao([nova]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, fiscal: SEM_FISCAL, cfop: '', nova: { nome: 'Luva', valor: 25 } }])
+  // Peça existente começa com o preço ATUAL dela (90), não com o da planilha (25): sem mexer, nada de `valor`.
+  const existente = linhaDaPlanilha(item, 'p1', pecas)
+  assert.equal(existente.precoPeca, '90.00')
+  assert.deepEqual(paraGravacao([existente]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, fiscal: SEM_FISCAL, cfop: '', pecaId: 'p1' }])
+  // O preço da planilha segue na linha: se a pessoa trocar para "peça nova", ele é o da nova.
+  assert.deepEqual(paraGravacao([{ ...existente, destino: 'nova' }]), [{ codigo: 'L1', nomeXml: 'Luva', quantidade: 2, custoUnitario: 10, fiscal: SEM_FISCAL, cfop: '', nova: { nome: '', valor: 25 } }])
+  assert.match(problemaDaLinha(linhaDaPlanilha({ ...item, precoVenda: null }, null, pecas)) ?? '', /preço de venda/)
 })
 
 test('o modelo para baixar é lido pelo próprio leitor sem erro', async () => {

@@ -116,6 +116,20 @@ export function lerDocumentoCliente(
   return { ok: true, tipoPessoa: 'fisica', documento: d }
 }
 
+/**
+ * O titular de uma conta bancária como a tela o mostra: CNPJ inteiro; CPF com as pontas escondidas (dado de pessoa, e para ver que a conta
+ * não é do grupo não precisa do número todo); sem documento, a frase de quando o banco não o informou (#918). O banco manda o documento como
+ * veio: de qualquer outro tamanho que 11 ou 14 dígitos não dá para saber se é de pessoa, e o texto cru não vai à tela rotulado de CNPJ.
+ */
+export function titularParaTela(documento: string | null): string {
+  const naoInformado = 'Titular não informado pelo banco'
+  if (!documento) return naoInformado
+  const d = soDigitosDoc(documento)
+  if (d.length === 11) return `CPF •••.${d.slice(3, 6)}.${d.slice(6, 9)}-••`
+  if (d.length === 14) return `CNPJ ${formatarCpfCnpj(documento)}`
+  return naoInformado
+}
+
 /** Máscara do campo CPF/CNPJ enquanto se digita. */
 export function mascararCpfCnpj(texto: string): string {
   const d = soDigitosDoc(texto).slice(0, 14)
@@ -137,6 +151,12 @@ export type IndicadorIe = 'contribuinte' | 'isento' | 'nao_contribuinte'
 
 export function isIndicadorIe(v: string): v is IndicadorIe {
   return v === 'contribuinte' || v === 'isento' || v === 'nao_contribuinte'
+}
+
+/** Como o ICMS do comprador PJ aparece para quem confere a venda (detalhes da venda e conferência da NF de saída). */
+export function descricaoDoIcms(indicador: string | null | undefined, inscricaoEstadual: string | null | undefined): string {
+  if (indicador === 'contribuinte') return `Contribuinte — IE ${inscricaoEstadual || 'não informada'}`
+  return indicador === 'isento' ? 'Isenta de inscrição estadual' : 'Não contribuinte'
 }
 
 /** Lê o que a tela mandou sobre ICMS. Só comprador CNPJ tem indicador; sem

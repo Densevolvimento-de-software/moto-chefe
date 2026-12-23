@@ -1,5 +1,5 @@
 'use client'
-import { useState, useMemo, type Dispatch, type SetStateAction } from 'react'
+import { useId, useState, useMemo, type Dispatch, type SetStateAction } from 'react'
 import { Label } from '@/components/ui/label'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { CreditCard, Link2, Building2, ChevronDown, EyeOff, Wallet } from 'lucide-react'
@@ -8,7 +8,7 @@ import { SimuladorCasco, BotaoImprimir } from './simulador-casco'
 import { abrirImpressao } from '@/lib/abrir-impressao'
 import type { ResultadoFrete } from '../actions'
 import { fmtBRL } from '@/lib/preco-minimo'
-import { creditoDoPix } from '@/lib/custo-pix'
+import { creditoDoPix, type PixDoSimulador } from '@/lib/custo-pix'
 import { esc } from '@/lib/html'
 import { folhaSimulacao } from '@/lib/simulador-impressao'
 import { linhasDoSimulador, type LinhaDoSimulador as Linha } from '@/lib/simulador-padrao'
@@ -29,8 +29,8 @@ type Taxas = {
   taxasDebito: Record<string, number>
   taxasLink: Record<string, number>
   taxasFinanciamento: Record<string, number>
-  // Custo do PIX do grupo (fração): só informação para a loja, não entra em preço nenhum (#91).
-  custoPixTaxa: number
+  // Custo do PIX (fração) ou as contas do PIX, quando o custo muda de uma para outra: só informação para a loja, não entra em preço nenhum (#91).
+  custoPix: PixDoSimulador
 }
 
 type Props = {
@@ -296,27 +296,55 @@ function DescontoBadge({ pct: pctStr, economia, corBadge, corEcon }: { pct: stri
 /**
  * Rodapé do card do PIX, variante B da #70: o custo do PIX e o que entra na conta. Fica fora do orçamento
  * impresso e do Ctrl+P da tela. Duas linhas num card de 1/3 da largura: por isso não usa o ContaDoPix.
+ * Com custos diferentes entre as contas do PIX (#634, PR9) a pergunta "PIX em qual conta?" mora aqui, também só para a loja: sem nada
+ * escolhido, sem custo; a conta escolhida dá o custo. A escolha vive só nesta tela (nada gravado, nada lembrado), e o campo fechado
+ * corta o fim do texto, por isso o `title` leva o rótulo inteiro.
  */
-function RodapeCustoPix({ valor, taxa }: { valor: number; taxa: number }) {
-  if (taxa <= 0) return null
+function RodapeCustoPix({ valor, custoPix }: { valor: number; custoPix: PixDoSimulador }) {
+  const [escolhida, setEscolhida] = useState('')
+  const idDoCampo = useId()
+  const contas = 'contas' in custoPix ? custoPix.contas : null
+  const conta = contas && escolhida !== '' ? contas[Number(escolhida)] : undefined
+  const taxa = 'taxa' in custoPix ? custoPix.taxa : (conta?.taxa ?? 0)
+  if (!contas && taxa <= 0) return null
   const { custo, entra } = creditoDoPix(valor, taxa)
   return (
     <div role="note" aria-label="Só para a loja" className="mt-3 border-t border-dashed border-success/45 pt-2.5 text-left text-xs text-muted-foreground print:hidden">
       <p className="mb-1 flex items-center gap-1.5"><EyeOff aria-hidden className="size-3.5" />Só para a loja, fora do orçamento do cliente</p>
-      <p className="flex justify-between gap-4"><span>Custo do PIX</span><span className="tabular-nums">{fmtBRL(custo)}</span></p>
-      <p className="flex justify-between gap-4"><span>Entra na conta no PIX</span><span className="font-semibold text-foreground tabular-nums">{fmtBRL(entra)}</span></p>
+      {contas && (
+        <div className="my-2 space-y-1">
+          <label htmlFor={idDoCampo} className="block font-medium">PIX em qual conta?</label>
+          {/* <select> nativo de propósito: o <Select> do projeto mostra o value cru quando ele difere do rótulo. */}
+          <select
+            id={idDoCampo}
+            value={escolhida}
+            title={conta?.rotulo}
+            onChange={e => setEscolhida(e.target.value)}
+            className="h-11 w-full text-ellipsis rounded-md border border-input bg-transparent px-3 text-sm text-foreground"
+          >
+            <option value="">Escolha a conta...</option>
+            {contas.map((c, i) => <option key={i} value={i} title={c.rotulo}>{c.rotulo}</option>)}
+          </select>
+        </div>
+      )}
+      {taxa > 0 && (
+        <>
+          <p className="flex justify-between gap-4"><span>Custo do PIX</span><span className="tabular-nums">{fmtBRL(custo)}</span></p>
+          <p className="flex justify-between gap-4"><span>Entra na conta no PIX</span><span className="font-semibold text-foreground tabular-nums">{fmtBRL(entra)}</span></p>
+        </>
+      )}
     </div>
   )
 }
 
 function PrecosDestaque({
-  base, linhasCartaoDestaque, linhasCartaoComEntrada, entrada, custoPixTaxa,
+  base, linhasCartaoDestaque, linhasCartaoComEntrada, entrada, custoPix,
 }: {
   base: number
   linhasCartaoDestaque: Linha[]
   linhasCartaoComEntrada: Linha[]
   entrada: number
-  custoPixTaxa: number
+  custoPix: PixDoSimulador
 }) {
   const cartao21 = linhasCartaoDestaque.find(l => l.parcelas === 21)
   const cartao12 = linhasCartaoDestaque.find(l => l.parcelas === 12)
@@ -378,7 +406,7 @@ function PrecosDestaque({
         <p className="text-lg font-bold text-success">{fmtBRL(base)}</p>
         <p className="text-xs text-success mt-1">PIX / Dinheiro</p>
         <DescontoBadge pct={descPix} economia={ecoPix} corBadge="bg-success/10 text-success" corEcon="text-success" />
-        <RodapeCustoPix valor={base} taxa={custoPixTaxa} />
+        <RodapeCustoPix valor={base} custoPix={custoPix} />
       </div>
     </div>
   )
@@ -462,7 +490,7 @@ export function ResultadoTaxas({ modelo, taxas, lojasFrete, isAdmin, lojaUsuario
               linhasCartaoDestaque={linhasCartaoDestaque}
               linhasCartaoComEntrada={linhasCartao}
               entrada={entradaInvalida ? 0 : entradaNum}
-              custoPixTaxa={taxas.custoPixTaxa}
+              custoPix={taxas.custoPix}
             />
 
             <FreteSimulador

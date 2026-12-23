@@ -9,7 +9,7 @@ import { ImportarPrecos } from './importar-precos'
 import { CopiarPrecos } from './copiar-precos-dialog'
 import { PadraoSimuladorCard } from './padrao-simulador-card'
 import { EntradaMinimaCard } from './entrada-minima-card'
-import { toggleAtivoAction, excluirModeloAction, type TaxasPayload } from '../actions'
+import { toggleAtivoAction, excluirModeloAction, type TaxasDaTela } from '../actions'
 import { parcelaDe12x, usaValor12x, type PadraoSimulador } from '@/lib/simulador-padrao'
 import { Plus, Pencil, Trash2, ToggleLeft, ToggleRight, TrendingUp, AlertTriangle, Tag } from 'lucide-react'
 import { fmtBRL } from '@/lib/preco-minimo'
@@ -33,7 +33,7 @@ type Props = {
   /** Loja das taxas, do padrão do Simulador e dos preços dos modelos (#882). */
   lojaId: string
   lojaNome: string
-  taxas: TaxasPayload
+  taxas: TaxasDaTela
   modelos: Modelo[]
   padraoSimulador: PadraoSimulador
   /** Lojas ativas do grupo com a entrada mínima da reserva de cada uma (#283). */
@@ -113,7 +113,8 @@ export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSim
       <PadraoSimuladorCard lojaId={lojaId} padrao={padraoSimulador} sem12x={sem12x.length} />
 
       {/* Taxas da loja escolhida no topo */}
-      <TaxasForm lojaId={lojaId} taxas={taxas} recolhida={com12x} />
+      {/* `key` pelo modo do custo do PIX: o campo nasce vazio no fluxo por conta; se o `revalidatePath` trouxer o custo do grupo, remonta e lê o valor novo (o Salvar não grava 0). */}
+      <TaxasForm key={taxas.custoPixTaxa === null ? 'por-conta' : 'grupo'} lojaId={lojaId} taxas={taxas} recolhida={com12x} />
 
       <EntradaMinimaCard lojas={lojasEntradaMinima} />
 

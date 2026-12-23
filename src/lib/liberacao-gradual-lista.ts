@@ -9,6 +9,9 @@ export const CHAVE_CATALOGO_PECAS_POR_LOJA = 'catalogo_pecas_por_loja' as const
 // Grupo com mais de um CNPJ e CD no cadastro (ADR-0026, #632). Decide pelo grupo da loja que se cria. Desligada, o grupo
 // usa um CNPJ só e não tem CD, como antes.
 export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
+// Editar natureza, CFOP, NCM, CEST e origem só na nota de moto (#842, ADR-0031). Fiscal, exceção do ADR-0022 decidida pelo Luis:
+// vale o grupo do CNPJ que emite a NF, como `nf_ano_revisao`. Desligada, a nota sai pela regra e pela ficha, como antes.
+export const CHAVE_NF_TRIBUTACAO_EDITAVEL = 'nf_tributacao_editavel' as const
 // Open Finance conta a conta (#634, ADR-0028): leitura e lista das contas da URL do mcp.ai, por grupo. Decide pelo grupo do
 // registro, nunca pelo grupo ativo do menu. Desligada, a rota recusa e nenhuma tela de hoje muda.
 export const CHAVE_OPEN_FINANCE_POR_CONTA = 'open_finance_por_conta' as const
@@ -27,6 +30,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
   { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
   { chave: CHAVE_OPEN_FINANCE_POR_CONTA, nome: 'Open Finance: respostas por conta' },
+  { chave: CHAVE_NF_TRIBUTACAO_EDITAVEL, nome: 'NF de moto: editar a tributação na nota' },
   { chave: CHAVE_COPIAR_PRECOS_LOJAS, nome: 'Precificação: copiar preços para outras lojas' },
 ] as const
 

@@ -22,6 +22,8 @@ function comSaldoDaLoja(exec: Executor, lojaId: string | null) {
     nome: pecasCatalogo.nome,
     valor: pecasCatalogo.valor,
     ativo: pecasCatalogo.ativo,
+    ncm: pecasCatalogo.ncm,
+    cest: pecasCatalogo.cest,
     quantidadeEstoque: sql<number>`coalesce(${pecasEstoqueLoja.quantidade}, 0)`,
   }).from(pecasCatalogo)
     .leftJoin(pecasEstoqueLoja, and(
@@ -115,6 +117,22 @@ export async function inserirPeca(
 }
 
 /**
+ * NCM e CEST que a peça tem agora, com o mesmo escopo do `alterarPeca` (#992); `null` para peça de outra Conta, de outra loja
+ * ou id inexistente. Trava a linha: o Editar confere o CEST contra o NCM que ela terá e outro Editar não pode mudá-lo no meio.
+ */
+export async function fiscalDaPeca(
+  exec: Executor,
+  quem: QuemVePecas,
+  id: string,
+  donos?: readonly string[] | null,
+): Promise<{ ncm: string | null; cest: string | null } | null> {
+  const [peca] = await exec.select({ ncm: pecasCatalogo.ncm, cest: pecasCatalogo.cest }).from(pecasCatalogo)
+    .where(and(eq(pecasCatalogo.id, id), daConta(quem), donos ? comSaldoEm(donos) : undefined))
+    .for('update')
+  return peca ?? null
+}
+
+/**
  * Altera a peça só se ela é da Conta de quem pede e, com `donos` (catálogo por loja ligado, #641), só se tem saldo
  * em uma dessas lojas. `false` para peça de outra Conta, de outra loja ou id inexistente: quem chama responde a mesma frase.
  */
@@ -122,7 +140,7 @@ export async function alterarPeca(
   exec: Executor,
   quem: QuemVePecas,
   id: string,
-  campos: { nome?: string; valor?: string; ativo?: boolean },
+  campos: { nome?: string; valor?: string; ativo?: boolean; ncm?: string | null; cest?: string | null },
   donos?: readonly string[] | null,
 ): Promise<boolean> {
   const alteradas = await exec.update(pecasCatalogo)

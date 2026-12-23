@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest } from './nfe-fiscal'
+import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest, normalizarFiscalDoCadastro, normalizarNcm, origemValida } from './nfe-fiscal'
 
 // <det> reais, copiados de notas que o Radar Fiscal já baixou da SEFAZ.
 // O primeiro é a moto GIGA da Q.P.A (a fábrica): ICMS-ST já recolhido por ela,
@@ -79,6 +79,17 @@ test('emitente ausente devolve campos vazios em vez de quebrar', () => {
   assert.equal(extrairEmitenteDaNfe('<nfeProc></nfeProc>').cnpj, '')
 })
 
+test('normalizarNcm aceita 8 dígitos, com ou sem pontos', () => {
+  assert.deepEqual(normalizarNcm('87116000'), { ok: true, ncm: '87116000' })
+  assert.deepEqual(normalizarNcm(' 8711.60.00 '), { ok: true, ncm: '87116000' })
+})
+
+test('normalizarNcm recusa quantidade de dígitos diferente de 8, com a frase da tela', () => {
+  for (const ncm of ['', '8711600', '871160001']) {
+    assert.deepEqual(normalizarNcm(ncm), { ok: false, error: 'NCM precisa ter 8 dígitos' }, ncm)
+  }
+})
+
 test('normalizarCest aceita 7 dígitos, com ou sem máscara, e vazio vira nulo', () => {
   assert.deepEqual(normalizarCest('2600100'), { ok: true, cest: '2600100' })
   assert.deepEqual(normalizarCest('26.001.00'), { ok: true, cest: '2600100' })
@@ -88,6 +99,54 @@ test('normalizarCest aceita 7 dígitos, com ou sem máscara, e vazio vira nulo',
 test('normalizarCest recusa quantidade de dígitos diferente de 7', () => {
   assert.equal(normalizarCest('26001').ok, false)
   assert.equal(normalizarCest('260010012').ok, false)
+})
+
+test('normalizarNcm aceita 8 dígitos, com ou sem máscara, e devolve só os dígitos', () => {
+  assert.deepEqual(normalizarNcm('87141000'), { ok: true, ncm: '87141000' })
+  assert.deepEqual(normalizarNcm('8714.10.00'), { ok: true, ncm: '87141000' })
+  assert.deepEqual(normalizarNcm('  8714 1000 '), { ok: true, ncm: '87141000' })
+})
+
+test('normalizarNcm recusa vazio e quantidade de dígitos diferente de 8, com a frase da emissão', () => {
+  for (const ruim of ['', '  ', '8714100', '871410000', '00']) {
+    assert.deepEqual(normalizarNcm(ruim), { ok: false, error: 'NCM precisa ter 8 dígitos' }, `"${ruim}"`)
+  }
+})
+
+test('origemValida aceita um dígito de 0 a 8 e recusa o resto', () => {
+  for (const o of ['0', '1', '2', '8']) assert.equal(origemValida(o), true, o)
+  for (const o of ['', '9', '12', 'a', ' 2']) assert.equal(origemValida(o), false, `"${o}"`)
+})
+
+const CEST_SEM_NCM = 'CEST sem NCM: preencha o NCM ou deixe o CEST vazio'
+const PECA_COM_FISCAL = { ncm: '87141000', cest: '2800100' }
+const PECA_SEM_FISCAL = { ncm: null, cest: null }
+
+test('normalizarFiscalDoCadastro: campo omitido mantém o da peça, e só o digitado entra nos campos a gravar', () => {
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '28.001.00' }, { ncm: '87141000', cest: null }), { ok: true, campos: { cest: '2800100' } })
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '8714.99.00' }, PECA_COM_FISCAL), { ok: true, campos: { ncm: '87149900' } })
+  assert.deepEqual(normalizarFiscalDoCadastro({}, PECA_COM_FISCAL), { ok: true, campos: {} })
+})
+
+test('normalizarFiscalDoCadastro: vazio limpa o campo; NCM e CEST juntos entram na peça sem fiscal', () => {
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '', cest: '  ' }, PECA_COM_FISCAL), { ok: true, campos: { ncm: null, cest: null } })
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '' }, PECA_COM_FISCAL), { ok: true, campos: { cest: null } })
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '87141000', cest: '2800100' }, PECA_SEM_FISCAL), { ok: true, campos: { ncm: '87141000', cest: '2800100' } })
+})
+
+test('normalizarFiscalDoCadastro: CEST sem NCM é recusado pelo valor que a peça terá depois, não só pelo que veio no pedido', () => {
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '2800100' }, PECA_SEM_FISCAL), { ok: false, error: CEST_SEM_NCM })
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '', cest: '2800100' }, PECA_COM_FISCAL), { ok: false, error: CEST_SEM_NCM })
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '' }, PECA_COM_FISCAL), { ok: false, error: CEST_SEM_NCM }, 'limpar o NCM deixaria o CEST da peça sozinho')
+  // O NCM que a peça já tem (gravado por uma entrada no meio) basta para o CEST novo.
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '2800100' }, { ncm: '87141000', cest: null }), { ok: true, campos: { cest: '2800100' } })
+})
+
+test('normalizarFiscalDoCadastro: formato da NF-e só nos campos que vieram; texto sem dígito no CEST não vira vazio', () => {
+  assert.deepEqual(normalizarFiscalDoCadastro({ ncm: '123' }, PECA_COM_FISCAL), { ok: false, error: 'NCM precisa ter 8 dígitos' })
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '28001' }, PECA_COM_FISCAL), { ok: false, error: 'CEST precisa ter 7 dígitos (ou ficar vazio)' })
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: 'abc' }, PECA_COM_FISCAL), { ok: false, error: 'CEST precisa ter 7 dígitos (ou ficar vazio)' })
+  assert.deepEqual(normalizarFiscalDoCadastro({ cest: '2800100' }, { ncm: '123', cest: null }), { ok: true, campos: { cest: '2800100' } }, 'não confere o NCM que não veio')
 })
 
 test('lê o tpPint do veicProd da nota de entrada; sem veicProd fica vazio', () => {
