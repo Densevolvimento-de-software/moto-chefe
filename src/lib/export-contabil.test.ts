@@ -66,6 +66,15 @@ test('a que não é custo sai com o motivo escrito por extenso', () => {
   assert.equal(deposito.motivo, 'Depósito do caixa no banco')
 })
 
+test('a exportação tira a saída de caixa fora do cálculo também com outra grafia, como o total (#1085)', () => {
+  const fontes: FontesDespesa = {
+    ...FONTES, banco: [], manuais: [],
+    caixa: [{ data: '2026-08-09', valor: '5000.00', categoria: ' depósito ', descricao: null, lojaId: 'loja-1' }],
+  }
+  const [linha] = linhasDespesa(fontes, nomeLoja)
+  assert.deepEqual([linha.entraNoResultado, linha.motivo], ['Não', 'Depósito do caixa no banco'])
+})
+
 test('investimento (consórcio, aplicação) sai fora do resultado, com o motivo por extenso (#1006)', () => {
   const fontes: FontesDespesa = {
     config: {
