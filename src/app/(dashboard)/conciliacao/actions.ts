@@ -10,9 +10,9 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { podeForcarConciliacao, podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { auxAdmPodeForcarDaLoja, fraseCompletaForcadaDoGrupo, podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, type Grupo } from '@/lib/grupo'
 import { unicoOuNada } from '@/lib/grupo-cnpj'
-import { INICIO_CONCILIACAO, INICIO_CONCILIACAO_EM } from '@/lib/conciliacao-periodo'
+import { inicioDaConciliacao } from '@/lib/conciliacao-periodo'
 import { ehTransferenciaInterna } from '@/lib/pix-internos'
 import { alvoValido, colunasDoAlvo, semAlvos, tipoDoAlvo, type AlvoConciliacao, type AlvoTipo } from '@/lib/conciliacao-alvo'
 import { ehUuid } from '@/lib/uuid'
@@ -409,8 +409,8 @@ export async function buscarConciliacoesPorValor(valor: number, linha: LinhaProc
     .where(
       and(
         eq(conciliacoesCartao.grupoId, grupo.id),
-        // Fora do período de conciliação não é candidato — ver INICIO_CONCILIACAO.
-        gte(conciliacoesCartao.dataTransacao, INICIO_CONCILIACAO),
+        // Fora do período de conciliação não é candidato — ver inicioDaConciliacao.
+        gte(conciliacoesCartao.dataTransacao, inicioDaConciliacao(grupo.inicioConciliacao).dia),
         // Sem nenhum vínculo (venda, peça ou OS) e não estornada: vincular não rouba o vínculo de outra.
         cartaoPendente,
         linhaDoPagamento(linha),
@@ -522,7 +522,7 @@ export async function buscarConciliacoesLivres(query: string, linha: LinhaProcur
     .from(conciliacoesCartao)
     .where(and(
       eq(conciliacoesCartao.grupoId, grupo.id),
-      gte(conciliacoesCartao.dataTransacao, INICIO_CONCILIACAO),
+      gte(conciliacoesCartao.dataTransacao, inicioDaConciliacao(grupo.inicioConciliacao).dia),
       cartaoPendente,
       linhaDoPagamento(linha),
       filtro,
@@ -574,7 +574,7 @@ async function exigirPodeForcar(alvo: AlvoConciliacao): Promise<Usuario> {
 }
 
 /** PIX livres do grupo (sem vínculo, desde o início da conciliação), sem transferência interna. */
-async function pixLivresDoGrupo(grupoId: string, filtro: SQL | undefined): Promise<PixLivre[]> {
+async function pixLivresDoGrupo(grupo: Grupo, filtro: SQL | undefined): Promise<PixLivre[]> {
   const linhas = await db
     .select({
       id:          pixRecebimentosMcp.id,
@@ -585,8 +585,8 @@ async function pixLivresDoGrupo(grupoId: string, filtro: SQL | undefined): Promi
     })
     .from(pixRecebimentosMcp)
     .where(and(
-      eq(pixRecebimentosMcp.grupoId, grupoId),
-      gte(pixRecebimentosMcp.data, INICIO_CONCILIACAO_EM),
+      eq(pixRecebimentosMcp.grupoId, grupo.id),
+      gte(pixRecebimentosMcp.data, inicioDaConciliacao(grupo.inicioConciliacao).instante),
       isNull(pixRecebimentosMcp.tipoCorrespondencia),
       filtro,
     ))
@@ -612,7 +612,7 @@ export async function buscarPixParaOAlvo(alvo: AlvoConciliacao, valor: number): 
   // A taxa vai junto para a tela preencher o forçar de PIX com o esperado do que falta (#92).
   const custo = custoDaBuscaDePix(valor, custos)
   if (!noGrupoAtivo) return { ...custo, noGrupoAtivo, pix: [] }
-  return { ...custo, noGrupoAtivo, pix: await pixLivresDoGrupo(grupo.id, filtroDoPixPeloEsperado(valor, custos)) }
+  return { ...custo, noGrupoAtivo, pix: await pixLivresDoGrupo(grupo, filtroDoPixPeloEsperado(valor, custos)) }
 }
 
 // O PIX procura pelo esperado da conta dele (as contas sem linha, pelo do grupo); a TED e a linha sem tipo, pelo valor cheio.
@@ -637,7 +637,7 @@ export async function buscarPixLivres(query: string): Promise<PixLivre[]> {
     : Number.isFinite(valorBusca) && valorBusca > 0
       ? sql`ABS(${pixRecebimentosMcp.valor}::numeric - ${valorBusca}) <= 5`
       : or(ilike(pixRecebimentosMcp.pagadorNome, `%${q}%`), ilike(pixRecebimentosMcp.descricao, `%${q}%`))
-  return pixLivresDoGrupo(grupo.id, filtro)
+  return pixLivresDoGrupo(grupo, filtro)
 }
 
 // Recusa volta como valor: em produção a mensagem de erro lançado não chega à tela (#404).

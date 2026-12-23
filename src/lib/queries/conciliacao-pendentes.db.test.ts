@@ -38,8 +38,8 @@ test('o card de um grupo não conta pendências de outro grupo nem as anteriores
       (${sul.id}, 'stone', '2026-09-11', 100, false),
       (${sul.id}, 'stone', '2026-09-12', 100, true),
       (${sul.id}, 'stone', '2026-07-31', 100, false)`)
-    assert.equal(await contarPendenciasCartao(sul.id, tx), 2)
-    assert.equal(await contarPendenciasCartao(novo.id, tx), 0, 'cliente novo começa zerado')
+    assert.equal(await contarPendenciasCartao({ id: sul.id, inicioConciliacao: null }, tx), 2)
+    assert.equal(await contarPendenciasCartao({ id: novo.id, inicioConciliacao: null }, tx), 0, 'cliente novo começa zerado')
     throw new Desfazer()
   }), Desfazer)
 })
