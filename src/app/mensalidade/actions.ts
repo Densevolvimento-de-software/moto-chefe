@@ -10,8 +10,8 @@ import { cobrarAdesao, gerarLink } from '@/lib/mensalidade/link'
 
 /**
  * Devolve o link para pagar a mensalidade ou a adesão; sem link (o Mercado Pago falhou antes), é o
- * "Tentar de novo". Vencida, o valor muda com o atraso: o link é refeito com multa e juros e o
- * antigo é encerrado (contrato 4.4).
+ * "Tentar de novo". Se o acréscimo do dia difere do gravado (multa e juros do contrato 4.4, contados do
+ * prazo sem multa), o link é refeito no valor do dia e o antigo é encerrado.
  */
 export async function linkPagamentoAction(mensalidadeId: string): Promise<{ ok: true; url: string } | { ok: false; erro: string }> {
   const u = await getUsuarioLogado()

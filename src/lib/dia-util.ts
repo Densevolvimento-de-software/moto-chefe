@@ -1,8 +1,8 @@
 import { addDias } from '@/lib/calendario'
 
 // Dias sem expediente bancário (Resolução CMN 4.880/2020): sábado, domingo, feriado nacional, segunda e
-// terça de Carnaval, Corpus Christi e o último dia útil do ano, sem atendimento. Só os nacionais, por
-// decisão: feriado estadual ou municipal não adia o vencimento aqui.
+// terça de Carnaval, Corpus Christi e o último dia útil do ano, sem atendimento. Os feriados são os da
+// lista da Febraban (inclui a Sexta-feira Santa). Estadual ou municipal não adia o vencimento, por decisão.
 const FERIADOS_FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25']
 // Em dias a partir da Páscoa: Carnaval (segunda e terça), Sexta-feira Santa e Corpus Christi.
 const FERIADOS_MOVEIS = [-48, -47, -2, 60]

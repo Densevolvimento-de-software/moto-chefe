@@ -1,4 +1,6 @@
+import { addDias, diffDias } from '@/lib/calendario'
 import { hojeBrt } from '@/lib/data-venda'
+import { proximoDiaUtilBancario } from '@/lib/dia-util'
 
 // Regras da mensalidade do MOVA (contrato de adesão, cláusula 4; spec
 // 2026-09-14-assinatura-mova-design.md). Datas são 'AAAA-MM-DD' no fuso de Brasília.
@@ -9,23 +11,13 @@ export const DIAS_ATE_BLOQUEIO = 5
 export const MULTA_ATRASO = 0.02
 export const JUROS_AO_MES = 0.01
 
-function somarDias(data: string, dias: number): string {
-  const d = new Date(`${data}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + dias)
-  return d.toISOString().slice(0, 10)
-}
-
-function diasEntre(de: string, ate: string): number {
-  return Math.round((Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86400_000)
-}
-
 /**
  * Vencimento da n-ésima mensalidade (0 = a primeira). A 1ª vence 30 dias após o dia
  * (Brasília) da `base` (ver `basePrimeiraMensalidade`); as seguintes, no mesmo dia dos
  * meses seguintes, e no dia 28 quando esse dia for 29, 30 ou 31 (contrato 4.1).
  */
 export function vencimento(base: Date, n: number): string {
-  const primeiro = somarDias(hojeBrt(base), DIAS_PRIMEIRO_VENCIMENTO)
+  const primeiro = addDias(hojeBrt(base), DIAS_PRIMEIRO_VENCIMENTO)
   if (n === 0) return primeiro
   const [ano, mes, dia] = primeiro.split('-').map(Number)
   const d = new Date(Date.UTC(ano, mes - 1 + n, Math.min(dia, 28)))
@@ -44,7 +36,7 @@ export type CobrancaDevida = { n: number; vencimento: string; competencia: strin
  * faltou; a unicidade (loja, competência) no banco descarta as que já existem.
  */
 export function cobrancasDevidas(base: Date, hoje: string): CobrancaDevida[] {
-  const limite = somarDias(hoje, DIAS_ANTECEDENCIA_COBRANCA)
+  const limite = addDias(hoje, DIAS_ANTECEDENCIA_COBRANCA)
   const devidas: CobrancaDevida[] = []
   for (let n = 0; ; n++) {
     const v = vencimento(base, n)
@@ -58,9 +50,17 @@ export function valorBase(n: number, valorMensal: number, taxaImplantacao: numbe
   return n === 0 ? valorMensal + taxaImplantacao : valorMensal
 }
 
-/** Multa de 2% e juros de 1% ao mês, pro rata dia, a partir do dia seguinte ao vencimento (contrato 4.4). */
+/**
+ * Último dia para pagar sem multa nem juros: vencimento em dia sem expediente bancário passa para o dia útil
+ * seguinte (Código Civil, art. 132, § 1º). O vencimento gravado, e o bloqueio contado dele, não mudam.
+ */
+export function prazoSemMulta(venc: string): string {
+  return proximoDiaUtilBancario(venc)
+}
+
+/** Multa de 2% e juros de 1% ao mês (contrato 4.4), pro rata dia, contados a partir do `prazoSemMulta`. */
 export function acrescimoAtraso(valor: number, venc: string, hoje: string): number {
-  const dias = diasEntre(venc, hoje)
+  const dias = diffDias(prazoSemMulta(venc), hoje)
   if (dias <= 0) return 0
   const juros = valor * JUROS_AO_MES * (dias / 30)
   return Math.round((valor * MULTA_ATRASO + juros) * 100) / 100
@@ -68,7 +68,7 @@ export function acrescimoAtraso(valor: number, venc: string, hoje: string): numb
 
 /** Data a partir da qual a loja da cobrança fica bloqueada sem pagamento (contrato 4.5). */
 export function bloqueiaEm(venc: string): string {
-  return somarDias(venc, DIAS_ATE_BLOQUEIO + 1)
+  return addDias(venc, DIAS_ATE_BLOQUEIO + 1)
 }
 
 /** Mensalidade do ciclo mensal ou a cobrança única da adesão no 1º acesso (#802). */
