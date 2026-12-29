@@ -67,7 +67,7 @@ export function criarPreferencia(p: {
         excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'prepaid_card' }],
       },
       notification_url: p.urlNotificacao,
-      // O Mercado Pago não aceita localhost: sem https o link sai sem a volta.
+      // O Mercado Pago exige https e não aceita localhost: sem https o link sai sem a volta.
       ...(p.urlRetorno.startsWith('https://')
         ? { back_urls: { success: p.urlRetorno, pending: p.urlRetorno, failure: p.urlRetorno }, auto_return: 'approved' }
         : {}),
