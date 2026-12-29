@@ -100,16 +100,18 @@ const TEMPO_LIMITE_BANCOS = {
   forcarSync: 50_000,
 } as const
 
-function parseSse(res: Response, texto: string): RespostaMcp['json'] {
+function parseSse(res: Response, texto: string, chamada: string): RespostaMcp['json'] {
   const linha = texto.split('\n').find(l => l.startsWith('data:'))
   if (!linha) {
     // Sem o corpo nem a URL, que é a credencial: só o bastante para saber que tipo de resposta veio.
     const tipo = res.headers.get('content-type')?.split(';')[0] ?? 'ausente'
-    logTempo({ etapa: 'sem_sse', status: res.status, content_type: tipo, bytes: texto.length })
+    logTempo({ etapa: 'sem_sse', chamada, status: res.status, content_type: tipo, bytes: texto.length })
     throw new Error('Resposta do mcp.ai sem payload SSE')
   }
   return JSON.parse(linha.slice('data:'.length).trim())
 }
+
+type CorpoMcp = { jsonrpc: '2.0'; id: number; method: string; params?: { name?: string; [campo: string]: unknown } }
 
 /** Número: o limite desta chamada. AbortSignal: um prazo que mais de uma chamada divide. */
 type Prazo = number | AbortSignal
@@ -119,7 +121,7 @@ type Prazo = number | AbortSignal
 // dentro: com uma conta do mcp.ai por empresa, deixar a origem da credencial
 // escondida no fundo do módulo faria toda chamada falar com a conta do primeiro
 // lojista, independentemente de qual grupo a tela está mostrando.
-async function chamarMcp(url: string, sessionId: string | null, body: Record<string, unknown>, prazo?: Prazo): Promise<RespostaMcp> {
+async function chamarMcp(url: string, sessionId: string | null, body: CorpoMcp, prazo?: Prazo): Promise<RespostaMcp> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json, text/event-stream',
@@ -129,7 +131,7 @@ async function chamarMcp(url: string, sessionId: string | null, body: Record<str
   const signal = typeof prazo === 'number' ? AbortSignal.timeout(prazo) : prazo
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal })
   const texto = await res.text()
-  const json = parseSse(res, texto)
+  const json = parseSse(res, texto, body.params?.name ?? body.method)
   return { json, sessionId: res.headers.get('mcp-session-id'), bytes: texto.length }
 }
 

@@ -332,13 +332,21 @@ test('bancos: o log diz o banco que ficou sem saldo e por quê, sem URL, id, nú
   }
 })
 
+test('resposta sem a linha data numa ferramenta: o log diz qual ferramenta foi chamada', async t => {
+  const log = t.mock.method(console, 'log', () => {})
+  instalar({ contas: { BANK: [UMA] }, saldoFalha: { [UMA.id]: 'sem-sse' } })
+  await lerSaldos()
+  const linha = linhasDoLog(log).find(l => l.includes('etapa=sem_sse'))
+  assert.ok(linha?.includes('chamada=openfinance_get_account_balance'), linha)
+})
+
 test('resposta sem a linha data: o log registra status, content-type e tamanho, sem o corpo, e a mensagem é a mesma', async t => {
   const corpo = `<html>Bad gateway ${URL_SEGREDO}</html>`
   globalThis.fetch = (async () => new Response(corpo, { status: 502, headers: { 'content-type': 'text/html; charset=utf-8' } })) as typeof fetch
   const log = t.mock.method(console, 'log', () => {})
   assert.deepEqual(await bancos(), { ok: false, erro: 'Resposta do mcp.ai sem payload SSE' })
   const linhas = linhasDoLog(log)
-  assert.ok(linhas.includes(`[mcpai-tempo] etapa=sem_sse status=502 content_type=text/html bytes=${corpo.length}`), linhas.join('\n'))
+  assert.ok(linhas.includes(`[mcpai-tempo] etapa=sem_sse chamada=initialize status=502 content_type=text/html bytes=${corpo.length}`), linhas.join('\n'))
   assert.ok(!linhas.join('\n').includes(URL_SEGREDO))
   assert.ok(!linhas.join('\n').includes('Bad gateway'))
 })
