@@ -65,7 +65,7 @@ async function prepararFixture(): Promise<{ grupo: Grupo; ref: Mensalidade }> {
   if (!ref) {
     ;[ref] = await q<Mensalidade>(sql`
       update mensalidades set competencia = ${COMPETENCIA_REF}
-      where id = (select id from mensalidades where grupo_id = ${grupo.id} and mp_payment_id is not null order by criado_em limit 1)
+      where id = (select id from mensalidades where grupo_id = ${grupo.id} and status = 'paga' and mp_payment_id is not null order by criado_em limit 1)
       returning *`)
   }
   if (!ref?.mp_payment_id) throw new Error('sem mensalidade de referência com pagamento aprovado no sandbox')

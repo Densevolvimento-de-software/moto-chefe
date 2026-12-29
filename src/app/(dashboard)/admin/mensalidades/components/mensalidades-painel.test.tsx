@@ -33,7 +33,7 @@ afterEach(async () => {
 const HOJE = '2026-12-14'
 type Cobranca = GrupoMensalidade['lojas'][number]['abertas'][number]
 const cobranca = (o: Partial<Cobranca> = {}): Cobranca => ({
-  id: 'c-1', grupoId: 'g', lojaId: 'l', tipo: 'mensalidade', competencia: '2026-12', valor: '399.00', acrescimo: '8.78', vencimento: '2026-12-08', temLink: true, total: 407.78, ...o,
+  id: 'c-1', grupoId: 'g', lojaId: 'l', tipo: 'mensalidade', competencia: '2026-12', valor: '399.00', acrescimo: '8.78', vencimento: '2026-12-08', temLink: true, total: 407.78, recusa: null, ...o,
 })
 const loja = (nome: string, o: Partial<GrupoMensalidade['lojas'][number]> = {}): GrupoMensalidade['lojas'][number] => ({
   id: `id-${nome}`, nome, tipo: 'loja', ativa: true, paga: true, valor_mensal: '399.00', tem_ficha: true, bloqueada: false, abertas: [], ...o,
@@ -224,6 +224,21 @@ test('cobrança sem link de loja sem ficha ou de ficha sem valor: a tela só pro
   await montar([grupo('Grupo Fichas', Object.entries(lojas).map(([nome, o]) => loja(nome, o)))])
   for (const nome of Object.keys(lojas)) assert.ok(linhaDaLoja(nome).includes('sem link'), `${nome}: a cobrança sem link aparece`)
   assert.deepEqual(Object.keys(lojas).map(nome => linhaDaLoja(nome).includes('sem link (o cron tenta de novo)')), [false, false, false, true])
+})
+
+test('pagamento recusado: o grupo a vencer vem aberto por causa dele, com a linha embaixo da cobrança no dia de Brasília; sem recusa, segue recolhido', async () => {
+  const aVencer = (o: Partial<Cobranca> = {}) => cobranca({ vencimento: '2026-12-20', acrescimo: '0', total: 399, ...o })
+  // 01h30 de 29/12 em UTC ainda é 28/12 em Brasília.
+  const recusa = { em: new Date('2026-12-29T01:30:00.000Z'), motivo: 'valor pago R$ 399,00 menor que o devido R$ 407,38' }
+  await montar([
+    grupo('Grupo Recusa', [loja('Loja Recusada', { abertas: [aVencer({ recusa })] })]),
+    grupo('Grupo Calmo', [loja('Loja Calma', { abertas: [aVencer({ id: 'c-2' })] })]),
+  ])
+  const tela = textoDaTela()
+  assert.match(tela, /Grupo RecusaEm aberto/)
+  assert.match(tela, /Loja RecusadaEm abertoR\$ 399,00 por mês2026-12 · R\$ 399,00 · vence 20\/12\/2026Pagamento recusado em 28\/12: valor pago R\$ 399,00 menor que o devido R\$ 407,38Conferir agora/)
+  assert.ok(!tela.includes('Loja Calma'), 'o grupo sem recusa e a vencer segue recolhido')
+  assert.equal(tela.split('Pagamento recusado').length - 1, 1)
 })
 
 test('"Conferir agora" pede a conferência da cobrança dela e mostra o resultado; o erro do servidor aparece no toast', async () => {
