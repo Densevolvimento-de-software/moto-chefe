@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, prazoSemMulta, estaVencida, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
+import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, prazoSemMulta, estaVencida, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, valorDevidoNoPagamento, type AbertaDaLoja } from './regras'
 import { usuarioDaRede } from '@/lib/grupos-liberados'
 import { usuarioComCargo } from '@/lib/usuario-com-cargo'
 
@@ -129,6 +129,37 @@ test('só admin_socio e admin_geral pagam pelo sistema', () => {
 test('valor atualizado soma o acréscimo do atraso', () => {
   assert.deepEqual(valorAtualizado({ tipo: 'mensalidade', valor: 499, vencimento: '2027-04-14' }, '2027-04-14'), { acrescimo: 0, total: 499 })
   assert.deepEqual(valorAtualizado({ tipo: 'mensalidade', valor: 499, vencimento: '2027-04-14' }, '2027-05-14'), { acrescimo: 14.97, total: 513.97 })
+})
+
+// R$ 399 vencidos na sexta 25/12/2026 (prazo sem multa: 28/12), com o link já refeito em 30/12: gravado 407,25.
+const REFEITO = { tipo: 'mensalidade' as const, valor: '399.00', acrescimo: '8.25', vencimento: '2026-12-25' }
+
+test('pagamento criado no prazo deve o valor do dia dele, ainda que o link tenha sido refeito depois com encargos', () => {
+  assert.equal(valorDevidoNoPagamento(REFEITO, '2026-12-24T10:00:00.000-04:00'), 399)
+})
+
+test('pagamento criado depois do prazo, com o link já refeito, deve o gravado', () => {
+  assert.equal(valorDevidoNoPagamento(REFEITO, '2026-12-30T10:00:00.000-04:00'), 407.25)
+})
+
+test('link de um dia pago no seguinte deve o gravado, que é menor que o valor do dia da criação', () => {
+  // Link de 29/12 (407,11); em 30/12 a dívida já é 407,25.
+  assert.equal(valorDevidoNoPagamento({ ...REFEITO, acrescimo: '8.11' }, '2026-12-30T10:00:00.000-04:00'), 407.11)
+})
+
+test('pagamento criado depois do prazo sem o link ter sido refeito deve o gravado, sem encargos', () => {
+  assert.equal(valorDevidoNoPagamento({ ...REFEITO, acrescimo: '0.00' }, '2026-12-30T10:00:00.000-04:00'), 399)
+})
+
+test('data de criação ausente, nula, vazia ou inválida: deve o gravado', () => {
+  for (const criadoEm of [undefined, null as unknown as undefined, '', 'ontem']) assert.equal(valorDevidoNoPagamento(REFEITO, criadoEm), 407.25, String(criadoEm))
+})
+
+test('o dia da criação é o de Brasília, qualquer que seja o fuso escrito na data', () => {
+  // 28/12, último dia do prazo, às 23h30 de Brasília.
+  for (const criadoEm of ['2026-12-29T02:30:00.000Z', '2026-12-28T22:30:00.000-04:00']) assert.equal(valorDevidoNoPagamento(REFEITO, criadoEm), 399, criadoEm)
+  // 29/12 às 00h30 de Brasília: 1 dia de atraso.
+  for (const criadoEm of ['2026-12-29T03:30:00.000Z', '2026-12-28T23:30:00.000-04:00']) assert.equal(valorDevidoNoPagamento(REFEITO, criadoEm), 407.11, criadoEm)
 })
 
 test('adesão: só o contrato assinado na versão 2 cobra, no valor da taxa da ficha', () => {

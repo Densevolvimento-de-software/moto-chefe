@@ -2455,6 +2455,7 @@ export const mensalidades = pgTable('mensalidades', {
   vencimento:      date('vencimento').notNull(),
   status:          text('status').$type<'aberta' | 'paga' | 'cancelada'>().notNull().default('aberta'),
   mpPreferenceId:  text('mp_preference_id'),
+  // Na cobrança paga, o pagamento que a baixou. Na aberta, o último recusado por valor menor: o Admin acha o motivo por ele no log do webhook.
   mpPaymentId:     text('mp_payment_id'),
   linkPagamento:   text('link_pagamento'),
   pagoEm:          timestamp('pago_em', { withTimezone: true }),

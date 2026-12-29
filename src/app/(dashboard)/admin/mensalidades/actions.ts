@@ -1,12 +1,13 @@
 'use server'
-import { eq, sql } from 'drizzle-orm'
+import { and, desc, eq, like, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db, execRows } from '@/lib/db'
-import { grupos, mensalidadeConfig, mensalidades } from '@/lib/db/schema'
+import { grupos, mensalidadeConfig, mensalidades, mensalidadeWebhookEventos } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { hojeBrt } from '@/lib/data-venda'
 import { buscarPagamentos, consultarPagamento } from '@/lib/mercadopago/cliente'
 import { aplicarBaixa } from '@/lib/mensalidade/baixa'
+import { INICIO_RECUSA_POR_VALOR } from '@/lib/mercadopago/webhook'
 import { lojasBloqueadas, valorAtualizado } from '@/lib/mensalidade/regras'
 import { lojaQuePaga } from '@/lib/mensalidade/regime'
 
@@ -39,6 +40,14 @@ export async function listarMensalidadesAction() {
     valor: mensalidades.valor, acrescimo: mensalidades.acrescimo, vencimento: mensalidades.vencimento,
     temLink: sql<boolean>`${mensalidades.linkPagamento} is not null`,
   }).from(mensalidades).where(eq(mensalidades.status, 'aberta')).orderBy(mensalidades.vencimento)
+  // Recusa por valor do pagamento que a cobrança aberta guarda; das notificações dele, a mais recente.
+  const recusas = await db.selectDistinctOn([mensalidades.id], {
+    id: mensalidades.id, em: mensalidadeWebhookEventos.recebidoEm, motivo: mensalidadeWebhookEventos.erro,
+  }).from(mensalidades)
+    .innerJoin(mensalidadeWebhookEventos, eq(mensalidadeWebhookEventos.dataId, mensalidades.mpPaymentId))
+    .where(and(eq(mensalidades.status, 'aberta'), like(mensalidadeWebhookEventos.erro, `${INICIO_RECUSA_POR_VALOR}%`)))
+    .orderBy(mensalidades.id, desc(mensalidadeWebhookEventos.recebidoEm))
+  const recusaDa = new Map(recusas.map(({ id, ...r }) => [id, r]))
 
   return gruposLinhas.map(g => {
     const doGrupo = abertas.filter(m => m.grupoId === g.id)
@@ -50,7 +59,8 @@ export async function listarMensalidadesAction() {
       primeiro_acesso_em: g.primeiro_acesso_em ? hojeBrt(new Date(g.primeiro_acesso_em)) : null,
       lojas: lojasLinhas.filter(l => l.grupo_id === g.id).flatMap(({ grupo_id: _, ...l }) => {
         // Valor do dia, com multa e juros: o mesmo que o lojista vê em /mensalidade.
-        const daLoja = doGrupo.filter(m => m.lojaId === l.id).map(m => ({ ...m, total: valorAtualizado(m, hoje).total }))
+        const daLoja = doGrupo.filter(m => m.lojaId === l.id)
+          .map(m => ({ ...m, total: valorAtualizado(m, hoje).total, recusa: recusaDa.get(m.id) ?? null }))
         // Loja desativada só aparece enquanto tem cobrança em aberto.
         return l.ativa || daLoja.length > 0 ? [{ ...l, abertas: daLoja, bloqueada: bloqueadas.has(l.id) }] : []
       }),

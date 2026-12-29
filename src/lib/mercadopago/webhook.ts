@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { formatarNumeroBR } from '@/lib/numero-br'
 import { iguaisEmTempoConstante } from '@/lib/tempo-constante'
 import { ehEstornoMp } from './status'
 
@@ -25,12 +26,18 @@ export function assinaturaValida(p: { secret: string; xSignature: string | null;
   return iguaisEmTempoConstante(v1, createHmac('sha256', p.secret).update(manifesto).digest('hex'))
 }
 
-export type Pagamento = { id: number | string; status: string; external_reference: string | null; transaction_amount: number; live_mode?: boolean }
+export type Pagamento = { id: number | string; status: string; external_reference: string | null; transaction_amount: number; live_mode?: boolean; date_created?: string }
 
 export type Baixa =
   | { acao: 'pagar' }
   | { acao: 'ignorar'; motivo: string }
   | { acao: 'erro'; motivo: string }
+
+/**
+ * Começo do motivo da recusa por valor. O log do webhook só guarda o texto: é por ele que a rota e o Admin separam essa
+ * recusa dos outros erros gravados ali (falha da API, outro ambiente, estorno).
+ */
+export const INICIO_RECUSA_POR_VALOR = 'valor pago '
 
 /** Decide se o pagamento consultado quita a mensalidade. */
 export function decidirBaixa(pg: Pagamento, m: { status: string; valorDevido: number } | null): Baixa {
@@ -42,7 +49,7 @@ export function decidirBaixa(pg: Pagamento, m: { status: string; valorDevido: nu
   if (m.status !== 'aberta') return { acao: 'erro', motivo: `pagamento aprovado para mensalidade ${m.status}` }
   // Centavo de tolerância para arredondamento do lado deles.
   if (pg.transaction_amount + 0.01 < m.valorDevido) {
-    return { acao: 'erro', motivo: `valor pago ${pg.transaction_amount} menor que o devido ${m.valorDevido}` }
+    return { acao: 'erro', motivo: `${INICIO_RECUSA_POR_VALOR}R$ ${formatarNumeroBR(pg.transaction_amount)} menor que o devido R$ ${formatarNumeroBR(m.valorDevido)}` }
   }
   return { acao: 'pagar' }
 }

@@ -40,6 +40,11 @@ test('valor menor que o devido é erro, não baixa', () => {
   assert.equal(decidirBaixa({ ...PG, transaction_amount: 10 }, { status: 'aberta', valorDevido: 1498 }).acao, 'erro')
 })
 
+test('o motivo do valor menor sai em reais, no formato brasileiro', () => {
+  assert.deepEqual(decidirBaixa({ ...PG, transaction_amount: 399 }, { status: 'aberta', valorDevido: 1407.38 }),
+    { acao: 'erro', motivo: 'valor pago R$ 399,00 menor que o devido R$ 1.407,38' })
+})
+
 test('mensalidade inexistente é erro', () => {
   assert.equal(decidirBaixa(PG, null).acao, 'erro')
 })
