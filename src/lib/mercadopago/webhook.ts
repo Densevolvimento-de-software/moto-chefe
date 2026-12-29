@@ -25,7 +25,7 @@ export function assinaturaValida(p: { secret: string; xSignature: string | null;
   return iguaisEmTempoConstante(v1, createHmac('sha256', p.secret).update(manifesto).digest('hex'))
 }
 
-export type Pagamento = { id: number | string; status: string; external_reference: string | null; transaction_amount: number; live_mode?: boolean }
+export type Pagamento = { id: number | string; status: string; external_reference: string | null; transaction_amount: number; live_mode?: boolean; date_created?: string }
 
 export type Baixa =
   | { acao: 'pagar' }

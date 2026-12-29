@@ -19,7 +19,7 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 const P = 'ADM804'
-type Pagamento = { id: string; status: string; external_reference: string; transaction_amount: number; live_mode: boolean }
+type Pagamento = { id: string; status: string; external_reference: string; transaction_amount: number; live_mode: boolean; date_created?: string }
 let usuarioDaSessao: Record<string, unknown> = { papel: 'admin_geral' }
 let pagamentosNoMercadoPago: Pagamento[] = []
 const mocks = [
@@ -101,6 +101,16 @@ test('"Conferir agora" com pagamento pendente ou menor que a taxa não dá baixa
   assert.equal(r.paga, false)
   assert.match(r.motivo, /valor pago 300 menor que o devido 399/)
   assert.equal(await statusDa(g.adesaoId), 'aberta')
+})
+
+test('"Conferir agora" dá baixa no pagamento criado dentro do prazo, ainda que o link tenha sido refeito depois com encargos', async () => {
+  const g = await semearContaBase(db, { prefixo: P, nome: 'NoPrazo', cnpj: cnpjDeTeste() })
+  // Vence na sexta 25/12/2026, prazo 28/12; o link refeito em 30/12 gravou 8,25 de encargos.
+  const [m] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, acrescimo, vencimento)
+    values (${g.grupoId}, ${g.lojaId}, '2026-12', 399, 8.25, '2026-12-25') returning id`)
+  pagamentosNoMercadoPago = [pagamento(m.id, { date_created: '2026-12-24T10:00:00.000-04:00' })]
+  assert.deepEqual(await conferirPagamentoAction(m.id), { ok: true, paga: true, motivo: 'Pagamento aprovado encontrado; baixa feita' })
+  assert.equal(await statusDa(m.id), 'paga')
 })
 
 test('quem não é admin_geral não confere a adesão de nenhum grupo', async () => {

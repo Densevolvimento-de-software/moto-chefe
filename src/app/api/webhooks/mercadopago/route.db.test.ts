@@ -1,0 +1,166 @@
+// Teste de banco: POST /api/webhooks/mercadopago chamado com um Request assinado como o Mercado Pago assina (HMAC do
+// manifesto, conferido de verdade pela rota), no banco do test:db. A baixa do pagamento criado no prazo (#1096), o que é
+// recusado, o reenvio e o alcance do pagamento (só a cobrança da external_reference). Fronteira mockada: a rede.
+import { after, before, beforeEach, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { apagarContasSemeadas, cnpjDeTeste, nomeDeTeste, semearContaBase, semearLoja } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida: este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+const P = 'WH1096'
+const SECRET = 'segredo-de-teste'
+process.env.MP_WEBHOOK_SECRET = SECRET
+process.env.MP_ACCESS_TOKEN = 'token-de-teste'
+process.env.VERCEL_ENV = 'preview' // fora da produção: a rota só aceita live_mode falso
+
+const pagamentosNoMercadoPago = new Map<string, Record<string, unknown>>()
+const rede = mock.method(globalThis, 'fetch', async (endereco: string) => {
+  const pg = pagamentosNoMercadoPago.get(endereco.split('/v1/payments/')[1] ?? '')
+  return pg ? Response.json(pg) : new Response(null, { status: 404 })
+})
+
+type Db = typeof import('@/lib/db')
+let db: Db['db']
+let POST: typeof import('./route')['POST']
+const contaIds: string[] = []
+const notificacoes: string[] = []
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  ;({ POST } = await import('./route'))
+})
+
+beforeEach(() => rede.mock.resetCalls())
+
+after(async () => {
+  rede.mock.restore()
+  await db.execute(sql`delete from mensalidade_webhook_eventos where mp_notification_id = any(${sql.param(notificacoes)}::text[])`)
+  await db.execute(sql`delete from mensalidades where grupo_id in (select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
+  await apagarContasSemeadas(db, { contaIds, prefixo: P })
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+/**
+ * R$ 399 vencidos na sexta 25/12/2026 (prazo sem multa: segunda 28/12), com o link já refeito em 30/12: o gravado é
+ * 399,00 + 8,25 = 407,25.
+ */
+const abrir = async (grupoId: string, lojaId: string) => (await linhas(sql`
+  insert into mensalidades (grupo_id, loja_id, competencia, valor, acrescimo, vencimento)
+  values (${grupoId}, ${lojaId}, '2026-12', 399, 8.25, '2026-12-25') returning id`))[0].id as string
+
+/** Conta, grupo e loja próprios, com a cobrança de `abrir`. */
+async function cobranca(nome: string) {
+  const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  contaIds.push(g.contaId)
+  return { ...g, mensalidadeId: await abrir(g.grupoId, g.lojaId) }
+}
+
+/** Pagamento aprovado de R$ 399 criado em 24/12, no formato da consulta do Mercado Pago. Devolve o id. */
+function pagamento(mensalidadeId: string, o: Record<string, unknown> = {}): string {
+  const id = randomInt(10 ** 9, 2 * 10 ** 9)
+  pagamentosNoMercadoPago.set(String(id), {
+    id, status: 'approved', external_reference: mensalidadeId, transaction_amount: 399, live_mode: false,
+    date_created: '2026-12-24T10:00:00.000-04:00', ...o,
+  })
+  return String(id)
+}
+
+async function avisar(pagamentoId: string, { notificacaoId = randomUUID() as string, secret = SECRET } = {}) {
+  notificacoes.push(notificacaoId)
+  const requestId = `req-${notificacaoId}`
+  const v1 = createHmac('sha256', secret).update(`id:${pagamentoId};request-id:${requestId};ts:1798000000;`).digest('hex')
+  const resposta = await POST(new NextRequest(`http://localhost/api/webhooks/mercadopago?data.id=${pagamentoId}&type=payment`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': `ts=1798000000,v1=${v1}`, 'x-request-id': requestId },
+    body: JSON.stringify({ id: notificacaoId, type: 'payment', action: 'payment.updated', live_mode: false, data: { id: pagamentoId } }),
+  }))
+  return { status: resposta.status, corpo: await resposta.json() as Record<string, unknown> }
+}
+
+const ler = async (mensalidadeId: string) =>
+  (await linhas(sql`select status, mp_payment_id, pago_em::text as pago_em from mensalidades where id = ${mensalidadeId}`))[0]
+const ABERTA = { status: 'aberta', mp_payment_id: null, pago_em: null }
+const eventos = (notificacaoId: string) => linhas(sql`
+  select erro, processado_em is not null as processado from mensalidade_webhook_eventos where mp_notification_id = ${notificacaoId}`)
+
+test('pagamento criado no prazo e confirmado depois de o link ser refeito com encargos dá baixa', async () => {
+  const c = await cobranca('NoPrazo')
+  const pg = pagamento(c.mensalidadeId)
+  const notificacaoId = randomUUID()
+  assert.deepEqual(await avisar(pg, { notificacaoId }), { status: 200, corpo: { ok: true, acao: 'pagar' } })
+  const depois = await ler(c.mensalidadeId)
+  assert.deepEqual([depois.status, depois.mp_payment_id, depois.pago_em !== null], ['paga', pg, true])
+  assert.deepEqual(await eventos(notificacaoId), [{ erro: null, processado: true }])
+})
+
+test('pagamento criado depois do prazo no valor sem encargos, com o link já refeito, é recusado e a cobrança segue aberta', async () => {
+  const c = await cobranca('ForaDoPrazo')
+  const notificacaoId = randomUUID()
+  const pg = pagamento(c.mensalidadeId, { date_created: '2026-12-30T10:00:00.000-04:00' })
+  assert.deepEqual(await avisar(pg, { notificacaoId }), { status: 200, corpo: { ok: true, acao: 'erro' } })
+  assert.deepEqual(await ler(c.mensalidadeId), ABERTA)
+  assert.deepEqual(await eventos(notificacaoId), [{ erro: 'valor pago 399 menor que o devido 407.25', processado: true }])
+})
+
+test('sem data de criação utilizável vale o gravado: valor menor é recusado, o gravado dá baixa', async () => {
+  const c = await cobranca('SemData')
+  for (const date_created of [undefined, null, '', 'ontem']) {
+    const r = await avisar(pagamento(c.mensalidadeId, { date_created }))
+    assert.deepEqual(r.corpo, { ok: true, acao: 'erro' }, String(date_created))
+    assert.deepEqual(await ler(c.mensalidadeId), ABERTA, String(date_created))
+  }
+  const r = await avisar(pagamento(c.mensalidadeId, { date_created: undefined, transaction_amount: 407.25 }))
+  assert.deepEqual(r.corpo, { ok: true, acao: 'pagar' })
+  assert.equal((await ler(c.mensalidadeId)).status, 'paga')
+})
+
+test('a mesma notificação de novo e outra notificação do mesmo pagamento não refazem a baixa', async () => {
+  const c = await cobranca('Repetida')
+  const pg = pagamento(c.mensalidadeId)
+  const notificacaoId = randomUUID()
+  assert.deepEqual((await avisar(pg, { notificacaoId })).corpo, { ok: true, acao: 'pagar' })
+  const baixada = await ler(c.mensalidadeId)
+  assert.deepEqual((await avisar(pg, { notificacaoId })).corpo, { ok: true, repetida: true })
+  assert.deepEqual((await avisar(pg)).corpo, { ok: true, acao: 'ignorar' })
+  assert.deepEqual(await ler(c.mensalidadeId), baixada)
+})
+
+test('pagamento pendente não grava nada na cobrança nem registra erro', async () => {
+  const c = await cobranca('Pendente')
+  const notificacaoId = randomUUID()
+  const r = await avisar(pagamento(c.mensalidadeId, { status: 'pending' }), { notificacaoId })
+  assert.deepEqual(r.corpo, { ok: true, acao: 'ignorar' })
+  assert.deepEqual(await ler(c.mensalidadeId), ABERTA)
+  assert.deepEqual(await eventos(notificacaoId), [{ erro: null, processado: true }])
+})
+
+test('assinatura de outro segredo: 401, sem consultar o Mercado Pago e sem gravar nada', async () => {
+  const c = await cobranca('Assinatura')
+  const notificacaoId = randomUUID()
+  const r = await avisar(pagamento(c.mensalidadeId), { notificacaoId, secret: 'outro-segredo' })
+  assert.equal(r.status, 401)
+  assert.equal(rede.mock.callCount(), 0)
+  assert.deepEqual(await eventos(notificacaoId), [])
+  assert.deepEqual(await ler(c.mensalidadeId), ABERTA)
+})
+
+test('o pagamento da loja A baixa só a cobrança dela: a da loja B e a de outra Conta seguem abertas', async () => {
+  const a = await cobranca('LojaA')
+  const daLojaB = await abrir(a.grupoId, await semearLoja(db, a.grupoId, nomeDeTeste(P, 'LojaA', 'B')))
+  const deOutraConta = await cobranca('OutraConta')
+  assert.deepEqual((await avisar(pagamento(a.mensalidadeId))).corpo, { ok: true, acao: 'pagar' })
+  assert.equal((await ler(a.mensalidadeId)).status, 'paga')
+  assert.deepEqual(await ler(daLojaB), ABERTA)
+  assert.deepEqual(await ler(deOutraConta.mensalidadeId), ABERTA)
+})
