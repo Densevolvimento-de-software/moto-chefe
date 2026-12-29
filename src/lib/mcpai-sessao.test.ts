@@ -391,25 +391,31 @@ test('bancos: o prazo do saldo é um só: quando acaba, a conta que ainda espera
   assert.equal(prazo.criados(), 1)
 })
 
-// O aviso de limite do mcp.ai não tem formato documentado: cada caso é um jeito possível de ele chegar.
-for (const [caso, falha] of [
-  ['no conteúdo', { texto: JSON.stringify({ results: [], errors: [{ message: 'Rate Limit exceeded, retry in 2s' }] }) }],
-  ['em texto solto no lugar do JSON', { texto: 'Error 429: too many requests, retry in 2s' }],
-  ['no erro JSON-RPC', { recusa: `429 em ${URL_SEGREDO}, retry in 2s` }],
-] as const) {
-  test(`bancos: aviso de limite ${caso} dá motivo=limite, sem force_sync, sem nova tentativa e sem a mensagem no log`, async t => {
+// O formato do aviso de limite do mcp.ai não está documentado: cada caso de limite é um jeito possível de ele chegar.
+// O que muda o cenário vale sobre o padrão (três contas, todas com saldo), e é sempre a conta DUAS que fica sem.
+const falhaDaDuas = (falha: NonNullable<CenarioMcpai['saldoFalha']>[string]): CenarioMcpai => ({ saldoFalha: { [DUAS.id]: falha } })
+for (const [caso, cenario, motivo, forcadas] of [
+  ['aviso de limite no conteúdo', falhaDaDuas({ texto: JSON.stringify({ results: [], errors: [{ message: 'Rate Limit exceeded, retry in 2s' }] }) }), 'limite', []],
+  ['aviso de limite em warning com results vazio', falhaDaDuas({ texto: JSON.stringify({ total: 0, results: [], warning: '429 too many requests, retry in 2s' }) }), 'limite', []],
+  ['aviso de limite em texto solto no lugar do JSON', falhaDaDuas({ texto: 'Error 429: too many requests, retry in 2s' }), 'limite', []],
+  ['aviso de limite no erro JSON-RPC', falhaDaDuas({ recusa: `429 em ${URL_SEGREDO}, retry in 2s` }), 'limite', []],
+  ['saldo 429.00 ilegível da própria conta', { saldos: [SALDOS[0], { account_id: DUAS.id, balance: '429.00' }, SALDOS[2]] }, 'sem_saldo', [[DUAS.id]]],
+  ['saldo 429.00 de outra conta numa resposta trocada', { saldoTrocado: { [DUAS.id]: saldoDe(UMA.id, '429.00') } }, 'sem_saldo', [[DUAS.id]]],
+  ['conteúdo que é o JSON null', falhaDaDuas({ texto: 'null' }), 'sem_saldo', [[DUAS.id]]],
+] satisfies [string, CenarioMcpai, string, string[][]][]) {
+  test(`bancos: ${caso} dá motivo=${motivo}, ${forcadas.length ? 'force_sync só dela' : 'sem force_sync'}, sem nova tentativa e sem o texto no log`, async t => {
     const log = t.mock.method(console, 'log', () => {})
-    instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoFalha: { [DUAS.id]: falha } })
+    instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, ...cenario })
     const { saldos, tarefas, feitas } = await semEsperarAVez(t, lerSaldos)
     assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
     await rodar(tarefas)
-    assert.deepEqual(feitas('openfinance_force_sync'), [])
+    assert.deepEqual(feitas('openfinance_force_sync').map(c => c.contaIds), forcadas)
     assert.equal(feitas('openfinance_get_account_balance').length, 3)
     const linhas = linhasDoLog(log)
     assert.deepEqual(linhas.filter(l => l.includes('etapa=saldo_conta')).map(l => l.replace(/ms=\d+/, 'ms=N')), [
-      '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 2 ms=N motivo=limite',
+      `[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 2 ms=N motivo=${motivo}`,
     ])
-    for (const proibido of ['retry in', URL_SEGREDO]) assert.ok(!linhas.join('\n').includes(proibido), proibido)
+    for (const proibido of ['retry in', '429.00', URL_SEGREDO]) assert.ok(!linhas.join('\n').includes(proibido), proibido)
   })
 }
 

@@ -101,8 +101,8 @@ const TEMPO_LIMITE_BANCOS = {
   forcarSync: 50_000,
 } as const
 
-// O mcp.ai aceita 2 chamadas por segundo por app da Pluggy (https://banco.mcp.ai/docs, "429 rate limit"),
-// e devolve o estouro como aviso na resposta, sem formato documentado: por isso é procurado no texto.
+// O mcp.ai aceita 2 chamadas por segundo por app da Pluggy (https://banco.mcp.ai/docs, "429 rate limit").
+// A doc diz que o estouro vem em `warning`, sem mostrar o formato: por isso é procurado no texto, não num campo só.
 const INTERVALO_ENTRE_LEITURAS_DE_SALDO_MS = 500
 const AVISO_DE_LIMITE = /\b429\b|rate limit/i
 
@@ -248,6 +248,15 @@ async function forcarSyncContas(url: string, sessionId: string, ids: string[]): 
   ))
 }
 
+// O aviso de limite é procurado fora de `results`: lá um 429 é saldo, desta ou de outra conta.
+function foraDosSaldos(conteudo: string): string {
+  try {
+    return JSON.stringify(JSON.parse(conteudo), (chave, valor: unknown) => chave === 'results' ? undefined : valor)
+  } catch {
+    return conteudo
+  }
+}
+
 type BalanceDaConta = {
   account_id: string
   balance?: { balance?: string | null } | string | null
@@ -274,7 +283,7 @@ type LeituraDeSaldo = { id: string; saldo: SaldoConta | null; sessaoSemSaldo?: s
 async function buscarSaldoDaConta(url: string, conta: ContaDaUrl, prazo: AbortSignal): Promise<LeituraDeSaldo> {
   const t0 = agora()
   const { id } = conta
-  // O que o mcp.ai disse ao pedido do saldo. Só para reconhecer o limite: nunca vai para o log.
+  // O que o mcp.ai disse ao pedido do saldo, fora os saldos. Só para reconhecer o limite: nunca vai para o log.
   let textoDaResposta = ''
   const semSaldo = (motivo: string, sessaoSemSaldo?: string): LeituraDeSaldo => {
     // No limite, o force_sync só gastaria mais chamadas: a conta sai sem a sessão em que ele iria.
@@ -300,7 +309,7 @@ async function buscarSaldoDaConta(url: string, conta: ContaDaUrl, prazo: AbortSi
     }, prazo)
     const result = chamada.json.result as { content?: { text?: string }[] } | undefined
     const conteudo = result?.content?.[0]?.text
-    textoDaResposta = chamada.json.error?.message ?? conteudo ?? ''
+    textoDaResposta = chamada.json.error?.message ?? foraDosSaldos(conteudo ?? '')
     if (chamada.json.error) return semSaldo('recusa', sessao.sessionId)
 
     const payload = conteudo ? JSON.parse(conteudo) as { results?: BalanceDaConta[] } : undefined
