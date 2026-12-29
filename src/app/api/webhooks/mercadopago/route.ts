@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { mensalidades, mensalidadeWebhookEventos } from '@/lib/db/schema'
-import { assinaturaValida, ambienteConfere, falhaDefinitiva } from '@/lib/mercadopago/webhook'
+import { assinaturaValida, ambienteConfere, falhaDefinitiva, INICIO_RECUSA_POR_VALOR } from '@/lib/mercadopago/webhook'
 import { aplicarBaixa } from '@/lib/mensalidade/baixa'
 import { consultarPagamento, ErroMercadoPago } from '@/lib/mercadopago/cliente'
 import { ehUuid } from '@/lib/uuid'
@@ -58,6 +58,11 @@ export async function POST(req: NextRequest) {
       : []
     // O ambiente do pagamento consultado é a fonte confiável; o do corpo, não.
     const r = await aplicarBaixa(pg, m ?? null, process.env.VERCEL_ENV === 'production')
+    // A cobrança aberta guarda o pagamento recusado: é por ele que o Admin acha o motivo no log. A baixa sobrescreve.
+    if (m && r.registro?.startsWith(INICIO_RECUSA_POR_VALOR)) {
+      await db.update(mensalidades).set({ mpPaymentId: String(pg.id) })
+        .where(and(eq(mensalidades.id, m.id), eq(mensalidades.status, 'aberta')))
+    }
     await fechar(r.registro)
     return NextResponse.json({ ok: true, acao: r.acao })
   } catch (e) {

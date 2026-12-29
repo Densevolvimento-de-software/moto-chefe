@@ -142,6 +142,21 @@ export function valorAtualizado(
   return { acrescimo, total: Math.round((valor + acrescimo) * 100) / 100 }
 }
 
+/**
+ * Quanto um pagamento precisa ter para quitar a cobrança: o menor entre o gravado nela e a dívida no dia de Brasília em
+ * que o pagamento foi criado. O dia da criação, porque quem pagou no prazo pode ser confirmado depois de o link ser refeito
+ * com multa e juros; o menor, para nada que o gravado quita passar a ser recusado.
+ */
+export function valorDevidoNoPagamento(
+  c: { tipo: TipoCobranca; valor: string | number; acrescimo: string | number; vencimento: string }, criadoEm: string | undefined,
+): number {
+  const gravado = Number(c.valor) + Number(c.acrescimo)
+  const criado = new Date(criadoEm ?? '')
+  // Sem esta saída a conta viraria NaN, e nenhum valor pago é menor que NaN: qualquer um daria baixa.
+  if (Number.isNaN(criado.getTime())) return gravado
+  return Math.min(gravado, valorAtualizado(c, hojeBrt(criado)).total)
+}
+
 /** Versão da cobrança no contrato de adesão: 1 põe a taxa na 1ª mensalidade; 2 cobra a adesão no 1º acesso. */
 export const VERSAO_COBRANCA_ADESAO_NO_ACESSO = 2
 
