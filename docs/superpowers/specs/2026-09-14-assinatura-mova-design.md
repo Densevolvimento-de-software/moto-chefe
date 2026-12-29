@@ -80,6 +80,9 @@ registrados para não serem copiados:
 | `mensalidades.aviso_vencimento_em` | E-mail do dia do vencimento já enviado | 0129 |
 | `mensalidade_webhook_eventos` | Log cru das notificações, com `mp_notification_id` único: idempotência e diagnóstico | 0128 |
 
+`mensalidades.mp_payment_id` não indica cobrança paga: na `paga` é o pagamento que a baixou; na `aberta`, o
+último recusado por valor menor (#1096).
+
 `mensalidade_config.status` e `bloqueia_em` existem na 0128 e **não são usados**: o bloqueio é
 calculado na hora a partir das mensalidades abertas, o que faz o pagamento devolver o acesso sem
 nenhum passo a mais. Saem numa migração futura.
@@ -176,6 +179,10 @@ Só `admin_geral`, no menu Configuração.
   um pagamento aprovado e dá baixa com a mesma regra do webhook. É a saída quando o lojista pagou e
   o aviso não chegou. No sandbox a busca não lista pendentes nem recusados (visto em 17/10), por
   isso a resposta fala só do aprovado.
+
+- **Pagamento recusado:** pagamento de valor menor que o devido, avisado pelo webhook, aparece embaixo da
+  cobrança aberta com o dia e os dois valores, e o cartão do grupo abre sozinho. Estorno e falha da API
+  ficam só no log.
 
 ## 10. Isenção
 

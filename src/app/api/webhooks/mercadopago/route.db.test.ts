@@ -232,6 +232,15 @@ test('outro aviso do mesmo pagamento que não é recusa por valor não troca o m
   assert.deepEqual(await noAdmin(c.grupoId), { [c.mensalidadeId]: { em: new Date('2026-12-30T15:00:00.000Z'), motivo: MOTIVO } })
 })
 
+test('estorno de outro pagamento da mesma cobrança não tira do Admin a recusa pelo valor', async () => {
+  const c = await cobranca('OutroEstorno')
+  const recusado = pagamento(c.mensalidadeId, FORA_DO_PRAZO)
+  await avisarEm('2026-12-30T15:00:00Z', recusado)
+  await avisarEm('2026-12-31T15:00:00Z', pagamento(c.mensalidadeId, { status: 'refunded' }))
+  assert.deepEqual(await ler(c.mensalidadeId), { ...ABERTA, mp_payment_id: recusado })
+  assert.equal((await noAdmin(c.grupoId))[c.mensalidadeId]?.motivo, MOTIVO)
+})
+
 test('a recusa da loja A não aparece na cobrança da loja B nem na de outra Conta, e o admin_socio não lê a lista', async () => {
   const a = await cobranca('RecusaA')
   const daLojaB = await abrir(a.grupoId, await semearLoja(db, a.grupoId, nomeDeTeste(P, 'RecusaA', 'B')))
