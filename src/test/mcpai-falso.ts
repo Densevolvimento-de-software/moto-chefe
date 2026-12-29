@@ -15,8 +15,8 @@ export type CenarioMcpai = {
   demora?: 'initialize' | 'lista' | 'saldo'
   /** Contas cujo saldo não responde: o pedido que leva qualquer uma delas fica preso até o sinal de cancelamento. */
   saldoNaoResponde?: string[]
-  /** Contas cujo saldo falha: o pedido que leva qualquer uma delas volta com erro JSON-RPC ou sem a linha `data:`. */
-  saldoFalha?: Record<string, { recusa: string } | 'sem-sse'>
+  /** Contas cujo saldo falha: o pedido que leva qualquer uma delas volta com erro JSON-RPC, com o texto dado como conteúdo ou sem a linha `data:`. */
+  saldoFalha?: Record<string, { recusa: string } | { texto: string } | 'sem-sse'>
   /** Contas cujo saldo volta trocado: pedida a conta da chave, vem a entrada dada (com o `account_id` dela). */
   saldoTrocado?: Record<string, NonNullable<CenarioMcpai['saldos']>[number]>
   /** Faturas e lançamentos dos cartões (openfinance_list_credit_card_bills e list_transactions). */
@@ -55,6 +55,8 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
   let sessoes = 0
 
   globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
+    // Como o fetch real: com o sinal já cancelado, o pedido nem sai.
+    req?.signal?.throwIfAborted()
     const corpo = JSON.parse(String(req?.body ?? '{}')) as {
       id: number
       method: string
@@ -97,6 +99,7 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
       if (ids.some(id => cenario.saldoNaoResponde?.includes(id))) return naoResponde(req)
       const falha = ids.map(id => cenario.saldoFalha?.[id]).find(f => f !== undefined)
       if (falha === 'sem-sse') return semSse('sem linha de dados')
+      if (falha && 'texto' in falha) return sse({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: falha.texto }] } })
       if (falha) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: falha.recusa } })
       const proprias = (cenario.saldos ?? []).filter(s => ids.includes(s.account_id) && !cenario.saldoTrocado?.[s.account_id])
       return resultado(corpo.id, { results: [...proprias, ...ids.flatMap(id => cenario.saldoTrocado?.[id] ?? [])] })

@@ -1,3 +1,4 @@
+import { setTimeout as esperar } from 'node:timers/promises'
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
 import { soDigitosDoc } from './documento'
 import { acharCnpjNaLista } from './grupo-cnpj'
@@ -90,15 +91,20 @@ function logTempo(campos: Record<string, string | number | boolean>) {
 
 // Tempos limite só da tela Bancos (#586): sem eles, uma chamada presa travava a página inteira.
 // Medidas do [mcpai-tempo] em 05/12: initialize ~0,2 s, list_accounts ~1,8 s, force_sync até ~48 s.
-// `saldo` é o prazo de UMA conta, do initialize da sessão dela até a resposta do get_account_balance
-// (medido em 29/12: 1 a 1,5 s por conta, então 15 s é folga). O force_sync roda depois da resposta,
-// então não entra no tempo da tela; o limite dele cobre o maior tempo visto.
+// `saldo` é um prazo só para todas as contas juntas: a espera da vez, o initialize e o get_account_balance
+// de cada uma (medido em 29/12: 1 a 1,5 s por conta, então 15 s é folga até umas 25 contas). O force_sync
+// roda depois da resposta, então não entra no tempo da tela; o limite dele cobre o maior tempo visto.
 const TEMPO_LIMITE_BANCOS = {
   initialize: 5_000,
   listarContas: 10_000,
   saldo: 15_000,
   forcarSync: 50_000,
 } as const
+
+// O mcp.ai aceita 2 chamadas por segundo por app da Pluggy (https://banco.mcp.ai/docs, "429 rate limit"),
+// e devolve o estouro como aviso na resposta, sem formato documentado: por isso é procurado no texto.
+const INTERVALO_ENTRE_LEITURAS_DE_SALDO_MS = 500
+const AVISO_DE_LIMITE = /\b429\b|rate limit/i
 
 function parseSse(res: Response, texto: string, chamada: string): RespostaMcp['json'] {
   const linha = texto.split('\n').find(l => l.startsWith('data:'))
@@ -262,21 +268,23 @@ function lerSaldo(r: BalanceDaConta): SaldoConta | null {
   return { valor, tempoReal: false, atualizadoEm: r.updatedAt }
 }
 
-/** `sessaoSemSaldo`: a sessão em que o mcp.ai respondeu sem saldo legível, e onde vai o force_sync da conta. */
+/** `sessaoSemSaldo`: onde vai o force_sync da conta. Só quando o mcp.ai respondeu sem saldo legível e sem aviso de limite. */
 type LeituraDeSaldo = { id: string; saldo: SaldoConta | null; sessaoSemSaldo?: string }
 
-async function buscarSaldoDaConta(url: string, conta: ContaDaUrl): Promise<LeituraDeSaldo> {
+async function buscarSaldoDaConta(url: string, conta: ContaDaUrl, prazo: AbortSignal): Promise<LeituraDeSaldo> {
   const t0 = agora()
   const { id } = conta
+  // O que o mcp.ai disse ao pedido do saldo. Só para reconhecer o limite: nunca vai para o log.
+  let textoDaResposta = ''
   const semSaldo = (motivo: string, sessaoSemSaldo?: string): LeituraDeSaldo => {
+    // No limite, o force_sync só gastaria mais chamadas: a conta sai sem a sessão em que ele iria.
+    const noLimite = AVISO_DE_LIMITE.test(textoDaResposta)
     // O nome do rótulo por conta, sem o marketingName: em alguns bancos ele é a agência e a conta.
-    logTempo({ origem: 'bancos', etapa: 'saldo_conta', banco: rotuloPorConta(conta).banco, ms: decorrido(t0), motivo })
-    return { id, saldo: null, sessaoSemSaldo }
+    logTempo({ origem: 'bancos', etapa: 'saldo_conta', banco: rotuloPorConta(conta).banco, ms: decorrido(t0), motivo: noLimite ? 'limite' : motivo })
+    return { id, saldo: null, sessaoSemSaldo: noLimite ? undefined : sessaoSemSaldo }
   }
 
   try {
-    // Um prazo só para abrir a sessão e ler o saldo: assim o pior caso da tela não cresce.
-    const prazo = AbortSignal.timeout(TEMPO_LIMITE_BANCOS.saldo)
     // Sessão própria: respostas simultâneas na mesma sessão chegam trocadas (ver buscarFaturasCartao).
     const sessao = await abrirSessaoMcp(url, prazo)
     if (!sessao.ok) return semSaldo('sessao')
@@ -290,10 +298,11 @@ async function buscarSaldoDaConta(url: string, conta: ContaDaUrl): Promise<Leitu
         arguments: { account_ids: [id] },
       },
     }, prazo)
-    if (chamada.json.error) return semSaldo('recusa', sessao.sessionId)
-
     const result = chamada.json.result as { content?: { text?: string }[] } | undefined
     const conteudo = result?.content?.[0]?.text
+    textoDaResposta = chamada.json.error?.message ?? conteudo ?? ''
+    if (chamada.json.error) return semSaldo('recusa', sessao.sessionId)
+
     const payload = conteudo ? JSON.parse(conteudo) as { results?: BalanceDaConta[] } : undefined
     const daConta = payload?.results?.find(r => r.account_id === id)
     const saldo = daConta ? lerSaldo(daConta) : null
@@ -304,14 +313,21 @@ async function buscarSaldoDaConta(url: string, conta: ContaDaUrl): Promise<Leitu
 }
 
 // Busca o saldo ao vivo (openfinance_get_account_balance), única fonte confiável do saldo, uma conta
-// por chamada e em paralelo: pedidas juntas, o mcp.ai só responde quando todas terminam, e uma conta
-// travada deixava todas sem saldo (#1098). Conta sem saldo fica de fora do Map (→ saldo "indisponível"
-// na UI, nunca o valor lixo do list_accounts).
+// por chamada: pedidas num get_account_balance só, o mcp.ai só responde quando todas terminam, e uma conta
+// travada deixava todas sem saldo (#1098). Cada leitura começa na sua vez sem esperar as anteriores
+// terminarem. Conta sem saldo fica de fora do Map (→ saldo "indisponível" na UI, nunca o valor lixo do
+// list_accounts).
 // O force_sync das que responderam sem saldo vai para depois da resposta (`agendar`), e a releitura
 // só acontece na próxima carga. Se a própria leitura estoura ou cai, não há force_sync:
-// o provedor está lento, e a conta não está faltando.
+// o provedor está lento, e a conta não está faltando. No aviso de limite também não.
 async function buscarSaldosAoVivo(url: string, contas: ContaDaUrl[], agendar: Agendar): Promise<Map<string, SaldoConta>> {
-  const leituras = await Promise.all(contas.map(conta => buscarSaldoDaConta(url, conta)))
+  // Um prazo só: o pior caso da tela não cresce com o número de contas nem com a espera da vez.
+  const prazo = AbortSignal.timeout(TEMPO_LIMITE_BANCOS.saldo)
+  const leituras = await Promise.all(contas.map(async (conta, i) => {
+    // Estourado o prazo, a espera acaba e a leitura falha na hora, sem sair pedido.
+    if (i > 0) await esperar(i * INTERVALO_ENTRE_LEITURAS_DE_SALDO_MS, undefined, { signal: prazo }).catch(() => {})
+    return buscarSaldoDaConta(url, conta, prazo)
+  }))
 
   const faltando = leituras.flatMap(l => l.sessaoSemSaldo ? [{ id: l.id, sessionId: l.sessaoSemSaldo }] : [])
   if (faltando.length > 0) {

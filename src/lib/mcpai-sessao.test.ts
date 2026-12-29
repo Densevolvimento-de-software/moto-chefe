@@ -211,6 +211,30 @@ function encurtarPrazoDoSaldo(t: TestContext) {
   t.mock.method(AbortSignal, 'timeout', (ms: number) => original(ms === 15_000 ? PRAZO_CURTO_MS : ms))
 }
 
+/** O prazo do saldo dispara quando o teste mandar; os outros limites seguem os de verdade. */
+function prazoDoSaldoNaMao(t: TestContext) {
+  const original = AbortSignal.timeout.bind(AbortSignal)
+  const controle = new AbortController()
+  const pedidos = t.mock.method(AbortSignal, 'timeout', (ms: number) => ms === 15_000 ? controle.signal : original(ms))
+  return {
+    estourar: () => controle.abort(new DOMException('prazo do teste', 'TimeoutError')),
+    criados: () => pedidos.mock.calls.filter(c => c.arguments[0] === 15_000).length,
+  }
+}
+
+/** Deixa andar tudo o que não depende do relógio. */
+const assentar = () => new Promise<void>(resolve => setImmediate(resolve))
+/** A vez de cada conta chega por um relógio falso: o espaçamento entre elas não soma tempo à suíte. */
+async function semEsperarAVez<T>(t: TestContext, ler: () => Promise<T>): Promise<T> {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const leitura = ler()
+  for (let vez = 0; vez < 5; vez++) {
+    await assentar()
+    t.mock.timers.tick(500)
+  }
+  return leitura
+}
+
 const instalar = (cenario: CenarioMcpai) => { instalado = instalarMcpaiFalso(cenario) }
 async function lerSaldos() {
   const tarefas: (() => Promise<void>)[] = []
@@ -228,7 +252,7 @@ async function rodar(tarefas: (() => Promise<void>)[]) {
 test('bancos: a conta cujo saldo não responde fica indisponível sozinha, sem force_sync', async t => {
   encurtarPrazoDoSaldo(t)
   instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoNaoResponde: [DUAS.id] })
-  const { saldos, tarefas, feitas } = await lerSaldos()
+  const { saldos, tarefas, feitas } = await semEsperarAVez(t, lerSaldos)
   assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
   await rodar(tarefas)
   assert.deepEqual(feitas('openfinance_force_sync'), [])
@@ -239,16 +263,16 @@ for (const [caso, falha, forcadas] of [
   ['erro JSON-RPC', { recusa: 'limite diário' }, [[DUAS.id]]],
   ['resposta sem SSE', 'sem-sse', []],
 ] as const) {
-  test(`bancos: saldo de uma conta com ${caso} não afeta as outras`, async () => {
+  test(`bancos: saldo de uma conta com ${caso} não afeta as outras`, async t => {
     instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoFalha: { [DUAS.id]: falha } })
-    const { saldos, tarefas, feitas } = await lerSaldos()
+    const { saldos, tarefas, feitas } = await semEsperarAVez(t, lerSaldos)
     assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
     await rodar(tarefas)
     assert.deepEqual(feitas('openfinance_force_sync').map(c => c.contaIds), forcadas)
   })
 }
 
-test('bancos: a sessão de uma conta que não abre não afeta as outras, e ela não ganha force_sync', async () => {
+test('bancos: a sessão de uma conta que não abre não afeta as outras, e ela não ganha force_sync', async t => {
   instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS })
   const doFalso = globalThis.fetch
   let aberturas = 0
@@ -258,24 +282,24 @@ test('bancos: a sessão de uma conta que não abre não afeta as outras, e ela n
     if (corpo.method === 'initialize' && ++aberturas === 3) return json({ jsonrpc: '2.0', id: corpo.id, error: { message: 'sessões demais' } })
     return doFalso(alvo, req)
   }) as typeof fetch
-  const { saldos, tarefas } = await lerSaldos()
+  const { saldos, tarefas } = await semEsperarAVez(t, lerSaldos)
   assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
   assert.equal(tarefas.length, 0)
 })
 
-test('bancos: resposta com o account_id de outra conta não vira saldo de nenhuma das duas', async () => {
+test('bancos: resposta com o account_id de outra conta não vira saldo de nenhuma das duas', async t => {
   instalar({
     contas: { BANK: [DUAS, UMA, TRES] },
     saldos: [saldoDe(UMA.id, '101.11'), saldoDe(TRES.id, '303.33')],
     saldoTrocado: { [UMA.id]: saldoDe(DUAS.id, '999.99') },
   })
-  const { saldos } = await lerSaldos()
+  const { saldos } = await semEsperarAVez(t, lerSaldos)
   assert.deepEqual(saldos, { [UMA.id]: null, [DUAS.id]: null, [TRES.id]: '303.33' })
 })
 
-test('bancos: cada saldo é pedido numa sessão própria, com um id por chamada', async () => {
+test('bancos: cada saldo é pedido numa sessão própria, com um id por chamada', async t => {
   instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS })
-  const { feitas, chamadas } = await lerSaldos()
+  const { feitas, chamadas } = await semEsperarAVez(t, lerSaldos)
   const pedidos = feitas('openfinance_get_account_balance')
   assert.deepEqual(pedidos.map(c => c.contaIds).sort(), [[UMA.id], [DUAS.id], [TRES.id]])
   const sessoes = pedidos.map(c => c.sessao)
@@ -284,9 +308,9 @@ test('bancos: cada saldo é pedido numa sessão própria, com um id por chamada'
   assert.ok(sessoes.every(s => abertas.includes(s)))
 })
 
-test('bancos: a conta que respondeu sem saldo ganha force_sync só dela, na sessão dela e depois da resposta', async () => {
+test('bancos: a conta que respondeu sem saldo ganha force_sync só dela, na sessão dela e depois da resposta', async t => {
   instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: [SALDOS[0], SALDOS[2]] })
-  const { tarefas, feitas } = await lerSaldos()
+  const { tarefas, feitas } = await semEsperarAVez(t, lerSaldos)
   assert.deepEqual(feitas('openfinance_force_sync'), [])
   await rodar(tarefas)
   const forcadas = feitas('openfinance_force_sync')
@@ -319,7 +343,7 @@ test('bancos: o log diz o banco que ficou sem saldo e por quê, sem URL, id, nú
     saldoNaoResponde: [DUAS.id],
     saldoFalha: { [TRES.id]: { recusa: `token ${URL_SEGREDO} recusado` } },
   })
-  await lerSaldos()
+  await semEsperarAVez(t, lerSaldos)
   const linhas = linhasDoLog(log)
   assert.deepEqual(linhas.filter(l => l.includes('etapa=saldo_conta')).map(l => l.replace(/ms=\d+/, 'ms=N')).sort(), [
     '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 2 ms=N motivo=TimeoutError',
@@ -330,6 +354,77 @@ test('bancos: o log diz o banco que ficou sem saldo e por quê, sem URL, id, nú
   for (const proibido of [URL_SEGREDO, 'id-conta', '70702-2', '70703-3', '00098765', 'Agência', '101.11', CNPJ]) {
     assert.ok(!tudo.includes(proibido), proibido)
   }
+})
+
+test('bancos: cada conta começa meio segundo depois da anterior, e a travada não segura o início nem o saldo das seguintes', { timeout: 5_000 }, async t => {
+  const prazo = prazoDoSaldoNaMao(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoNaoResponde: [UMA.id] })
+  const leitura = lerSaldos()
+  const pedidas = () => instalado?.chamadas.filter(c => c.ferramenta === 'openfinance_get_account_balance').flatMap(c => c.contaIds)
+  const passar = async (ms: number) => { t.mock.timers.tick(ms); await assentar() }
+  await passar(0)
+  assert.deepEqual(pedidas(), [UMA.id])
+  await passar(499)
+  assert.deepEqual(pedidas(), [UMA.id])
+  await passar(1)
+  assert.deepEqual(pedidas(), [UMA.id, DUAS.id])
+  await passar(500)
+  assert.deepEqual(pedidas(), [UMA.id, DUAS.id, TRES.id])
+  // Só agora o prazo acaba: a 2ª e a 3ª já têm o saldo delas, com a 1ª ainda presa.
+  prazo.estourar()
+  const { saldos } = await leitura
+  assert.deepEqual(saldos, { [UMA.id]: null, [DUAS.id]: '202.22', [TRES.id]: '303.33' })
+})
+
+test('bancos: o prazo do saldo é um só: quando acaba, a conta que ainda esperava a vez sai sem ser pedida', { timeout: 5_000 }, async t => {
+  const prazo = prazoDoSaldoNaMao(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoNaoResponde: [UMA.id] })
+  const leitura = lerSaldos()
+  await assentar()
+  prazo.estourar()
+  const { saldos, tarefas, feitas } = await leitura
+  assert.deepEqual(saldos, { [UMA.id]: null, [DUAS.id]: null, [TRES.id]: null })
+  assert.deepEqual(feitas('openfinance_get_account_balance').map(c => c.contaIds), [[UMA.id]])
+  assert.equal(tarefas.length, 0)
+  assert.equal(prazo.criados(), 1)
+})
+
+// O aviso de limite do mcp.ai não tem formato documentado: cada caso é um jeito possível de ele chegar.
+for (const [caso, falha] of [
+  ['no conteúdo', { texto: JSON.stringify({ results: [], errors: [{ message: 'Rate Limit exceeded, retry in 2s' }] }) }],
+  ['em texto solto no lugar do JSON', { texto: 'Error 429: too many requests, retry in 2s' }],
+  ['no erro JSON-RPC', { recusa: `429 em ${URL_SEGREDO}, retry in 2s` }],
+] as const) {
+  test(`bancos: aviso de limite ${caso} dá motivo=limite, sem force_sync, sem nova tentativa e sem a mensagem no log`, async t => {
+    const log = t.mock.method(console, 'log', () => {})
+    instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoFalha: { [DUAS.id]: falha } })
+    const { saldos, tarefas, feitas } = await semEsperarAVez(t, lerSaldos)
+    assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
+    await rodar(tarefas)
+    assert.deepEqual(feitas('openfinance_force_sync'), [])
+    assert.equal(feitas('openfinance_get_account_balance').length, 3)
+    const linhas = linhasDoLog(log)
+    assert.deepEqual(linhas.filter(l => l.includes('etapa=saldo_conta')).map(l => l.replace(/ms=\d+/, 'ms=N')), [
+      '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 2 ms=N motivo=limite',
+    ])
+    for (const proibido of ['retry in', URL_SEGREDO]) assert.ok(!linhas.join('\n').includes(proibido), proibido)
+  })
+}
+
+test('bancos: saldo legível vale mesmo com aviso de limite na mesma resposta', async () => {
+  const texto = JSON.stringify({ results: [saldoDe(UMA.id, '101.11')], warning: '429 rate limit' })
+  instalar({ contas: { BANK: [UMA] }, saldoFalha: { [UMA.id]: { texto } } })
+  const { saldos } = await lerSaldos()
+  assert.deepEqual(saldos, { [UMA.id]: '101.11' })
+})
+
+test('bancos: número que só contém 429 não é aviso de limite, e a conta sem saldo segue ganhando force_sync', async () => {
+  instalar({ contas: { BANK: [UMA] }, saldoFalha: { [UMA.id]: { texto: JSON.stringify({ results: [], requestId: 'req-14290' }) } } })
+  const { tarefas, feitas } = await lerSaldos()
+  await rodar(tarefas)
+  assert.deepEqual(feitas('openfinance_force_sync').map(c => c.contaIds), [[UMA.id]])
 })
 
 test('resposta sem a linha data numa ferramenta: o log diz qual ferramenta foi chamada', async t => {
