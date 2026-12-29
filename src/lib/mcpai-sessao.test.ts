@@ -1,8 +1,9 @@
 // Saldos e cartões abrem a sessão e listam as contas pelo mesmo caminho do PIX e das Despesas. Aqui, só a fronteira
 // de fora (fetch e credencial) é falsa: prova a frase de cada recusa da sessão e o tipo de conta que cada leitor pede.
-import { afterEach, before, mock, test } from 'node:test'
+import { afterEach, before, mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { instalarMcpaiFalso } from '../test/mcpai-falso'
+import { setTimeout as esperar } from 'node:timers/promises'
+import { instalarMcpaiFalso, type CenarioMcpai } from '../test/mcpai-falso'
 
 const CNPJ = '00000000000191'
 const GRUPO = { id: 'grupo-falso', cnpjs: [{ cnpj: CNPJ, ativo: true }] }
@@ -159,7 +160,7 @@ function linhasDoLog(log: ReturnType<typeof mock.method<Console, 'log'>>): strin
 }
 
 test('bancos: o log segue a ordem de hoje e leva origem=bancos em cada etapa', async () => {
-  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO] } })
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO] }, saldos: [{ account_id: 'conta-1', balance: { balance: '10.00' } }] })
   const log = mock.method(console, 'log', () => {})
   try {
     await bancos()
@@ -194,4 +195,150 @@ test('bancos: lista com o texto null devolve a mesma mensagem de hoje, e o log l
   } finally {
     log.mock.restore()
   }
+})
+
+// Saldo conta por conta (#1098): uma conta que não responde ou falha não derruba as outras.
+const corrente = (n: number) => ({ id: `id-conta-${n}`, item_id: `item-${n}`, bank: `Banco ${n}`, subtype: 'CHECKING_ACCOUNT', number: `7070${n}-${n}`, taxNumber: CNPJ, name: 'conta' })
+const [UMA, DUAS, TRES] = [corrente(1), corrente(2), corrente(3)]
+const saldoDe = (id: string, valor: string) => ({ account_id: id, balance: { balance: valor } })
+const SALDOS = [saldoDe(UMA.id, '101.11'), saldoDe(DUAS.id, '202.22'), saldoDe(TRES.id, '303.33')]
+const SO_A_DUAS_SEM_SALDO = { [UMA.id]: '101.11', [DUAS.id]: null, [TRES.id]: '303.33' }
+
+const PRAZO_CURTO_MS = 200
+/** Encolhe só o limite de 15 s do saldo, para o teste não gastar tempo de verdade; os outros limites seguem. */
+function encurtarPrazoDoSaldo(t: TestContext) {
+  const original = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => original(ms === 15_000 ? PRAZO_CURTO_MS : ms))
+}
+
+const instalar = (cenario: CenarioMcpai) => { instalado = instalarMcpaiFalso(cenario) }
+async function lerSaldos() {
+  const tarefas: (() => Promise<void>)[] = []
+  const r = await mcpai.buscarSaldosBancarios(GRUPO, tarefa => { tarefas.push(tarefa) })
+  if (!r.ok) assert.fail(r.erro)
+  const saldos = Object.fromEntries(r.contas.map(c => [c.id, c.saldo?.valor ?? null]))
+  const chamadas = instalado?.chamadas ?? []
+  const feitas = (ferramenta: string) => chamadas.filter(c => c.ferramenta === ferramenta)
+  return { saldos, tarefas, chamadas, feitas }
+}
+async function rodar(tarefas: (() => Promise<void>)[]) {
+  for (const tarefa of tarefas) await tarefa()
+}
+
+test('bancos: a conta cujo saldo não responde fica indisponível sozinha, sem force_sync', async t => {
+  encurtarPrazoDoSaldo(t)
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoNaoResponde: [DUAS.id] })
+  const { saldos, tarefas, feitas } = await lerSaldos()
+  assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
+  await rodar(tarefas)
+  assert.deepEqual(feitas('openfinance_force_sync'), [])
+})
+
+// Erro JSON-RPC é "respondeu sem saldo" e ganha force_sync; resposta sem a linha `data:` é exceção e não ganha.
+for (const [caso, falha, forcadas] of [
+  ['erro JSON-RPC', { recusa: 'limite diário' }, [[DUAS.id]]],
+  ['resposta sem SSE', 'sem-sse', []],
+] as const) {
+  test(`bancos: saldo de uma conta com ${caso} não afeta as outras`, async () => {
+    instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS, saldoFalha: { [DUAS.id]: falha } })
+    const { saldos, tarefas, feitas } = await lerSaldos()
+    assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
+    await rodar(tarefas)
+    assert.deepEqual(feitas('openfinance_force_sync').map(c => c.contaIds), forcadas)
+  })
+}
+
+test('bancos: a sessão de uma conta que não abre não afeta as outras, e ela não ganha force_sync', async () => {
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS })
+  const doFalso = globalThis.fetch
+  let aberturas = 0
+  globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
+    const corpo = JSON.parse(String(req?.body ?? '{}')) as { id: number; method: string }
+    // A 1ª abertura é a da lista; depois vem uma por conta, na ordem das contas.
+    if (corpo.method === 'initialize' && ++aberturas === 3) return json({ jsonrpc: '2.0', id: corpo.id, error: { message: 'sessões demais' } })
+    return doFalso(alvo, req)
+  }) as typeof fetch
+  const { saldos, tarefas } = await lerSaldos()
+  assert.deepEqual(saldos, SO_A_DUAS_SEM_SALDO)
+  assert.equal(tarefas.length, 0)
+})
+
+test('bancos: resposta com o account_id de outra conta não vira saldo de nenhuma das duas', async () => {
+  instalar({
+    contas: { BANK: [DUAS, UMA, TRES] },
+    saldos: [saldoDe(UMA.id, '101.11'), saldoDe(TRES.id, '303.33')],
+    saldoTrocado: { [UMA.id]: saldoDe(DUAS.id, '999.99') },
+  })
+  const { saldos } = await lerSaldos()
+  assert.deepEqual(saldos, { [UMA.id]: null, [DUAS.id]: null, [TRES.id]: '303.33' })
+})
+
+test('bancos: cada saldo é pedido numa sessão própria, com um id por chamada', async () => {
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: SALDOS })
+  const { feitas, chamadas } = await lerSaldos()
+  const pedidos = feitas('openfinance_get_account_balance')
+  assert.deepEqual(pedidos.map(c => c.contaIds).sort(), [[UMA.id], [DUAS.id], [TRES.id]])
+  const sessoes = pedidos.map(c => c.sessao)
+  assert.equal(new Set(sessoes).size, 3)
+  const abertas = chamadas.filter(c => c.metodo === 'initialize').map(c => c.sessao)
+  assert.ok(sessoes.every(s => abertas.includes(s)))
+})
+
+test('bancos: a conta que respondeu sem saldo ganha force_sync só dela, na sessão dela e depois da resposta', async () => {
+  instalar({ contas: { BANK: [UMA, DUAS, TRES] }, saldos: [SALDOS[0], SALDOS[2]] })
+  const { tarefas, feitas } = await lerSaldos()
+  assert.deepEqual(feitas('openfinance_force_sync'), [])
+  await rodar(tarefas)
+  const forcadas = feitas('openfinance_force_sync')
+  assert.deepEqual(forcadas.map(c => c.contaIds), [[DUAS.id]])
+  const sessaoDoSaldo = (id: string) => feitas('openfinance_get_account_balance').find(c => c.contaIds?.includes(id))?.sessao
+  assert.equal(forcadas[0].sessao, sessaoDoSaldo(DUAS.id))
+  assert.notEqual(forcadas[0].sessao, sessaoDoSaldo(UMA.id))
+})
+
+test('bancos: abrir a sessão da conta e ler o saldo dividem um prazo só', async t => {
+  encurtarPrazoDoSaldo(t)
+  instalar({ contas: { BANK: [UMA] }, saldos: SALDOS })
+  const doFalso = globalThis.fetch
+  // Cada chamada leva 60% do prazo: uma cabe, abrir a sessão e ler o saldo juntas não.
+  globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
+    await esperar(PRAZO_CURTO_MS * 0.6, undefined, { signal: req?.signal ?? undefined })
+    return doFalso(alvo, req)
+  }) as typeof fetch
+  const { saldos } = await lerSaldos()
+  assert.deepEqual(saldos, { [UMA.id]: null })
+})
+
+test('bancos: o log diz o banco que ficou sem saldo e por quê, sem URL, id, número, valor nem mensagem do mcp.ai', async t => {
+  encurtarPrazoDoSaldo(t)
+  const log = t.mock.method(console, 'log', () => {})
+  const semNome = { ...corrente(4), bank: null, name: null, marketingName: 'Agência: 0001 | Conta: 00098765-4', number: '00098765-4' }
+  instalar({
+    contas: { BANK: [UMA, DUAS, TRES, semNome] },
+    saldos: SALDOS,
+    saldoNaoResponde: [DUAS.id],
+    saldoFalha: { [TRES.id]: { recusa: `token ${URL_SEGREDO} recusado` } },
+  })
+  await lerSaldos()
+  const linhas = linhasDoLog(log)
+  assert.deepEqual(linhas.filter(l => l.includes('etapa=saldo_conta')).map(l => l.replace(/ms=\d+/, 'ms=N')).sort(), [
+    '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 2 ms=N motivo=TimeoutError',
+    '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco 3 ms=N motivo=recusa',
+    '[mcpai-tempo] origem=bancos etapa=saldo_conta banco=Banco não informado ms=N motivo=sem_saldo',
+  ])
+  const tudo = linhas.join('\n')
+  for (const proibido of [URL_SEGREDO, 'id-conta', '70702-2', '70703-3', '00098765', 'Agência', '101.11', CNPJ]) {
+    assert.ok(!tudo.includes(proibido), proibido)
+  }
+})
+
+test('resposta sem a linha data: o log registra status, content-type e tamanho, sem o corpo, e a mensagem é a mesma', async t => {
+  const corpo = `<html>Bad gateway ${URL_SEGREDO}</html>`
+  globalThis.fetch = (async () => new Response(corpo, { status: 502, headers: { 'content-type': 'text/html; charset=utf-8' } })) as typeof fetch
+  const log = t.mock.method(console, 'log', () => {})
+  assert.deepEqual(await bancos(), { ok: false, erro: 'Resposta do mcp.ai sem payload SSE' })
+  const linhas = linhasDoLog(log)
+  assert.ok(linhas.includes(`[mcpai-tempo] etapa=sem_sse status=502 content_type=text/html bytes=${corpo.length}`), linhas.join('\n'))
+  assert.ok(!linhas.join('\n').includes(URL_SEGREDO))
+  assert.ok(!linhas.join('\n').includes('Bad gateway'))
 })

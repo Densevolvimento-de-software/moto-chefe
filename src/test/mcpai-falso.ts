@@ -13,6 +13,12 @@ export type CenarioMcpai = {
   lista?: { BANK?: RespostaLista; CREDIT?: RespostaLista }
   /** Não responde até o AbortSignal do chamador disparar (o tempo limite dele). */
   demora?: 'initialize' | 'lista' | 'saldo'
+  /** Contas cujo saldo não responde: o pedido que leva qualquer uma delas fica preso até o sinal de cancelamento. */
+  saldoNaoResponde?: string[]
+  /** Contas cujo saldo falha: o pedido que leva qualquer uma delas volta com erro JSON-RPC ou sem a linha `data:`. */
+  saldoFalha?: Record<string, { recusa: string } | 'sem-sse'>
+  /** Contas cujo saldo volta trocado: pedida a conta da chave, vem a entrada dada (com o `account_id` dela). */
+  saldoTrocado?: Record<string, NonNullable<CenarioMcpai['saldos']>[number]>
   /** Faturas e lançamentos dos cartões (openfinance_list_credit_card_bills e list_transactions). */
   cartoes?: { faturas?: unknown[]; lancamentos?: unknown[] }
   /** Extrato por conta (list_transactions); a conta que não está aqui cai nos lançamentos de `cartoes`. */
@@ -23,8 +29,8 @@ export type CenarioMcpai = {
   extratoCai?: string[]
 }
 
-/** `from`: o início do período pedido no extrato (list_transactions), como o sync o mandou. */
-export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string; url: string; contaIds?: string[]; from?: string }
+/** `from`: o início do período pedido no extrato (list_transactions), como o sync o mandou. `sessao`: no initialize, a que o falso dá ao abrir; nos outros, a do cabeçalho do pedido. */
+export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string; url: string; contaIds?: string[]; from?: string; sessao?: string }
 
 const sse = (corpo: unknown, sessao?: string) => new Response(
   `event: message\ndata: ${JSON.stringify(corpo)}\n\n`,
@@ -46,6 +52,7 @@ function naoResponde(req?: RequestInit): Promise<Response> {
 export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: ChamadaMcpai[]; restaurar(): void } {
   const original = globalThis.fetch
   const chamadas: ChamadaMcpai[] = []
+  let sessoes = 0
 
   globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
     const corpo = JSON.parse(String(req?.body ?? '{}')) as {
@@ -56,12 +63,13 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
     const ferramenta = corpo.params?.name
     const argumentos = corpo.params?.arguments
     const contaIds = argumentos?.account_ids ?? (argumentos?.account_id ? [argumentos.account_id] : undefined)
-    chamadas.push({ metodo: corpo.method, ferramenta, tipo: argumentos?.type, url: String(alvo), contaIds, ...(argumentos?.from ? { from: argumentos.from } : {}) })
+    const sessao = corpo.method === 'initialize' ? `s${++sessoes}` : new Headers(req?.headers).get('mcp-session-id') ?? undefined
+    chamadas.push({ metodo: corpo.method, ferramenta, tipo: argumentos?.type, url: String(alvo), contaIds, sessao, ...(argumentos?.from ? { from: argumentos.from } : {}) })
 
     if (corpo.method === 'initialize') {
       if (cenario.demora === 'initialize') return naoResponde(req)
       const init = cenario.initialize ?? 'ok'
-      if (init === 'ok') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} }, 's1')
+      if (init === 'ok') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} }, sessao)
       if (init === 'sem-sessao') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} })
       if ('recusa' in init) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: init.recusa } })
       return semSse('erro do servidor', init.http)
@@ -86,7 +94,12 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
     if (ferramenta === 'openfinance_get_account_balance') {
       if (cenario.demora === 'saldo') return naoResponde(req)
       const ids = corpo.params?.arguments?.account_ids ?? []
-      return resultado(corpo.id, { results: (cenario.saldos ?? []).filter(s => ids.includes(s.account_id)) })
+      if (ids.some(id => cenario.saldoNaoResponde?.includes(id))) return naoResponde(req)
+      const falha = ids.map(id => cenario.saldoFalha?.[id]).find(f => f !== undefined)
+      if (falha === 'sem-sse') return semSse('sem linha de dados')
+      if (falha) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: falha.recusa } })
+      const proprias = (cenario.saldos ?? []).filter(s => ids.includes(s.account_id) && !cenario.saldoTrocado?.[s.account_id])
+      return resultado(corpo.id, { results: [...proprias, ...ids.flatMap(id => cenario.saldoTrocado?.[id] ?? [])] })
     }
 
     if (ferramenta === 'openfinance_list_credit_card_bills') return resultado(corpo.id, { results: cenario.cartoes?.faturas ?? [] })

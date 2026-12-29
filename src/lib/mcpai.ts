@@ -90,7 +90,8 @@ function logTempo(campos: Record<string, string | number | boolean>) {
 
 // Tempos limite só da tela Bancos (#586): sem eles, uma chamada presa travava a página inteira.
 // Medidas do [mcpai-tempo] em 05/12: initialize ~0,2 s, list_accounts ~1,8 s, force_sync até ~48 s.
-// get_account_balance ainda não tem medida, então 15 s é folga. O force_sync roda depois da resposta,
+// `saldo` é o prazo de UMA conta, do initialize da sessão dela até a resposta do get_account_balance
+// (medido em 29/12: 1 a 1,5 s por conta, então 15 s é folga). O force_sync roda depois da resposta,
 // então não entra no tempo da tela; o limite dele cobre o maior tempo visto.
 const TEMPO_LIMITE_BANCOS = {
   initialize: 5_000,
@@ -99,28 +100,36 @@ const TEMPO_LIMITE_BANCOS = {
   forcarSync: 50_000,
 } as const
 
-function parseSse(texto: string): RespostaMcp['json'] {
+function parseSse(res: Response, texto: string): RespostaMcp['json'] {
   const linha = texto.split('\n').find(l => l.startsWith('data:'))
-  if (!linha) throw new Error('Resposta do mcp.ai sem payload SSE')
+  if (!linha) {
+    // Sem o corpo nem a URL, que é a credencial: só o bastante para saber que tipo de resposta veio.
+    const tipo = res.headers.get('content-type')?.split(';')[0] ?? 'ausente'
+    logTempo({ etapa: 'sem_sse', status: res.status, content_type: tipo, bytes: texto.length })
+    throw new Error('Resposta do mcp.ai sem payload SSE')
+  }
   return JSON.parse(linha.slice('data:'.length).trim())
 }
+
+/** Número: o limite desta chamada. AbortSignal: um prazo que mais de uma chamada divide. */
+type Prazo = number | AbortSignal
 
 // A URL vem de fora, resolvida uma vez por operação a partir do id do grupo
 // (`credencialMcpPeloGrupoId`, em mcpai-credencial.ts). Antes era lida da env aqui
 // dentro: com uma conta do mcp.ai por empresa, deixar a origem da credencial
 // escondida no fundo do módulo faria toda chamada falar com a conta do primeiro
 // lojista, independentemente de qual grupo a tela está mostrando.
-async function chamarMcp(url: string, sessionId: string | null, body: Record<string, unknown>, tempoLimiteMs?: number): Promise<RespostaMcp> {
+async function chamarMcp(url: string, sessionId: string | null, body: Record<string, unknown>, prazo?: Prazo): Promise<RespostaMcp> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json, text/event-stream',
   }
   if (sessionId) headers['Mcp-Session-Id'] = sessionId
 
-  const signal = tempoLimiteMs ? AbortSignal.timeout(tempoLimiteMs) : undefined
+  const signal = typeof prazo === 'number' ? AbortSignal.timeout(prazo) : prazo
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal })
   const texto = await res.text()
-  const json = parseSse(texto)
+  const json = parseSse(res, texto)
   return { json, sessionId: res.headers.get('mcp-session-id'), bytes: texto.length }
 }
 
@@ -130,7 +139,7 @@ type SessaoMcp = { ok: true; sessionId: string } | { ok: false; erro: string }
  * Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar.
  * A mensagem que o mcp.ai devolve pode trazer a própria URL (a credencial): ela não sai daqui.
  */
-async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<SessaoMcp> {
+async function abrirSessaoMcp(url: string, prazo?: Prazo): Promise<SessaoMcp> {
   const init = await chamarMcp(url, null, {
     jsonrpc: '2.0',
     id: 1,
@@ -140,7 +149,7 @@ async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<Sess
       capabilities: {},
       clientInfo: { name: 'moto-chefe', version: '1.0' },
     },
-  }, tempoLimiteMs)
+  }, prazo)
   if (init.json.error) return { ok: false, erro: 'Erro ao iniciar sessão com mcp.ai' }
   if (!init.sessionId) return { ok: false, erro: 'mcp.ai não retornou identificador de sessão' }
   return { ok: true, sessionId: init.sessionId }
@@ -251,50 +260,67 @@ function lerSaldo(r: BalanceDaConta): SaldoConta | null {
   return { valor, tempoReal: false, atualizadoEm: r.updatedAt }
 }
 
-// Busca o saldo ao vivo (openfinance_get_account_balance) — única fonte confiável
-// do saldo, numa chamada só. Contas que não vierem ficam de fora do Map
-// (→ saldo "indisponível" na UI, nunca o valor lixo do list_accounts).
-// O force_sync dessas contas vai para depois da resposta (`agendar`), e a releitura
-// só acontece na próxima carga. Se a própria leitura estoura, não há force_sync:
-// o provedor está lento, e a conta não está faltando.
-async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[], agendar: Agendar): Promise<Map<string, SaldoConta>> {
-  const saldos = new Map<string, SaldoConta>()
-  if (!sessionId || ids.length === 0) return saldos
+/** `sessaoSemSaldo`: a sessão em que o mcp.ai respondeu sem saldo legível, e onde vai o force_sync da conta. */
+type LeituraDeSaldo = { id: string; saldo: SaldoConta | null; sessaoSemSaldo?: string }
+
+async function buscarSaldoDaConta(url: string, conta: ContaDaUrl): Promise<LeituraDeSaldo> {
+  const t0 = agora()
+  const { id } = conta
+  const semSaldo = (motivo: string, sessaoSemSaldo?: string): LeituraDeSaldo => {
+    // O nome do rótulo por conta, sem o marketingName: em alguns bancos ele é a agência e a conta.
+    logTempo({ origem: 'bancos', etapa: 'saldo_conta', banco: rotuloPorConta(conta).banco, ms: decorrido(t0), motivo })
+    return { id, saldo: null, sessaoSemSaldo }
+  }
 
   try {
-    const chamada = await chamarMcp(url, sessionId, {
+    // Um prazo só para abrir a sessão e ler o saldo: assim o pior caso da tela não cresce.
+    const prazo = AbortSignal.timeout(TEMPO_LIMITE_BANCOS.saldo)
+    // Sessão própria: respostas simultâneas na mesma sessão chegam trocadas (ver buscarFaturasCartao).
+    const sessao = await abrirSessaoMcp(url, prazo)
+    if (!sessao.ok) return semSaldo('sessao')
+
+    const chamada = await chamarMcp(url, sessao.sessionId, {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
       params: {
         name: 'openfinance_get_account_balance',
-        arguments: { account_ids: ids },
+        arguments: { account_ids: [id] },
       },
-    }, TEMPO_LIMITE_BANCOS.saldo)
+    }, prazo)
+    if (chamada.json.error) return semSaldo('recusa', sessao.sessionId)
 
     const result = chamada.json.result as { content?: { text?: string }[] } | undefined
     const conteudo = result?.content?.[0]?.text
-    if (!chamada.json.error && conteudo) {
-      const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
-      for (const r of payload.results ?? []) {
-        const saldo = lerSaldo(r)
-        if (saldo) saldos.set(r.account_id, saldo)
-      }
-    }
-  } catch {
-    return saldos
+    const payload = conteudo ? JSON.parse(conteudo) as { results?: BalanceDaConta[] } : undefined
+    const daConta = payload?.results?.find(r => r.account_id === id)
+    const saldo = daConta ? lerSaldo(daConta) : null
+    return saldo ? { id, saldo } : semSaldo('sem_saldo', sessao.sessionId)
+  } catch (e) {
+    return semSaldo(e instanceof Error ? e.name : 'desconhecido')
   }
+}
 
-  const faltando = ids.filter(id => !saldos.has(id))
+// Busca o saldo ao vivo (openfinance_get_account_balance), única fonte confiável do saldo, uma conta
+// por chamada e em paralelo: pedidas juntas, o mcp.ai só responde quando todas terminam, e uma conta
+// travada deixava todas sem saldo (#1098). Conta sem saldo fica de fora do Map (→ saldo "indisponível"
+// na UI, nunca o valor lixo do list_accounts).
+// O force_sync das que responderam sem saldo vai para depois da resposta (`agendar`), e a releitura
+// só acontece na próxima carga. Se a própria leitura estoura ou cai, não há force_sync:
+// o provedor está lento, e a conta não está faltando.
+async function buscarSaldosAoVivo(url: string, contas: ContaDaUrl[], agendar: Agendar): Promise<Map<string, SaldoConta>> {
+  const leituras = await Promise.all(contas.map(conta => buscarSaldoDaConta(url, conta)))
+
+  const faltando = leituras.flatMap(l => l.sessaoSemSaldo ? [{ id: l.id, sessionId: l.sessaoSemSaldo }] : [])
   if (faltando.length > 0) {
     agendar(async () => {
       const tSync = agora()
-      await forcarSyncContas(url, sessionId, faltando)
+      await Promise.all(faltando.map(f => forcarSyncContas(url, f.sessionId, [f.id])))
       logTempo({ origem: 'bancos', etapa: 'force_sync', ms: decorrido(tSync), contas: faltando.length })
     })
   }
 
-  return saldos
+  return new Map(leituras.flatMap(l => l.saldo ? [[l.id, l.saldo] as const] : []))
 }
 
 
@@ -760,7 +786,6 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
       if (lista.motivo === 'sem_conteudo') return { ok: false, erro: 'Resposta inesperada do mcp.ai' }
       return { ok: false, erro: lista.erro }
     }
-    const { sessionId } = lista
 
     // Fluxo por conta: toda corrente da URL aparece, menos a que o MOVA esconde. Do grupo, no total; de qualquer outro titular (ou sem titular), à parte.
     const ocultas = await porConta?.ocultar(lista.contas) ?? new Set<string>()
@@ -778,7 +803,7 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
         : []
 
     const tSaldo = agora()
-    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, [...resultados, ...deOutroCnpj].map(r => r.id), agendar)
+    const saldosAoVivo = await buscarSaldosAoVivo(url, [...resultados, ...deOutroCnpj], agendar)
     logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length + deOutroCnpj.length, com_saldo: saldosAoVivo.size })
 
     const rotulo = (r: ContaDaUrl) => {
