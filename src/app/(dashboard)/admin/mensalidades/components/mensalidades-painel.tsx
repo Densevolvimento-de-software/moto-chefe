@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatarNumeroBR } from '@/lib/numero-br'
 import { plural } from '@/lib/texto'
+import { estaVencida } from '@/lib/mensalidade/regras'
 import { marcarIsentoAction, conferirPagamentoAction, type GrupoMensalidade } from '../actions'
 import { dataPuraBr } from '@/lib/data-venda'
 
@@ -26,7 +27,7 @@ type Situacao = keyof typeof SELOS
 const Selo = ({ s, texto = SELOS[s][1] }: { s: Situacao; texto?: string }) => <Badge variant="outline" className={SELOS[s][0]}>{texto}</Badge>
 
 const situacaoDaLoja = (g: GrupoMensalidade, l: Loja, hoje: string): Situacao =>
-  g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => m.vencimento < hoje) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : l.tem_ficha ? 'sem-valor' : 'sem-ficha'
+  g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => estaVencida(m.vencimento, hoje)) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : l.tem_ficha ? 'sem-valor' : 'sem-ficha'
 
 /** O cron só pede o link da cobrança de loja que paga, com ficha ligada, em grupo que cobra (`adesoesPendentes`, `lojasCobraveis`); a mensalidade também precisa de valor na ficha, a adesão não. */
 const cronTenta = (g: GrupoMensalidade, l: Loja, m: Loja['abertas'][number]) => l.paga && !g.isento && l.tem_ficha && (m.tipo === 'adesao' || !!l.valor_mensal)
@@ -67,7 +68,7 @@ export function MensalidadesPainel({ grupos, hoje }: { grupos: GrupoMensalidade[
   }
 
   const inadimplentes = grupos.filter(g => !g.isento)
-    .flatMap(g => g.lojas.filter(l => l.abertas.some(m => m.vencimento < hoje)).map(l => `${l.nome} (${g.nome})`))
+    .flatMap(g => g.lojas.filter(l => l.abertas.some(m => estaVencida(m.vencimento, hoje))).map(l => `${l.nome} (${g.nome})`))
 
   return (
     <div className="space-y-6">

@@ -58,6 +58,11 @@ export function prazoSemMulta(venc: string): string {
   return proximoDiaUtilBancario(venc)
 }
 
+/** Única regra de "vencida": passar do vencimento não basta, até o `prazoSemMulta` não há atraso. */
+export function estaVencida(venc: string, hoje: string): boolean {
+  return hoje > prazoSemMulta(venc)
+}
+
 /** Multa de 2% e juros de 1% ao mês (contrato 4.4), pro rata dia, contados a partir do `prazoSemMulta`. */
 export function acrescimoAtraso(valor: number, venc: string, hoje: string): number {
   const dias = diffDias(prazoSemMulta(venc), hoje)

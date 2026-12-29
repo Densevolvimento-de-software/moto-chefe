@@ -19,8 +19,8 @@ const BAIRRO_BLOQUEADA = loja('Loja Bairro', { vencimento: '2026-12-08', total: 
 const CENTRO_3_DIAS = loja('Loja Centro', { vencimento: '2026-12-11', total: 407.38 })
 
 /** As linhas da faixa: classes de cor e texto corrido (o "Pagar" é o link da linha). */
-function faixa(situacao: Partial<SituacaoMensalidade>, grupoAtivo = 'Grupo Norte') {
-  const html = renderToStaticMarkup(createElement(AvisoMensalidade, { situacao: { bloqueado: false, lojas: [], unico: false, outros: [], ...situacao }, grupoAtivo, hoje: HOJE }))
+function faixa(situacao: Partial<SituacaoMensalidade>, grupoAtivo = 'Grupo Norte', hoje = HOJE) {
+  const html = renderToStaticMarkup(createElement(AvisoMensalidade, { situacao: { bloqueado: false, lojas: [], unico: false, outros: [], ...situacao }, grupoAtivo, hoje }))
   return [...html.matchAll(/<div class="([^"]*)">(.*?)<\/div>/g)].map(m => ({
     cor: m[1].includes('bg-destructive/10') ? VERMELHA : m[1].includes('bg-warning/10') ? AMBAR : '?',
     texto: m[2].replace(/<[^>]+>/g, ''),
@@ -77,6 +77,26 @@ test('adesão aberta da loja nova: vermelha, com o valor sem multa e a frase de 
   assert.deepEqual(faixa({ lojas: [loja('Loja Bairro', { tipo: 'adesao', vencimento: '2026-12-14', total: 1500, bloqueada: true })] }), [
     { cor: VERMELHA, texto: 'Adesão do MOVA da loja Loja Bairro: R$ 1.500,00. A loja só acessa o sistema depois do pagamento.Pagar', pagar: ['Pagar -> /mensalidade'] },
   ])
+})
+
+test('vencimento em dia não útil: âmbar até o prazo sem multa e vermelha depois; o "venceu em" segue com a data do vencimento', () => {
+  // 25/12/2026 é feriado numa sexta: o prazo é a segunda, 28/12.
+  const em = (hoje: string) => faixa({ lojas: [loja('Loja Bairro', { vencimento: '2026-12-25' })] }, 'Grupo Norte', hoje).map(l => [l.cor, l.texto])
+  const frase = 'Mensalidade do MOVA da loja Loja Bairro: R$ 399,00, venceu em 25/12/2026.Pagar'
+  assert.deepEqual(em('2026-12-26'), [[AMBAR, frase]])
+  assert.deepEqual(em('2026-12-28'), [[AMBAR, frase]])
+  assert.deepEqual(em('2026-12-29'), [[VERMELHA, frase]])
+})
+
+test('vencimento em dia útil: âmbar no dia e vermelha no dia seguinte', () => {
+  const cor = (hoje: string) => faixa({ lojas: [CENTRO_3_DIAS] }, 'Grupo Norte', hoje).map(l => l.cor) // 11/12/2026, sexta
+  assert.deepEqual(cor('2026-12-11'), [AMBAR])
+  assert.deepEqual(cor('2026-12-12'), [VERMELHA])
+})
+
+test('adesão com vencimento em feriado continua vermelha', () => {
+  const adesao = loja('Loja Bairro', { tipo: 'adesao', vencimento: '2026-12-25', total: 1500, bloqueada: true })
+  assert.deepEqual(faixa({ lojas: [adesao] }, 'Grupo Norte', '2026-12-26').map(l => l.cor), [VERMELHA])
 })
 
 test('sem loja com cobrança em aberto nem outro grupo, a faixa não aparece', () => {

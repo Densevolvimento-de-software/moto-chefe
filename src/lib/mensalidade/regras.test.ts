@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, prazoSemMulta, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
+import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, prazoSemMulta, estaVencida, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
 import { usuarioDaRede } from '@/lib/grupos-liberados'
 import { usuarioComCargo } from '@/lib/usuario-com-cargo'
 
@@ -90,6 +90,15 @@ test('feriado móvel e último dia útil do ano adiam o prazo', () => {
     ['2028-12-29', '2029-01-02'], // último dia útil de 2028
   ]
   for (const [venc, prazo] of casos) assert.equal(prazoSemMulta(venc), prazo, venc)
+})
+
+test('vencida é a que passou do prazo sem multa, não a que passou do vencimento', () => {
+  // 25/12/2026 é feriado numa sexta: o prazo é a segunda, 28/12.
+  for (const hoje of ['2026-12-25', '2026-12-26', '2026-12-28']) assert.equal(estaVencida('2026-12-25', hoje), false, hoje)
+  assert.equal(estaVencida('2026-12-25', '2026-12-29'), true)
+  // Vencimento em dia útil: vencida já no dia seguinte.
+  assert.equal(estaVencida('2026-12-11', '2026-12-11'), false)
+  assert.equal(estaVencida('2026-12-11', '2026-12-12'), true)
 })
 
 test('adesão vencida em feriado segue sem multa nem juros', () => {
