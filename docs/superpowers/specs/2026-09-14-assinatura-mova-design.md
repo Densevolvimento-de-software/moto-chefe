@@ -131,7 +131,8 @@ sem linha em `mensalidade_config` não é isento.
 - **Ambiente:** a produção só aceita `live_mode` verdadeiro; o staging, só falso.
 - **Baixa só depois de consultar a API** (`GET /v1/payments/{id}`). A notificação não traz valor
   nem status; marcar como paga pelo corpo dela deixaria qualquer um declarar pagamento. A baixa
-  exige status `approved` e valor pago ≥ valor devido (`valor + acrescimo`). Pendente ou
+  exige status `approved` e valor pago ≥ o menor entre o gravado (`valor + acrescimo`) e a dívida no
+  dia de Brasília em que o pagamento foi criado (sem data de criação utilizável, o gravado). Pendente ou
   recusado não muda nada.
 - **Erros:** 4xx do Mercado Pago (pagamento inexistente) fica registrado e responde 200. Falha
   passageira responde 500 e apaga o registro, para o reenvio deles ser processado.
@@ -158,9 +159,10 @@ lojista, não um invasor; isto não é trava de segurança.
 - Os demais veem "Acesso suspenso" e "fale com o responsável da sua empresa".
 - Tem **Sair** e, sem bloqueio, **Voltar ao sistema**.
 
-**Link refeito com multa:** ao clicar em Pagar numa cobrança vencida, o link é recriado com o
-acréscimo do dia e a preferência antiga é encerrada no Mercado Pago. Se encerrar falhar, o webhook
-recusa a baixa do valor antigo, porque ele é menor que o devido.
+**Link refeito no valor do dia:** ao clicar em Pagar numa cobrança cujo acréscimo mudou, o link é
+recriado no valor do dia, que pode subir (multa e juros) ou voltar ao original, e a preferência antiga
+é encerrada no Mercado Pago. Se encerrar falhar, o webhook recusa a baixa do valor antigo quando ele é
+menor que o devido pela regra da seção 7.
 
 ## 9. Admin: `/admin/mensalidades`
 
@@ -202,7 +204,7 @@ isentar ou voltar a cobrar é pela tela do admin.
 | Marcar como paga sem consultar a API | A consulta com o `data.id` é obrigatória |
 | Notificação repetida gera baixa dupla | `mp_notification_id` único e baixa só de mensalidade `aberta` |
 | Cron roda duas vezes e cobra duas vezes | Único em grupo e competência; e-mail do vencimento marcado antes de enviar |
-| Lojista paga o link antigo, sem multa | Preferência antiga encerrada; se falhar, valor menor que o devido não dá baixa |
+| Lojista paga o link antigo, sem multa | Preferência antiga encerrada; se falhar, pagamento criado depois do prazo com valor menor não dá baixa |
 | Lojista paga e o aviso não chega | "Conferir agora" na tela do admin |
 | Bloqueio derruba lojista em dia por falha | Fail-open, isenção e `admin_geral` sempre entra |
 | Bloqueado não consegue pagar | `/mensalidade` fica aberta; o link do e-mail também serve |
