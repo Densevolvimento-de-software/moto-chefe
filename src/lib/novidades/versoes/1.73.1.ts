@@ -5,8 +5,8 @@ const novidade: NovidadeDaVersao = {
   data: '2026-12-29',
   correcoes: [
     {
-      titulo: 'Mensalidade que vence em dia sem banco',
-      texto: 'Quando a mensalidade do MOVA vence em fim de semana, feriado nacional ou outro dia sem expediente bancário, você pode pagar até o próximo dia útil sem multa nem juros. A tela da mensalidade mostra essa data.',
+      titulo: 'Saldo das contas na tela Bancos',
+      texto: 'Quando um banco demorava a responder, todas as contas podiam ficar sem saldo e o total zerado. Agora só a conta que não respondeu fica indisponível, e as outras mostram o saldo e entram no total.',
     },
   ],
 }
