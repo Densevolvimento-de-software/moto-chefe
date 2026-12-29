@@ -9,8 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CardConta } from './components/card-conta'
 
-// Pior caso da busca na tela: soma de initialize, list_accounts e get_account_balance (TEMPO_LIMITE_BANCOS,
-// mcpai.ts), ~30 s. O force_sync das contas sem saldo roda depois da resposta, com o `after`.
+// Pior caso da busca na tela: soma de initialize, list_accounts e saldo (TEMPO_LIMITE_BANCOS, mcpai.ts),
+// ~30 s; as contas correm em paralelo. O force_sync das contas sem saldo roda depois da resposta, com o `after`.
 export const maxDuration = 300
 
 // Mesmas formas dos cards de BancosConteudo, para a tela não pular quando os saldos chegarem.
