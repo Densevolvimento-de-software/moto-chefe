@@ -98,8 +98,8 @@ export async function gerarCobrancas(agora: Date = new Date()): Promise<Resultad
         eq(mensalidades.lojaId, l.loja_id), eq(mensalidades.tipo, 'mensalidade'), eq(mensalidades.status, 'aberta'), isNull(mensalidades.linkPagamento),
       ))
       for (const m of semLink) {
-        // Cobrança que já nasce vencida (cron parado, 1ª rodada com atrasadas) leva
-        // multa e juros no link; senão o webhook aceitaria o valor base como pago.
+        // Cobrança que já nasce depois do prazo sem multa (cron parado, 1ª rodada com atrasadas)
+        // leva multa e juros no link; senão o webhook aceitaria o valor base como pago.
         const link = await gerarLink(m, l.loja_nome, l.email, hoje)
         // Outro caminho ("Pagar") gravou o link primeiro.
         if (!link.gravou) continue

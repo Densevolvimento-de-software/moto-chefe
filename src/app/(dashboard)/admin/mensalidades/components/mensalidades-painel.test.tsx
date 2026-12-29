@@ -48,9 +48,9 @@ const norte = (o: Partial<GrupoMensalidade> = {}, bairro: Partial<GrupoMensalida
 const sul = () => grupo('Grupo Sul', [loja('Loja Única', { abertas: [cobranca({ id: 'c-sul', vencimento: '2026-12-20', total: 399 })] }), loja('CD Sul', { tipo: 'cd', paga: false, valor_mensal: null })],
   { primeiro_acesso_em: '2026-11-03' })
 
-async function montar(grupos: GrupoMensalidade[]) {
+async function montar(grupos: GrupoMensalidade[], hoje = HOJE) {
   const { MensalidadesPainel } = await import('./mensalidades-painel')
-  const t = await montarDialogo(MensalidadesPainel, { grupos, hoje: HOJE })
+  const t = await montarDialogo(MensalidadesPainel, { grupos, hoje })
   montados.push(t.desmontar)
   return t
 }
@@ -133,6 +133,21 @@ test('a linha vermelha conta lojas, não grupos: duas lojas vencidas do mesmo gr
   assert.match(tela, /3 lojas com mensalidade vencida: Loja A \(Grupo Dois\), Loja B \(Grupo Dois\), Loja Bairro \(Grupo Norte\)/)
   assert.match(tela, /Grupo Dois2 lojas vencidas/)
 })
+
+// 25/12/2026 é feriado numa sexta (prazo sem multa na segunda, 28/12); 11/12/2026 é sexta útil.
+for (const [vencimento, hoje, vencida] of [
+  ['2026-12-25', '2026-12-26', false], ['2026-12-25', '2026-12-28', false], ['2026-12-25', '2026-12-29', true],
+  ['2026-12-11', '2026-12-11', false], ['2026-12-11', '2026-12-12', true],
+] as const) {
+  test(`vencimento ${vencimento} visto em ${hoje}: ${vencida ? 'loja vencida, na linha vermelha' : 'loja em aberto, fora da linha vermelha'}`, async () => {
+    const t = await montar([grupo('Grupo Prazo', [loja('Loja Bairro', { abertas: [cobranca({ vencimento, acrescimo: '0', total: 399 })] })])], hoje)
+    assert.equal(textoDaTela().includes('1 loja com mensalidade vencida: Loja Bairro (Grupo Prazo)'), vencida)
+    assert.match(textoDaTela(), vencida ? /Grupo Prazo1 loja vencida/ : /Grupo PrazoEm aberto/)
+    // Vencida já vem aberto; a vencer, recolhido.
+    if (!vencida) await t.act(async () => clicar(chevron('Grupo Prazo')))
+    assert.match(textoDaTela(), vencida ? /Loja BairroVencida/ : /Loja BairroEm aberto/)
+  })
+}
 
 test('grupo sem 1º acesso e grupo sem loja: "ainda sem 1º acesso", "Sem 1º acesso" e "0 lojas pagantes"', async () => {
   const semValor = { valor_mensal: null, tem_ficha: true }

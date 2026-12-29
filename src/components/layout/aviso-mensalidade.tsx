@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { formatarNumeroBR } from '@/lib/numero-br'
 import type { LojaEmAberto, SituacaoMensalidade } from '@/lib/mensalidade/bloqueio'
+import { estaVencida } from '@/lib/mensalidade/regras'
 import { dataPuraBr } from '@/lib/data-venda'
 
 /** A frase da loja: a de hoje, com o grupo, no grupo de uma loja só; nos demais, a loja, a adesão ou "Loja bloqueada." (variante A, 14/12/2026). */
@@ -15,7 +16,7 @@ function Frase({ loja, unico, grupoAtivo, hoje }: { loja: LojaEmAberto; unico: b
 /**
  * Faixa no topo para o sócio: uma linha por loja do grupo ativo com cobrança em aberto, cada uma com o "Pagar" para a /mensalidade,
  * e, embaixo, os outros grupos da empresa com mensalidade ou adesão em aberto (variante B escolhida em 19/10/2026). Vermelha se
- * venceu ou se é adesão (bloqueia na hora); âmbar se ainda vai vencer.
+ * `estaVencida` ou se é adesão (bloqueia na hora); âmbar até o prazo sem multa.
  */
 export function AvisoMensalidade({ situacao, grupoAtivo, hoje }: { situacao: SituacaoMensalidade; grupoAtivo: string; hoje: string }) {
   const { lojas, unico, outros } = situacao
@@ -23,7 +24,7 @@ export function AvisoMensalidade({ situacao, grupoAtivo, hoje }: { situacao: Sit
   return (
     <>
       {lojas.map(loja => (
-        <div key={loja.lojaId} className={`border-b px-4 py-2 text-sm flex flex-wrap items-center justify-between gap-2 ${loja.tipo === 'adesao' || loja.vencimento < hoje ? 'bg-destructive/10 text-destructive' : 'bg-warning/10 text-warning'}`}>
+        <div key={loja.lojaId} className={`border-b px-4 py-2 text-sm flex flex-wrap items-center justify-between gap-2 ${loja.tipo === 'adesao' || estaVencida(loja.vencimento, hoje) ? 'bg-destructive/10 text-destructive' : 'bg-warning/10 text-warning'}`}>
           <span><Frase loja={loja} unico={unico} grupoAtivo={grupoAtivo} hoje={hoje} /></span>
           <Link href="/mensalidade" className="font-medium underline">Pagar</Link>
         </div>
