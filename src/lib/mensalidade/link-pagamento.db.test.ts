@@ -18,7 +18,7 @@ const P = 'MEN773'
 let usuarioDaSessao: Record<string, unknown> = {}
 let preferenciasCriadas: string[] = []
 let titulosCriados: string[] = []
-let valoresPedidos: number[] = []
+let pedidos: { valor: number; dia: string }[] = []
 let linksEncerrados: string[] = []
 let grupoDoCookie: string | undefined
 let emailsEnviados: { para: string; assunto: string }[] = []
@@ -27,8 +27,8 @@ const mocks = [
   mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } }),
   mock.module('@/lib/mercadopago/cliente', {
     namedExports: {
-      criarPreferencia: async (p: { mensalidadeId: string; titulo: string; valor: number }) => {
-        valoresPedidos = [...valoresPedidos, p.valor]
+      criarPreferencia: async (p: { mensalidadeId: string; titulo: string; valor: number; dia: string }) => {
+        pedidos = [...pedidos, { valor: p.valor, dia: p.dia }]
         preferenciasCriadas = [...preferenciasCriadas, p.mensalidadeId]
         titulosCriados = [...titulosCriados, p.titulo]
         return { id: `pref-${P}`, init_point: `https://mp.teste/${P}` }
@@ -79,7 +79,7 @@ before(async () => {
   }
 })
 
-beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; valoresPedidos = []; linksEncerrados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
+beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; pedidos = []; linksEncerrados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
 
 after(async () => {
   const grupoIds = [semente.a?.grupoId, semente.b?.grupoId].filter((id): id is string => !!id)
@@ -229,7 +229,7 @@ test('acréscimo gravado que volta a zero no prazo sem multa: o "Pagar" refaz o 
   const [m] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento, acrescimo, link_pagamento, mp_preference_id)
     values (${a.grupoId}, ${a.lojaId}, '2096-12', 399, '2026-12-25', 8.38, 'https://mp.teste/antigo', 'pref-antigo') returning id`)
   assert.deepEqual(await linkPagamentoAction(m.id), { ok: true, url: `https://mp.teste/${P}` })
-  assert.deepEqual(valoresPedidos, [399])
+  assert.deepEqual(pedidos, [{ valor: 399, dia: '2026-12-28' }])
   assert.deepEqual(await gravadoNa(m.id), { link_pagamento: `https://mp.teste/${P}`, mp_preference_id: `pref-${P}`, acrescimo: '0.00' })
   assert.deepEqual(linksEncerrados, ['pref-antigo'])
 })
