@@ -5,7 +5,7 @@
 // em aberto), se cada uma tem ficha e o valor mensal dela, as cobranças em aberto dela com o total do dia e se ela está bloqueada;
 // grupo isento não bloqueia; a configuração do grupo não muda o valor mostrado.
 // Fronteira mockada: sessão, Mercado Pago e next/cache.
-import { after, before, beforeEach, mock, test } from 'node:test'
+import { after, before, beforeEach, mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearContaVazia, semearGrupoSemLoja, semearLoja, type Base } from '@/test/semear-conta'
@@ -119,12 +119,18 @@ test('quem não é admin_geral não confere a adesão de nenhum grupo', async ()
 const dia = (delta: number) => hojeBrt(new Date(Date.now() + delta * 86400_000))
 const abrir = async (grupoId: string, lojaId: string, competencia: string, vencimento: string) => (await linhas(sql`
   insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento) values (${grupoId}, ${lojaId}, ${competencia}, 100, ${vencimento}) returning id`))[0].id as string
+/**
+ * Fixa o hoje numa segunda-feira útil: o vencimento de 10 dias antes cai numa sexta, também útil, e o atraso
+ * conta 10 dias em qualquer dia em que o CI rode.
+ */
+const fixarHoje = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-14T15:00:00Z') })
 const doGrupo = async (grupoId: string) => (await listarMensalidadesAction()).filter(x => x.id === grupoId)
 const resumo = (l: Awaited<ReturnType<typeof doGrupo>>[number]['lojas'][number]) => ({
   nome: l.nome, tipo: l.tipo, ativa: l.ativa, paga: l.paga, valor: l.valor_mensal, bloqueada: l.bloqueada, abertas: l.abertas.map(a => [a.competencia, a.total]),
 })
 
-test('grupo de uma loja: o valor da ficha ligada, a cobrança com o total do dia e a loja bloqueada', async () => {
+test('grupo de uma loja: o valor da ficha ligada, a cobrança com o total do dia e a loja bloqueada', async t => {
+  fixarHoje(t)
   const g = await semearContaBase(db, { prefixo: P, nome: 'UmaLoja', cnpj: cnpjDeTeste() })
   await semearAdesao(db, g, { lojaId: g.lojaId, valorMensal: '499' })
   await abrir(g.grupoId, g.lojaId, '2026-11', dia(-10))
@@ -138,7 +144,8 @@ test('grupo de uma loja: o valor da ficha ligada, a cobrança com o total do dia
   ])
 })
 
-test('2 lojas e 1 CD, uma bloqueada: o grupo aparece uma vez, cada cobrança na sua loja, a loja sem ficha sem valor e o CD como loja que não paga', async () => {
+test('2 lojas e 1 CD, uma bloqueada: o grupo aparece uma vez, cada cobrança na sua loja, a loja sem ficha sem valor e o CD como loja que não paga', async t => {
+  fixarHoje(t)
   const g = await semearContaBase(db, { prefixo: P, nome: 'Duas', cnpj: cnpjDeTeste() })
   const segunda = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'Duas', 'Segunda'))
   await semearCd(db, g.grupoId, nomeDeTeste(P, 'Duas', 'CD'))

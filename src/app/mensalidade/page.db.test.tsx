@@ -1,7 +1,7 @@
 // Teste de banco da página /mensalidade por loja (#704, PR3), contra o Postgres descartável: o que cada um recebe (variante A do protótipo)
 // e que quem trabalha numa loja não recebe nada de outra, nem nome nem valor, nem no HTML. Só a fronteira de fora é simulada (sessão, cookie
 // do grupo ativo, o seletor de grupo e o "Sair"); a leitura, a regra de quem cai e o texto rodam de verdade. No grupo, a loja Centro é a
-// que paga (tem a ficha) e a Bairro só tem cobrança. Datas relativas a hoje, porque a página lê o dia na hora de renderizar.
+// que paga (tem a ficha) e a Bairro só tem cobrança. Datas relativas a um hoje fixo: a página lê o dia na hora de renderizar.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -67,11 +67,14 @@ after(async () => {
     await db.execute(sql`delete from adesoes_mova where grupo_id = any(${gruposDaSemente()}::uuid[])`)
     await apagarContasSemeadas(db, { contaIds: [norte.contaId, redeB.contaId], prefixo: P })
   } finally {
+    mock.timers.reset()
     for (const m of mocks) m.restore()
     await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
   }
 })
 
+// Segunda útil fixa: "vencida" depende do dia da semana em que o vencimento cai, e sem isto o teste mudaria conforme o dia do CI.
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-14T15:00:00Z') })
 const hoje = hojeBrt()
 /** Vencimento `n` dias antes de hoje: 6 é o 6º dia de atraso (bloqueia), 5 ainda não; negativo é a vencer. */
 const venceuHa = (n: number) => addDias(hoje, -n)

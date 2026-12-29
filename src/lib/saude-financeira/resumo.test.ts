@@ -61,6 +61,23 @@ test('estado da cobrança: paga, a vencer (vence hoje ainda é a vencer) e venci
   assert.deepEqual(r.tabela.map(l => l.mensalidade), ['paga', 'a_vencer', 'vencida'])
 })
 
+test('estado da cobrança: a vencer até o prazo sem multa do vencimento, vencida depois', () => {
+  const em = (vencimento: string, hoje: string) => {
+    const lojas = [loja('a', { primeira_competencia: '2026-12' })]
+    const r = resumirSaudeFinanceira({ lojas, cobrancas: [cobranca('a', { vencimento })], adesoes: [], fichas: [] }, hoje)
+    return [r.tabela[0].mensalidade, r.mensalidades.vencidas, r.alertas.map(a => a.tipo)]
+  }
+  const aVencer = ['a_vencer', 0, ['primeira_cobranca_no_prazo']]
+  const vencida = ['vencida', 1, ['cobranca_vencida']]
+  // 25/12/2026 é feriado numa sexta: o prazo é a segunda, 28/12.
+  assert.deepEqual(em('2026-12-25', '2026-12-26'), aVencer)
+  assert.deepEqual(em('2026-12-25', '2026-12-28'), aVencer)
+  assert.deepEqual(em('2026-12-25', '2026-12-29'), vencida)
+  // Vencimento em dia útil (sexta, 11/12): vencida já no dia seguinte.
+  assert.deepEqual(em('2026-12-11', '2026-12-11'), aVencer)
+  assert.deepEqual(em('2026-12-11', '2026-12-12'), vencida)
+})
+
 test('tabela: o recorrente da loja é o valor da cobrança sem a implantação embutida, ao centavo', () => {
   const r = resumir(
     [loja('a'), loja('b'), loja('c')],

@@ -14,7 +14,7 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 const P = 'ADL803'
-type Preferencia = { mensalidadeId: string; tipo: string; titulo: string; valor: number }
+type Preferencia = { mensalidadeId: string; titulo: string; valor: number }
 let preferencias: Preferencia[] = []
 let mpFora = false
 // Corrida: segura as respostas do Mercado Pago até chegarem `segurarAte` pedidos, e cada uma devolve um link diferente.
@@ -85,7 +85,7 @@ after(async () => {
 test('gera o link da adesão no valor da taxa e manda o e-mail de adesão para o e-mail da ficha', async () => {
   const id = await adesaoAberta('Ok')
   assert.deepEqual(await cobrarAdesao(id), { url: `https://mp.teste/${id}`, falha: null })
-  assert.deepEqual(preferencias.map(p => ({ id: p.mensalidadeId, tipo: p.tipo, valor: p.valor })), [{ id, tipo: 'adesao', valor: 399 }])
+  assert.deepEqual(preferencias.map(p => ({ id: p.mensalidadeId, valor: p.valor })), [{ id, valor: 399 }])
   assert.deepEqual(await gravada(id), { status: 'aberta', link_pagamento: `https://mp.teste/${id}`, mp_preference_id: `pref-${id}` })
   assert.deepEqual(emails, [{ para: 'resp-Ok@teste.invalid', assunto: 'Adesão ao MOVA: R$ 399,00' }])
 })

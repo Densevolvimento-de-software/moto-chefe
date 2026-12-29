@@ -82,7 +82,7 @@ test('lista da variante A: um bloco por grupo, com a quantidade e a soma, e uma 
   const container = await montar('ListaMensalidades', { ...PAGA, linhas: [BAIRRO_3_DIAS, UNICA_A_VENCER] })
   assert.deepEqual([...container.querySelectorAll('section')].map(s => s.textContent), [
     'Grupo Norte1 cobrança em aberto · R$ 407,38Loja BairroCompetência 12/2026Venceu em 11/12/2026VencidaR$ 407,38inclui R$ 8,38 de multa e jurosPagar',
-    'Grupo Sul1 cobrança em aberto · R$ 399,00Loja ÚnicaCompetência 12/2026Vence em 20/12/2026Em abertoR$ 399,00Pagar',
+    'Grupo Sul1 cobrança em aberto · R$ 399,00Loja ÚnicaCompetência 12/2026Vence em 20/12/2026Pague até 21/12/2026 sem multaEm abertoR$ 399,00Pagar',
   ])
   assert.ok(!(container.textContent ?? '').includes('Em dia'))
 })
@@ -103,6 +103,40 @@ test('o selo é da cobrança: Bloqueada no 6º dia, Vencida antes disso e Em abe
   assert.deepEqual(await selo(BAIRRO_3_DIAS), ['Vencida'])
   assert.deepEqual(await selo(UNICA_A_VENCER), ['Em aberto'])
   assert.deepEqual(await selo(ADESAO_BAIRRO), ['Em aberto'])
+})
+
+// 25/12/2026 é feriado numa sexta: dá para pagar sem multa até a segunda, 28/12.
+const NO_FERIADO = { grupo: 'Grupo Norte', loja: 'Loja Bairro', vencimento: '2026-12-25', valor: 399 }
+
+test('vencimento em dia não útil: até o prazo sem multa o selo é Em aberto e a linha diz até quando pagar; depois, Vencida e sem a linha', async () => {
+  const em = (hoje: string) => textoDaLista({ ...PAGA, hoje, linhas: [linha(NO_FERIADO)] })
+  const atePrazo = 'Pague até 28/12/2026 sem multaEm aberto'
+  // Antes do vencimento e no próprio dia a linha já aparece.
+  for (const hoje of ['2026-12-20', '2026-12-25']) {
+    const t = await em(hoje)
+    assert.ok(t.includes(`Vence em 25/12/2026${atePrazo}`), `${hoje}: ${t}`)
+  }
+  for (const hoje of ['2026-12-26', '2026-12-28']) {
+    const t = await em(hoje)
+    assert.ok(t.includes(`Venceu em 25/12/2026${atePrazo}`), `${hoje}: ${t}`)
+  }
+  const depois = await em('2026-12-29')
+  assert.ok(depois.includes('Venceu em 25/12/2026Vencida'), depois)
+  assert.ok(!depois.includes('Pague até'), depois)
+})
+
+test('vencimento em dia útil não ganha a linha do prazo e vira Vencida no dia seguinte', async () => {
+  const em = (hoje: string) => textoDaLista({ ...PAGA, hoje, linhas: [BAIRRO_3_DIAS] }) // 11/12/2026, sexta
+  assert.ok((await em('2026-12-11')).includes('Vence em 11/12/2026Em aberto'))
+  assert.ok((await em('2026-12-12')).includes('Venceu em 11/12/2026Vencida'))
+})
+
+test('adesão com vencimento em feriado não tem a linha do prazo: não há multa', async () => {
+  const adesao = linha({ ...NO_FERIADO, tipo: 'adesao' })
+  for (const hoje of ['2026-12-20', '2026-12-26']) {
+    const t = await textoDaLista({ ...PAGA, hoje, linhas: [adesao] })
+    assert.ok(t.includes('Em aberto') && !t.includes('Pague até'), `${hoje}: ${t}`)
+  }
 })
 
 test('quem não paga, com a adesão da loja dele em aberto, vê só que o acesso da loja é liberado depois que o responsável pagar, sem valor', async () => {
