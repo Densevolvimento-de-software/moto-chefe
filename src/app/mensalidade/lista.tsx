@@ -1,7 +1,7 @@
 import { Building2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { formatarNumeroBR } from '@/lib/numero-br'
-import { estaBloqueado } from '@/lib/mensalidade/regras'
+import { estaBloqueado, estaVencida, prazoSemMulta } from '@/lib/mensalidade/regras'
 import type { AbertaCobravel } from '@/lib/mensalidade/bloqueio'
 import { dataPuraBr } from '@/lib/data-venda'
 import { emLista, plural } from '@/lib/texto'
@@ -12,8 +12,15 @@ export type LinhaMensalidade = AbertaCobravel & { acrescimo: number; total: numb
 function Situacao({ cobranca, hoje }: { cobranca: AbertaCobravel['m']; hoje: string }) {
   // A adesão bloqueia desde o 1º dia: o selo "Bloqueada" não diria nada a mais.
   if (cobranca.tipo === 'mensalidade' && estaBloqueado([cobranca], hoje)) return <Badge variant="outline" className="border-destructive text-destructive">Bloqueada</Badge>
-  if (cobranca.tipo === 'mensalidade' && cobranca.vencimento < hoje) return <Badge variant="outline" className="border-destructive text-destructive">Vencida</Badge>
+  if (cobranca.tipo === 'mensalidade' && estaVencida(cobranca.vencimento, hoje)) return <Badge variant="outline" className="border-destructive text-destructive">Vencida</Badge>
   return <Badge variant="outline" className="border-warning text-warning">Em aberto</Badge>
+}
+
+/** Só quando o prazo sem multa passa do vencimento e ainda não acabou. A adesão não tem multa. */
+function PrazoSemMulta({ cobranca, hoje }: { cobranca: AbertaCobravel['m']; hoje: string }) {
+  const prazo = prazoSemMulta(cobranca.vencimento)
+  if (cobranca.tipo !== 'mensalidade' || prazo === cobranca.vencimento || estaVencida(cobranca.vencimento, hoje)) return null
+  return <div className="text-xs text-muted-foreground">Pague até {dataPuraBr(prazo)} <span className="whitespace-nowrap">sem multa</span></div>
 }
 
 /**
@@ -93,6 +100,7 @@ export function ListaMensalidades({ paga, linhas, hoje, leituraFalhou, unico }: 
               </div>
               <div className="space-y-1 text-sm">
                 <div>{m.vencimento < hoje ? 'Venceu em' : 'Vence em'} {dataPuraBr(m.vencimento)}</div>
+                <PrazoSemMulta cobranca={m} hoje={hoje} />
                 <Situacao cobranca={m} hoje={hoje} />
               </div>
               <div className="text-right md:text-left">

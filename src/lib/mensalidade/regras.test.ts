@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
+import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, prazoSemMulta, estaVencida, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
 import { usuarioDaRede } from '@/lib/grupos-liberados'
 import { usuarioComCargo } from '@/lib/usuario-com-cargo'
 
@@ -56,6 +56,57 @@ test('atraso: multa de 2% mais 1% ao mês pro rata dia', () => {
   assert.equal(acrescimoAtraso(499, '2027-04-14', '2027-05-14'), 14.97)
   // 1 dia: 9,98 + 0,17
   assert.equal(acrescimoAtraso(499, '2027-04-14', '2027-04-15'), 10.15)
+})
+
+test('vencimento em dia útil: o prazo é o próprio dia, e o dia seguinte já é 1 dia de atraso', () => {
+  assert.equal(prazoSemMulta('2026-12-24'), '2026-12-24')
+  assert.equal(acrescimoAtraso(399, '2026-12-24', '2026-12-24'), 0)
+  // 1 dia: multa de 7,98 + juros de 0,13.
+  assert.equal(acrescimoAtraso(399, '2027-04-14', '2027-04-15'), 8.11)
+})
+
+test('venceu no Natal de 2026, uma sexta: sem multa nem juros até segunda 28/12; em 29/12 conta 1 dia, não 4', () => {
+  for (const hoje of ['2026-12-26', '2026-12-27', '2026-12-28']) assert.equal(acrescimoAtraso(399, '2026-12-25', hoje), 0, hoje)
+  assert.equal(acrescimoAtraso(399, '2026-12-25', '2026-12-29'), 8.11)
+})
+
+test('venceu no sábado ou no domingo: paga na segunda sem acréscimo', () => {
+  for (const venc of ['2026-11-28', '2026-11-29']) assert.equal(acrescimoAtraso(399, venc, '2026-11-30'), 0, venc)
+})
+
+test('virada do ano: 31/12 e 01 a 03/01 pagam sem multa até 04/01; em 05/01 é 1 dia', () => {
+  for (const venc of ['2026-12-31', '2027-01-01', '2027-01-03']) {
+    assert.equal(prazoSemMulta(venc), '2027-01-04', venc)
+    assert.equal(acrescimoAtraso(399, venc, '2027-01-04'), 0, venc)
+    assert.equal(acrescimoAtraso(399, venc, '2027-01-05'), 8.11, venc)
+  }
+})
+
+test('feriado móvel e último dia útil do ano adiam o prazo', () => {
+  const casos = [
+    ['2027-02-06', '2027-02-10'], // sábado de Carnaval: só a quarta de cinzas
+    ['2027-03-26', '2027-03-29'], // Sexta-feira Santa
+    ['2027-05-27', '2027-05-28'], // Corpus Christi
+    ['2028-12-29', '2029-01-02'], // último dia útil de 2028
+  ]
+  for (const [venc, prazo] of casos) assert.equal(prazoSemMulta(venc), prazo, venc)
+})
+
+test('vencida é a que passou do prazo sem multa, não a que passou do vencimento', () => {
+  // 25/12/2026 é feriado numa sexta: o prazo é a segunda, 28/12.
+  for (const hoje of ['2026-12-25', '2026-12-26', '2026-12-28']) assert.equal(estaVencida('2026-12-25', hoje), false, hoje)
+  assert.equal(estaVencida('2026-12-25', '2026-12-29'), true)
+  // Vencimento em dia útil: vencida já no dia seguinte.
+  assert.equal(estaVencida('2026-12-11', '2026-12-11'), false)
+  assert.equal(estaVencida('2026-12-11', '2026-12-12'), true)
+})
+
+test('adesão vencida em feriado segue sem multa nem juros', () => {
+  assert.deepEqual(valorAtualizado({ tipo: 'adesao', valor: '399.00', vencimento: '2026-12-25' }, '2027-01-05'), { acrescimo: 0, total: 399 })
+})
+
+test('o dia não útil não adia o bloqueio: quem venceu em 25/12 bloqueia em 31/12', () => {
+  assert.equal(bloqueiaEm('2026-12-25'), '2026-12-31')
 })
 
 test('bloqueia no 6º dia após o vencimento', () => {

@@ -15,8 +15,8 @@ const titulo = (m: Mensalidade, loja: string) =>
   m.tipo === 'adesao' ? `Adesão ao MOVA da loja ${loja}` : `Mensalidade MOVA ${m.competencia} — ${loja}`
 
 /**
- * Pede o link do Mercado Pago no valor do dia (vencida, com multa e juros; adesão, sem) e grava
- * na cobrança. Link anterior com outro valor é encerrado. Única regra para o "Pagar", o cron e o
+ * Pede o link do Mercado Pago no valor do dia (passado o prazo sem multa, com multa e juros; adesão, sem) e grava
+ * na cobrança. O link anterior, se for outro, é encerrado. Única regra para o "Pagar", o cron e o
  * 1º acesso. Falha do Mercado Pago sobe: quem chama decide o que mostrar.
  * Só grava se o link ainda é o que foi lido: dois pedidos ao mesmo tempo (1º acesso e "Pagar")
  * não se sobrescrevem; quem chegou depois recebe o link gravado e `gravou: false`.
@@ -26,7 +26,7 @@ export async function gerarLink(
 ): Promise<{ url: string; total: number; gravou: boolean }> {
   const { acrescimo, total } = valorAtualizado(m, hoje)
   const pref = await criarPreferencia({
-    mensalidadeId: m.id, tipo: m.tipo, titulo: titulo(m, loja), valor: total, emailPagador,
+    mensalidadeId: m.id, titulo: titulo(m, loja), valor: total, dia: hoje, emailPagador,
     urlNotificacao: `${urlBase()}/api/webhooks/mercadopago`,
   })
   const linkLido = m.linkPagamento === null ? isNull(mensalidades.linkPagamento) : eq(mensalidades.linkPagamento, m.linkPagamento)
@@ -38,7 +38,7 @@ export async function gerarLink(
     const [atual] = await db.select({ link: mensalidades.linkPagamento }).from(mensalidades).where(eq(mensalidades.id, m.id))
     return { url: atual?.link ?? pref.init_point, total, gravou: false }
   }
-  // Se falhar, o link velho ainda abre, mas o webhook recusa a baixa por valor menor.
+  // Se falhar, o link velho ainda abre; quando é o de valor menor, o webhook recusa a baixa.
   if (m.mpPreferenceId && m.mpPreferenceId !== pref.id) await expirarPreferencia(m.mpPreferenceId).catch(() => {})
   return { url: pref.init_point, total, gravou: true }
 }

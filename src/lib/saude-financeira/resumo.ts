@@ -2,7 +2,7 @@
 // (`leitura.ts`) traz as linhas e a tela mostra o que sai daqui.
 import { centavos } from '@/lib/centavos'
 import type { FichaNaoCobrada } from '@/lib/mensalidade/ficha-sem-loja'
-import { competencia } from '@/lib/mensalidade/regras'
+import { competencia, estaVencida } from '@/lib/mensalidade/regras'
 
 type SituacaoLoja = 'elegivel' | 'cd' | 'isenta' | 'sem_ficha' | 'sem_valor' | 'sem_primeiro_acesso' | 'outro'
 
@@ -121,7 +121,7 @@ function situacaoDaLoja(l: LojaLida): SituacaoLoja {
 }
 
 const estadoDaCobranca = (c: CobrancaLida, hoje: string): EstadoCobranca =>
-  c.status === 'paga' ? 'paga' : c.vencimento < hoje ? 'vencida' : 'a_vencer'
+  c.status === 'paga' ? 'paga' : estaVencida(c.vencimento, hoje) ? 'vencida' : 'a_vencer'
 
 const recorrenteDe = (c: CobrancaLida) => centavos(Number(c.valor) - Number(c.taxa_implantacao))
 const somar = (valores: number[]) => valores.reduce((total, v) => centavos(total + v), 0)
@@ -145,7 +145,7 @@ function motivoDaPendencia(l: LojaLida, situacao: SituacaoLoja, adesaoAberta: bo
 }
 
 /**
- * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que já venceu. Os totais de mensalidade contam todas as
+ * `hoje` é o dia de Brasília ('AAAA-MM-DD'): dele saem a competência e o que está vencido. Os totais de mensalidade contam todas as
  * não canceladas do mês, de loja elegível ou não; a tabela só as elegíveis. O MRR vem da ficha, não da cobrança do mês.
  */
 export function resumirSaudeFinanceira({ lojas, cobrancas, adesoes, fichas }: LeituraSaudeFinanceira, hoje: string): Resumo {

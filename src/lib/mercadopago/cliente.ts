@@ -36,25 +36,26 @@ async function chamar<T>(caminho: string, init: RequestInit & { idempotencia?: s
 }
 
 import type { Pagamento } from './webhook'
-import type { TipoCobranca } from '@/lib/mensalidade/regras'
 
 export type Preferencia = { id: string; init_point: string }
 
 /**
- * Link de pagamento (Checkout Pro) para uma mensalidade ou adesão. A chave de idempotência
- * deriva do que se paga: a mesma cobrança com o mesmo valor devolve o mesmo link.
+ * Link de pagamento (Checkout Pro) para uma mensalidade ou adesão. A chave de idempotência leva a
+ * cobrança, o valor e o dia: sem o dia, o acréscimo que volta a zero pediria o link com a mesma chave
+ * do 1º, já encerrado.
  */
 export function criarPreferencia(p: {
   mensalidadeId: string
-  tipo: TipoCobranca
   titulo: string
   valor: number
+  /** Dia de Brasília ('AAAA-MM-DD') em que o valor foi calculado. */
+  dia: string
   emailPagador: string | null
   urlNotificacao: string
 }): Promise<Preferencia> {
   return chamar<Preferencia>('/checkout/preferences', {
     method: 'POST',
-    idempotencia: `${p.tipo}-${p.mensalidadeId}-${p.valor.toFixed(2)}`,
+    idempotencia: `${p.mensalidadeId}-${p.valor.toFixed(2)}-${p.dia}`,
     body: JSON.stringify({
       items: [{ title: p.titulo, quantity: 1, unit_price: p.valor, currency_id: 'BRL' }],
       external_reference: p.mensalidadeId,
@@ -73,7 +74,7 @@ export function consultarPagamento(id: string): Promise<Pagamento> {
   return chamar<Pagamento>(`/v1/payments/${encodeURIComponent(id)}`, { method: 'GET' })
 }
 
-/** Encerra um link antigo: depois de refeito com multa, o valor velho não pode mais ser pago. */
+/** Encerra um link antigo: depois de refeito no valor do dia, o valor velho não pode mais ser pago. */
 export async function expirarPreferencia(id: string): Promise<void> {
   await chamar(`/checkout/preferences/${encodeURIComponent(id)}`, {
     method: 'PUT',
