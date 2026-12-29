@@ -8,7 +8,7 @@ import { formatarNumeroBR } from '@/lib/numero-br'
 import { plural } from '@/lib/texto'
 import { estaVencida } from '@/lib/mensalidade/regras'
 import { marcarIsentoAction, conferirPagamentoAction, type GrupoMensalidade } from '../actions'
-import { dataPuraBr } from '@/lib/data-venda'
+import { dataPuraBr, diaCurtoBrt } from '@/lib/data-venda'
 
 type Loja = GrupoMensalidade['lojas'][number]
 
@@ -97,8 +97,8 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
 }) {
   // A loja desativada com cobrança em aberto conta no selo, como no bloqueio (ADR-0028); o CD não.
   const situacoes = g.lojas.filter(l => l.tipo === 'loja').map(l => situacaoDaLoja(g, l, hoje))
-  // Vem aberto quando algo pede atenção (loja bloqueada, vencida, sem ficha ou sem valor, ou grupo isento); em dia ou a vencer, recolhido.
-  const [aberto, setAberto] = useState(situacoes.some(s => s !== 'em-dia' && s !== 'aberta'))
+  // Vem aberto quando algo pede atenção (loja bloqueada, vencida, sem ficha ou sem valor, grupo isento ou pagamento recusado); em dia ou a vencer, recolhido.
+  const [aberto, setAberto] = useState(situacoes.some(s => s !== 'em-dia' && s !== 'aberta') || g.lojas.some(l => l.abertas.some(m => m.recusa)))
   const cds = g.lojas.filter(l => l.tipo === 'cd').length
   const idDasLojas = `lojas-${g.id}`
   return (
@@ -141,6 +141,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
                   <span className="text-foreground">
                     {m.competencia ?? 'Adesão'} · R$ {formatarNumeroBR(m.total)} · vence {dataPuraBr(m.vencimento)}
                     {!m.temLink && <span className="text-warning"> · sem link{cronTenta(g, l, m) && ' (o cron tenta de novo)'}</span>}
+                    {m.recusa && <span className="block text-destructive">Pagamento recusado em {diaCurtoBrt(m.recusa.em)}: {m.recusa.motivo}</span>}
                   </span>
                   <Button variant="outline" size="sm" disabled={pendente} onClick={() => onConferir(m.id)}>
                     Conferir agora

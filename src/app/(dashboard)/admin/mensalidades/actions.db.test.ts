@@ -99,7 +99,7 @@ test('"Conferir agora" com pagamento pendente ou menor que a taxa não dá baixa
   const r = await conferirPagamentoAction(g.adesaoId)
   assert.ok(r.ok)
   assert.equal(r.paga, false)
-  assert.match(r.motivo, /valor pago 300 menor que o devido 399/)
+  assert.match(r.motivo, /valor pago R\$ 300,00 menor que o devido R\$ 399,00/)
   assert.equal(await statusDa(g.adesaoId), 'aberta')
 })
 
