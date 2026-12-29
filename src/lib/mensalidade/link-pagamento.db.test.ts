@@ -18,6 +18,8 @@ const P = 'MEN773'
 let usuarioDaSessao: Record<string, unknown> = {}
 let preferenciasCriadas: string[] = []
 let titulosCriados: string[] = []
+let valoresPedidos: number[] = []
+let linksEncerrados: string[] = []
 let grupoDoCookie: string | undefined
 let emailsEnviados: { para: string; assunto: string }[] = []
 const mocks = [
@@ -25,12 +27,13 @@ const mocks = [
   mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } }),
   mock.module('@/lib/mercadopago/cliente', {
     namedExports: {
-      criarPreferencia: async (p: { mensalidadeId: string; titulo: string }) => {
+      criarPreferencia: async (p: { mensalidadeId: string; titulo: string; valor: number }) => {
+        valoresPedidos = [...valoresPedidos, p.valor]
         preferenciasCriadas = [...preferenciasCriadas, p.mensalidadeId]
         titulosCriados = [...titulosCriados, p.titulo]
         return { id: `pref-${P}`, init_point: `https://mp.teste/${P}` }
       },
-      expirarPreferencia: async () => {},
+      expirarPreferencia: async (id: string) => { linksEncerrados = [...linksEncerrados, id] },
     },
   }),
   mock.module('@/lib/email', {
@@ -76,7 +79,7 @@ before(async () => {
   }
 })
 
-beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
+beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; valoresPedidos = []; linksEncerrados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
 
 after(async () => {
   const grupoIds = [semente.a?.grupoId, semente.b?.grupoId].filter((id): id is string => !!id)
@@ -216,4 +219,17 @@ test('grupo de duas lojas da Conta A, com uma cobrança por loja: o sócio da Co
   assert.deepEqual(await linkPagamentoAction(daSegunda.id), { ok: true, url: `https://mp.teste/${P}` })
   assert.deepEqual(preferenciasCriadas, [daSegunda.id])
   assert.deepEqual(titulosCriados, [`Mensalidade MOVA 2099-01 — ${nomeDeTeste(P, 'A', 'Segunda')}`])
+})
+
+test('acréscimo gravado que volta a zero no prazo sem multa: o "Pagar" refaz o link no valor base e encerra o antigo', async t => {
+  // Segunda 28/12/2026, o prazo de quem venceu no Natal; o link gravado tinha 3 dias de encargos.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-28T15:00:00Z') })
+  const { a } = semente
+  assert.ok(a)
+  const [m] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento, acrescimo, link_pagamento, mp_preference_id)
+    values (${a.grupoId}, ${a.lojaId}, '2096-12', 399, '2026-12-25', 8.38, 'https://mp.teste/antigo', 'pref-antigo') returning id`)
+  assert.deepEqual(await linkPagamentoAction(m.id), { ok: true, url: `https://mp.teste/${P}` })
+  assert.deepEqual(valoresPedidos, [399])
+  assert.deepEqual(await gravadoNa(m.id), { link_pagamento: `https://mp.teste/${P}`, mp_preference_id: `pref-${P}`, acrescimo: '0.00' })
+  assert.deepEqual(linksEncerrados, ['pref-antigo'])
 })
