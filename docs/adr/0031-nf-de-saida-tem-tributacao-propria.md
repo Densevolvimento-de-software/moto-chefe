@@ -47,6 +47,21 @@ Em 2026-12-22 o registro do envio guarda o que mudou (#845), e o CNPJ sem regra 
 própria nota, com a chave ligada (#848): natureza, CFOP, CST do ICMS, do PIS e da COFINS e classificação do IBS/CBS são obrigatórios, e
 nada grava regra. O vendedor continua parado sem regra.
 
+## Adendo de 2027-01-02: valor do item e pagamentos (#1037)
+
+Quem edita a tributação passa a poder mudar, só naquela nota, o valor do item e as formas de pagamento (trocar, incluir e tirar). Vale a
+mesma liberação (`nf_tributacao_editavel`) e os mesmos papéis; o vendedor só vê, e o reenvio dele leva o que a administração editou.
+
+- A venda não muda, nem o caixa, a comissão, o DRE ou o contrato: eles seguem o valor da venda.
+- O sistema não confere se o valor declarado é o cobrado. Quem vende e emite responde por ele (decisão do Luis, 02/01/2027), e o registro do
+  envio guarda o valor da venda, o da nota e quem emitiu.
+- Bloqueia o que a nota não fecha: valor ou pagamento que não seja positivo e no centavo, forma desconhecida e pagamentos que não somem
+  exatamente o valor. Pagamento a mais a Nota Gateway lançaria como troco, sem avisar.
+- Só o valor do item: desconto, frete e outras despesas ficam de fora. O arquivo contábil segue com o valor da venda.
+- Guarda-se na coluna `tributacao_editada`, em `valores`, sem migração. Iguais aos da venda não são edição.
+
+Descartado: mudar o valor da venda para mudar a nota. Isso já se faz em Editar venda, quando o erro é da venda.
+
 ## Quando revisar
 
 Se as edições se repetirem para o mesmo CNPJ (sinal de regra errada) ou quando a doc de IBS/CBS chegar.
