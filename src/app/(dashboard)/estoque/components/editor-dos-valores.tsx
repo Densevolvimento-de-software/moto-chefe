@@ -89,7 +89,10 @@ export function EditorDosValores({ leitura, onMudar, naRecusa }: {
         <div className="space-y-1">
           <Label htmlFor="nota-valor" className="leading-5">Valor da nota</Label>
           <CampoDeDinheiro
-            id="nota-valor" value={tela.valor} onChange={v => onMudar(comValor(tela, v))} className="font-semibold md:text-base"
+            id="nota-valor" value={tela.valor} onChange={v => onMudar(comValor(tela, v))} className="font-semibold md:text-base [@media(min-height:30rem)]:scroll-mt-8"
+            // Tocar num campo já à vista não rola, e o rótulo pode estar atrás da barra das abas: o foco pede a rolagem, e a margem guarda o lugar dele.
+            // Só com altura para os dois entre a barra e o rodapé: em tela baixa o que se digita vem antes do rótulo.
+            onFocus={e => e.currentTarget.scrollIntoView?.({ block: 'nearest' })}
             aria-invalid={valor > 0 ? undefined : true} aria-describedby={valor > 0 ? undefined : 'nota-valor-erro'}
           />
           {!(valor > 0) && <p id="nota-valor-erro" className="text-xs text-destructive">Informe o valor da nota.</p>}

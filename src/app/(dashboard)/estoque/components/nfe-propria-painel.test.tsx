@@ -4358,3 +4358,21 @@ test('forma antiga sem nome conhecido aparece como "Não informado" na lista, em
   assert.ok(container.querySelector('button[aria-label="Tirar o pagamento 1, Não informado"]'))
   assert.doesNotMatch(textoDa(container), /nao_informado/)
 })
+
+// O jsdom não calcula layout: o que se vê aqui é o pedido de rolagem no foco e a margem que guarda o lugar do rótulo.
+test('ao focar o valor da nota, o campo pede rolagem com margem para o rótulo ficar à vista (#1037)', async () => {
+  const vistos: string[] = []
+  const prototipo = dom.window.HTMLElement.prototype as unknown as { scrollIntoView?: () => void }
+  const antes = prototipo.scrollIntoView
+  prototipo.scrollIntoView = function (this: HTMLElement) { vistos.push(this.id) }
+  try {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+    const { container } = await abrirPainel()
+    assert.deepEqual(vistos, [])
+    await act(async () => campoValor(container)!.focus())
+    assert.deepEqual(vistos, ['nota-valor'])
+    assert.ok(classesDe(campoValor(container)).includes('[@media(min-height:30rem)]:scroll-mt-8'))
+  } finally {
+    prototipo.scrollIntoView = antes
+  }
+})
