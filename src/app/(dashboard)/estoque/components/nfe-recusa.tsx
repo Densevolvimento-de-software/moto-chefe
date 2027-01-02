@@ -130,6 +130,8 @@ type Props = {
   /** Volta à conferência para emitir de novo, sem correção aqui. */
   onEmitirDeNovo: () => void
   onVoltar: () => void
+  /** Quem edita, com valor ou pagamentos diferentes dos da venda: esta tela não os leva no pedido, então não emite (#1037). */
+  notaDifereDaVenda: boolean
 }
 
 /**
@@ -137,12 +139,14 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadastroSemReler, tributacaoAlterada, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar, notaDifereDaVenda }: Props) {
   const { comprador, setComprador, moto, setMoto, ie, setIe, correcao, correcaoIe } = useCorrecaoDaRecusa(previa)
   const regras = regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, renave, difal })
   const { tela, n, faltamRenave, exigeDifal, pedeDifal, faltaDifal, vendedorSemCampos, semQuemPreenche, reenviaSemCorrecao, corrigidos, apontados } = regras
   const [abertos, setAbertos] = useState<GrupoCorrecao[]>(tela.tipo === 'corrigir' ? tela.abertos : [])
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
+  const travaDoValor = notaDifereDaVenda && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  const descritoPelaTrava = travaDoValor ? ID_DO_VALOR_DIFERENTE : undefined
 
   return (
     <div className="space-y-4 py-2">
@@ -224,15 +228,20 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadast
       )}
       <CartaoDaTributacaoNoReenvio mudancas={tributacaoAlterada} />
       <div className="space-y-2">
+        {travaDoValor && (
+          <p id={ID_DO_VALOR_DIFERENTE} className="border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">
+            Esta nota tem valor diferente do da venda. Corrija a venda e abra a nota de novo.
+          </p>
+        )}
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche || cadastroSemReler || travaDoValor} aria-describedby={descritoPelaTrava} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche || cadastroSemReler} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche || cadastroSemReler || travaDoValor} aria-describedby={descritoPelaTrava} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
@@ -248,6 +257,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadast
     </div>
   )
 }
+
+const ID_DO_VALOR_DIFERENTE = 'recusa-valor-diferente'
 
 /** O título da recusa e as duas caixas de texto (o motivo e o número da nota). */
 export function CabecalhoDaRecusa({ regras: { tela, bloqueada, n, porque }, vendaNumero, tituloRef }: {

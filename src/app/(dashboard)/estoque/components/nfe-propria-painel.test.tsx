@@ -4213,3 +4213,77 @@ test('na recusa o IBPT e a base do ICMS também são do valor da nota (#1037)', 
   await irPara(container, 'ICMS')
   assert.equal(valorDa(container, 'Base do ICMS')?.replace(/\s/g, ' '), 'R$ 800,00')
 })
+
+// ─── #1037, PR2: a tela de hoje (pendência tira o resumo) não emite com o valor da venda quando a nota tem outro ──────
+const FRASE_DO_VALOR_DIFERENTE = /Esta nota tem valor diferente do da venda\. Corrija a venda e abra a nota de novo\./
+/** Chave ligada e venda editada depois da recusa: com a pendência a prévia vem sem resumo nem tributação, e a recusa abre na tela de hoje. */
+const comPendenciaDaIe = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({
+  ...previaSemRenave, resumo: null, tributacao: null, pendencias: ['Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda'],
+  notas: [nota], correcao: compradorPj('contribuinte', null), valoresAnteriores: GUARDADOS, ...extra,
+})
+const RECUSAS_QUE_EMITEM = [
+  ['denegada 302', denegada302, /^Salvar e emitir a nova nota$/],
+  ['recusada 237', recusa237, /^Salvar e reenviar nº 650$/],
+] as const
+/** A tela de hoje pede a IE pelo rádio da denegada ou pelo campo do comprador. */
+const informarAIe = async (container: Element) => digitar(container.querySelector<HTMLInputElement>('#corr-ie-numero, #corr-ie')!, '123456789')
+
+for (const [quem, nota, nome] of RECUSAS_QUE_EMITEM) {
+  test(`${quem} com valor guardado e pendência, quem edita: a tela de hoje não emite e diz para corrigir a venda (#1037)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota) }
+    const { container, click } = await abrirPainel()
+    assert.equal(container.querySelectorAll('[role=tab]').length, 0, 'é a tela de hoje')
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, true)
+    assert.match(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    await click(nome)
+    assert.equal(chamadas.length, 0)
+  })
+
+  test(`${quem} sem valor guardado e com pendência, quem edita: a tela de hoje emite como antes (#1037, guarda)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota, { valoresAnteriores: null }) }
+    const { container, click } = await abrirPainel()
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, false)
+    assert.doesNotMatch(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    await click(nome)
+    assert.equal(chamadas[0].length, 7, 'o pedido é o de hoje, sem valores')
+  })
+
+  test(`${quem} com valor guardado e pendência, vendedor: segue como hoje, o servidor reaplica o guardado (#1037, guarda)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota) }
+    const { container, click } = await abrirPainel(false)
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, false)
+    assert.doesNotMatch(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    // Essa tela não mostra valor nenhum a quem não edita.
+    assert.doesNotMatch(limpo(container), /R\$/)
+    await click(nome)
+    assert.equal(chamadas[0].length, 2, 'o vendedor manda só a moto e a correção')
+  })
+}
+
+for (const [digitado, centavos, bloqueia] of [['800,00', '80000', true], ['o mesmo da venda', '100000', false]] as const) {
+  test(`valor digitado na sessão (${digitado}) e a venda ganha pendência antes do reenvio: ${bloqueia ? 'a tela de hoje não emite' : 'não é edição e a tela emite'} (#1037)`, async () => {
+    const envios: unknown[][] = []
+    let leituras = 0
+    acoes = { ...acoes,
+      previsualizarNfePropriaAction: async () => (leituras++ === 0
+        ? recusaComValores(denegada302, { valoresAnteriores: null, correcao: compradorPj('contribuinte', '123456') })
+        : comPendenciaDaIe(denegada302, { valoresAnteriores: null, correcao: compradorPj('contribuinte', '123456') })),
+      corrigirEReenviarNfAction: async (...args: unknown[]) => { envios.push(args); return { ok: false, error: 'Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda' } } }
+    const { container, click } = await abrirPainel()
+    await irPara(container, 'Venda')
+    await digitarDinheiro(campoValor(container), '80000')
+    if (!bloqueia) await digitarDinheiro(campoValor(container), centavos)
+    await click(/^Salvar e emitir a nova nota/)
+    assert.equal(container.querySelectorAll('[role=tab]').length, 0, 'sem resumo, é a tela de hoje')
+    assert.equal(botao(container, /^Salvar e emitir a nova nota$/)?.disabled, bloqueia)
+    assert.equal(FRASE_DO_VALOR_DIFERENTE.test(textoDa(container)), bloqueia)
+    await click(/^Salvar e emitir a nova nota$/)
+    assert.equal(envios.length, bloqueia ? 1 : 2)
+  })
+}
