@@ -13,12 +13,16 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+// Endereço fixo para a volta do Mercado Pago, sem depender do .env de quem roda.
+delete process.env.VERCEL_ENV
+process.env.NEXT_PUBLIC_APP_URL = 'https://app.teste'
 
 const P = 'MEN773'
 let usuarioDaSessao: Record<string, unknown> = {}
 let preferenciasCriadas: string[] = []
 let titulosCriados: string[] = []
 let pedidos: { valor: number; dia: string }[] = []
+let retornos: string[] = []
 let linksEncerrados: string[] = []
 let grupoDoCookie: string | undefined
 let emailsEnviados: { para: string; assunto: string }[] = []
@@ -27,8 +31,9 @@ const mocks = [
   mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } }),
   mock.module('@/lib/mercadopago/cliente', {
     namedExports: {
-      criarPreferencia: async (p: { mensalidadeId: string; titulo: string; valor: number; dia: string }) => {
+      criarPreferencia: async (p: { mensalidadeId: string; titulo: string; valor: number; dia: string; urlRetorno: string }) => {
         pedidos = [...pedidos, { valor: p.valor, dia: p.dia }]
+        retornos = [...retornos, p.urlRetorno]
         preferenciasCriadas = [...preferenciasCriadas, p.mensalidadeId]
         titulosCriados = [...titulosCriados, p.titulo]
         return { id: `pref-${P}`, init_point: `https://mp.teste/${P}` }
@@ -79,7 +84,7 @@ before(async () => {
   }
 })
 
-beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; pedidos = []; linksEncerrados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
+beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; pedidos = []; retornos = []; linksEncerrados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
 
 after(async () => {
   const grupoIds = [semente.a?.grupoId, semente.b?.grupoId].filter((id): id is string => !!id)
@@ -112,9 +117,10 @@ test('id que não é UUID recebe a mesma frase, sem erro do banco', async () => 
   assert.deepEqual(preferenciasCriadas, [])
 })
 
-test('sócio da Conta A paga a própria mensalidade: recebe o link e ele fica gravado', async () => {
+test('sócio da Conta A paga a própria mensalidade: recebe o link, com volta para /mensalidade, e ele fica gravado', async () => {
   assert.deepEqual(await linkPagamentoAction(semente.mensalidadeA), { ok: true, url: `https://mp.teste/${P}` })
   assert.deepEqual(preferenciasCriadas, [semente.mensalidadeA])
+  assert.deepEqual(retornos, ['https://app.teste/mensalidade'])
   assert.deepEqual(await gravadoNa(semente.mensalidadeA), { link_pagamento: `https://mp.teste/${P}`, mp_preference_id: `pref-${P}`, acrescimo: '0.00' })
 })
 
@@ -232,4 +238,14 @@ test('acréscimo gravado que volta a zero no prazo sem multa: o "Pagar" refaz o 
   assert.deepEqual(pedidos, [{ valor: 399, dia: '2026-12-28' }])
   assert.deepEqual(await gravadoNa(m.id), { link_pagamento: `https://mp.teste/${P}`, mp_preference_id: `pref-${P}`, acrescimo: '0.00' })
   assert.deepEqual(linksEncerrados, ['pref-antigo'])
+})
+
+test('link já gravado com o valor do dia é devolvido como está, sem pedir outro ao Mercado Pago', async () => {
+  const { a } = semente
+  assert.ok(a)
+  const [m] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento, link_pagamento, mp_preference_id)
+    values (${a.grupoId}, ${a.lojaId}, '2095-12', 399, '2095-12-10', 'https://mp.teste/antigo', 'pref-antigo') returning id`)
+  assert.deepEqual(await linkPagamentoAction(m.id), { ok: true, url: 'https://mp.teste/antigo' })
+  assert.deepEqual([preferenciasCriadas, linksEncerrados], [[], []])
+  assert.deepEqual(await gravadoNa(m.id), { link_pagamento: 'https://mp.teste/antigo', mp_preference_id: 'pref-antigo', acrescimo: '0.00' })
 })
