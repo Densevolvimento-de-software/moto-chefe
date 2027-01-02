@@ -91,7 +91,8 @@ export function regrasDaRecusa({ nota, previa, podeAdministrar, comprador, ie, r
   // Empresa, duplicidade e denegadas reenviam sem formulário de correção: o mesmo bloqueio vale para o botão.
   const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const corrigidos = emLista([
-    `a venda nº ${previa.vendaNumero}`,
+    // Nas abas o cartão do valor fica ao lado: "corrige a venda" pareceria levar o valor para a venda (#1037).
+    comTributacaoEditavel ? `os dados do comprador na venda nº ${previa.vendaNumero}` : `a venda nº ${previa.vendaNumero}`,
     ...(previa.ficha && podeAdministrar && !comTributacaoEditavel ? ['a ficha fiscal da moto'] : []),
     ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
     ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),

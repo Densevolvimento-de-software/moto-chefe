@@ -1884,6 +1884,7 @@ test('chave desligada, toda recusa: nenhuma aba e a tela de hoje, para quem admi
     assert.equal(container.querySelectorAll('[role=tab]').length, 0)
     assert.ok(container.querySelector('#corr-doc'), 'o grupo Cliente de hoje')
     assert.ok(botao(container, /^Fechar$/), 'o Fechar de hoje')
+    assert.match(container.textContent ?? '', administra ? /Salvar corrige também a venda nº 1 e a ficha fiscal da moto\./ : /Salvar corrige também a venda nº 1\./, 'a frase da tela de hoje não muda')
     await act(async () => root!.unmount())
     root = undefined
     document.body.replaceChildren()
@@ -1907,7 +1908,7 @@ test('recusa 237, aux_adm: abre na aba Comprador com a faixa, a marca e os campo
   assert.equal(container.querySelector<HTMLInputElement>('#corr-doc')?.closest('fieldset')?.disabled, false)
   assert.ok(semConferi(container), 'na recusa não há Conferi')
   assert.equal(botao(container, /^Fechar$/), undefined, 'o Fechar de hoje sai: o X, o Voltar e o Escape da janela fecham')
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
 
   await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
@@ -1930,7 +1931,7 @@ test('recusa 210 de PJ, vendedor: na aba Comprador só a IE é editável, com a 
   const dica = [...container.querySelectorAll('p')].find(p => p.textContent === DICA_DA_IE)
   assert.ok(dica?.id, 'a dica da IE está na tela')
   assert.ok((ie.getAttribute('aria-describedby') ?? '').split(' ').includes(dica.id), 'a dica descreve o campo da IE')
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal/)
 
   await digitar(ie, '999')
@@ -1981,7 +1982,7 @@ test('recusa 806 (CEST), aux_adm: sem o grupo da ficha, o CEST se corrige na Tri
   assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto/)
   assert.equal(container.querySelector('#corr-cest'), null, 'a ficha não se corrige pela recusa')
   assert.match(painelDaAba(container)?.textContent ?? '', /Corrigir aqui/)
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
   await click(/^Corrigir em Moto e tributação/)
   assert.equal(document.activeElement?.id, 'tributacao-cest', 'o foco vai ao campo que a SEFAZ apontou')
@@ -4293,5 +4294,18 @@ for (const [digitado, centavos, bloqueia] of [['800,00', '80000', true], ['o mes
     assert.equal(FRASE_DO_VALOR_DIFERENTE.test(textoDa(container)), bloqueia)
     await click(/^Salvar e emitir a nova nota$/)
     assert.equal(envios.length, bloqueia ? 1 : 2)
+  })
+}
+
+// Ao lado do cartão do valor, "corrige a venda" pareceria levar o valor para a venda: só os dados do comprador são gravados.
+for (const [caso, extra, frase] of [
+  ['só o comprador', {}, /Salvar corrige também os dados do comprador na venda nº 1\./],
+  ['ano da nota', { nfAnoRevisao: true }, /Salvar corrige também os dados do comprador na venda nº 1 e o ano do veículo\./],
+  ['ciclomotor', { exigeRenave: true, renave: RENAVE_COMPLETO_FATURAMENTO_DIRETO }, /Salvar corrige também os dados do comprador na venda nº 1 e os dados do veículo\./],
+] as const) {
+  test(`recusada em abas, ${caso}: a frase diz o que "Salvar" grava (#1037)`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237, extra) }
+    const { container } = await abrirPainel()
+    assert.match(container.textContent ?? '', frase)
   })
 }
