@@ -20,17 +20,41 @@ function linha(extra: Partial<LinhaOSBanco> = {}): LinhaOSBanco {
     dataAbertura: new Date('2026-11-10T12:00:00.123Z'), dataConclusao: new Date('2026-11-12T15:00:00.000Z'),
     lojaId: LOJA_ID, lojaNome: 'Loja 325', tecnicoId: TECNICO_ID, tecnicoNome: 'Técnico Sintético 325',
     motoId: MOTO_ID, chassiMoto: 'CHASSI-ESTOQUE-325', chassiOs: null, marcaExterna: null, modeloExterno: null,
-    valorTotal: 350, ...extra,
+    valorTotal: 350, cadastro: null, solto: {}, ...extra,
   }
 }
 
 function item(extra: Partial<ItemOSBanco> = {}): ItemOSBanco {
-  return { osId: OS_ID, tipo: 'servico', quantidade: 2, valorUnitario: 150.5, valor: 301, ...extra }
+  return { osId: OS_ID, tipo: 'servico', descricao: 'Item Sintético', quantidade: 2, valorUnitario: 150.5, valor: 301, ...extra }
 }
 
 test('a OS sai só com a lista fechada de campos', () => {
   const [os] = montarOSDaApi([linha()], [])
-  assert.deepEqual(Object.keys(os).sort(), ['abertura', 'chassi', 'conclusao', 'id', 'itens', 'loja', 'marca', 'modelo', 'numero', 'status', 'tecnico', 'total'])
+  assert.deepEqual(Object.keys(os).sort(), ['abertura', 'chassi', 'cliente', 'conclusao', 'id', 'itens', 'loja', 'marca', 'modelo', 'numero', 'status', 'tecnico', 'total'])
+})
+
+test('o cadastro ligado vale no lugar do cliente de fora; sem cadastro sai o de fora; sem nenhum, nulo', () => {
+  const cadastro = {
+    nome: 'Cadastro Sintético', tipoPessoa: 'fisica', documento: '12345678909', email: null, telefone: null,
+    logradouro: null, numero: null, complemento: null, bairro: null, cep: null, cidade: null, uf: null,
+  }
+  const solto = { nome: 'Cliente de Fora Sintético', telefone: '35911112222' }
+  const [comCadastro] = montarOSDaApi([linha({ cadastro, solto })], [])
+  assert.deepEqual([comCadastro.cliente?.nome, comCadastro.cliente?.telefone], ['Cadastro Sintético', null])
+  const [deFora] = montarOSDaApi([linha({ solto })], [])
+  assert.deepEqual([deFora.cliente?.nome, deFora.cliente?.telefone], ['Cliente de Fora Sintético', '35911112222'])
+  assert.equal(montarOSDaApi([linha()], [])[0].cliente, null)
+})
+
+test('placa, representante, IE, sexo, id do cliente e textos livres da OS que a entrada trouxer não saem', () => {
+  const entrada = {
+    ...linha({ solto: { nome: 'Cliente Sintético' } }), placa: 'PlacaSintetica', clienteId: 'id-sintetico-do-cliente', descricao: 'QueixaSintetica',
+    diagnostico: 'DiagnosticoSintetico', motivoCancelamento: 'MotivoSintetico', representanteNome: 'RepresentanteSintetico',
+    solto: { nome: 'Cliente Sintético', inscricaoEstadual: 'IESintetica', sexo: 'SexoSintetico' },
+  }
+  const texto = JSON.stringify(montarOSDaApi([entrada as LinhaOSBanco], []))
+  const proibidos = ['PlacaSintetica', 'id-sintetico-do-cliente', 'QueixaSintetica', 'DiagnosticoSintetico', 'MotivoSintetico', 'RepresentanteSintetico', 'IESintetica', 'SexoSintetico']
+  for (const valor of proibidos) assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
 })
 
 test('moto do estoque sai com chassi, sem marca nem modelo de fora', () => {
@@ -96,10 +120,10 @@ test('cada OS leva só os próprios itens', () => {
   assert.equal(montarOSDaApi([linha()], [item({ osId: OUTRA_OS_ID })])[0].itens.length, 0)
 })
 
-test('item sai com tipo, quantidade, valor unitário e valor da linha, e só esses campos', () => {
+test('item sai com tipo, descrição, quantidade, valor unitário e valor da linha, e só esses campos', () => {
   const [os] = montarOSDaApi([linha()], [item({ quantidade: 2, valorUnitario: 150.5, valor: 301 })])
-  assert.deepEqual(Object.keys(os.itens[0]).sort(), ['quantidade', 'tipo', 'valor', 'valorUnitario'])
-  assert.deepEqual(os.itens[0], { tipo: 'mao_de_obra', quantidade: 2, valorUnitario: 150.5, valor: 301 })
+  assert.deepEqual(Object.keys(os.itens[0]).sort(), ['descricao', 'quantidade', 'tipo', 'valor', 'valorUnitario'])
+  assert.deepEqual(os.itens[0], { tipo: 'mao_de_obra', descricao: 'Item Sintético', quantidade: 2, valorUnitario: 150.5, valor: 301 })
 })
 
 test('sem cursor é a primeira página', () => {

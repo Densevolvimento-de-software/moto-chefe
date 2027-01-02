@@ -98,15 +98,23 @@ const linhaDoBanco = (extra: Partial<LinhaVendaMotoBanco> = {}): LinhaVendaMotoB
   lojaId: 'loja-1', lojaNome: 'Loja 1', vendedorId: 'vend-1', vendedorNome: 'Vendedora',
   modelo: 'X819', cor: 'PRETO', chassi: 'CHASSI1', valor: 9990,
   contaAutorizada: true, custo: 7000, cepCliente: '30140071', numeroNf: '1',
+  comprador: {
+    nome: 'Comprador Sintético', documento: '12345678909', email: 'comprador@teste.invalid', telefone: '35911112222',
+    logradouro: 'Rua Sintética', numero: '10', complemento: null, bairro: 'Centro', cep: '30140071', cidade: 'Cidade Sintética', uf: 'MG',
+  },
   ...extra,
 })
 
 test('linha da venda tem só as colunas da lista, e a data é o dia de Brasília', () => {
   const linha = linhaDaVendaMoto(linhaDoBanco())
-  assert.deepEqual(Object.keys(linha).sort(), ['cepCliente', 'chassi', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
+  assert.deepEqual(Object.keys(linha).sort(), ['cepCliente', 'chassi', 'cliente', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
   assert.deepEqual(linha, {
     data: '2026-11-10', numero: 7, loja: { id: 'loja-1', nome: 'Loja 1' }, vendedor: { id: 'vend-1', nome: 'Vendedora' },
     modelo: 'X819', cor: 'PRETO', chassi: 'CHASSI1', valor: 9990, custo: 7000, cepCliente: '30140071', numeroNf: '1',
+    cliente: {
+      nome: 'Comprador Sintético', tipoPessoa: 'fisica', documento: '123.456.789-09', email: 'comprador@teste.invalid', telefone: '35911112222',
+      endereco: { logradouro: 'Rua Sintética', numero: '10', complemento: null, bairro: 'Centro', cep: '30140071', cidade: 'Cidade Sintética', uf: 'MG' },
+    },
   })
 })
 
@@ -115,12 +123,15 @@ test('venda às 02:30 UTC do 1º de novembro é do dia 31/10 em Brasília', () =
   assert.equal(linha.data, '2026-10-31')
 })
 
-test('linha da venda não copia campos extras que a entrada trouxer (cliente e afins)', () => {
-  const entrada = { ...linhaDoBanco(), clienteNome: 'NomeClienteSintetico', clienteCpf: '98765432100', clienteEmail: 'cliente@teste.invalid' }
+test('o comprador sai só com os campos da lista: representante, IE, sexo e id do cliente que a entrada trouxer não saem', () => {
+  const entrada = {
+    ...linhaDoBanco(), representanteNome: 'RepresentanteSintetico', representanteCpf: '11122233344', clienteId: 'id-sintetico-do-cliente',
+    comprador: { ...linhaDoBanco().comprador, inscricaoEstadual: 'IESintetica', sexo: 'SexoSintetico' },
+  }
   const texto = JSON.stringify(linhaDaVendaMoto(entrada as LinhaVendaMotoBanco))
-  assert.equal(texto.includes('NomeClienteSintetico'), false)
-  assert.equal(texto.includes('98765432100'), false)
-  assert.equal(texto.includes('cliente@teste.invalid'), false)
+  for (const valor of ['RepresentanteSintetico', '11122233344', 'id-sintetico-do-cliente', 'IESintetica', 'SexoSintetico']) {
+    assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
+  }
 })
 
 test('linha da venda não autorizada sai com custo nulo', () => {

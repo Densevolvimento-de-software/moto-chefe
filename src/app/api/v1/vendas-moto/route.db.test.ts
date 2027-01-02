@@ -7,7 +7,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { apagarContasSemeadas, semearUsuario } from '@/test/semear-conta'
-import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import { ENDERECO_VAZIO, semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import type { ClienteDaApi } from '@/lib/api-leitura-cliente'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -44,7 +45,7 @@ const ENDPOINT = '/api/v1/vendas-moto'
 const DIA = { janeiro: '2026-01-25', fevereiro: '2026-02-10', virada: '2026-02-27', viradaSeguinte: '2026-02-28' }
 const sha = (texto: string) => createHash('sha256').update(texto).digest('hex')
 
-// Valores do cliente sintético: nenhum deles pode aparecer na resposta. O CEP é o único que sai.
+// Comprador sintético da venda. Sai em `cliente`; representante e IE continuam fora da resposta.
 const CLIENTE = {
   nome: 'NomeClienteSintetico323', cpf: '98765432100', celular: '35911112222', email: 'cliente323@teste.invalid',
   logradouro: 'LogradouroSintetico323', numero: 'NumeroSintetico323', complemento: 'ComplementoSintetico323',
@@ -74,6 +75,7 @@ const CHAVE = `chave-vm323-${randomUUID()}`
 type Venda = {
   data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number; custo: number | null; cepCliente: string | null; numeroNf: string | null
+  cliente: ClienteDaApi | null
 }
 type Corpo = { de?: string; ate?: string; vendas?: Venda[]; proximaPagina?: string | null; codigo?: string; frase?: string }
 
@@ -193,6 +195,7 @@ after(async () => {
   await db.execute(sql`delete from historico_estoque where loja_destino_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from notas_fiscais_saida where venda_id in (select id from vendas where loja_id = any(${sql.param(lojaIds)}::uuid[]))`)
   await db.execute(sql`delete from vendas where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
+  await db.execute(sql`delete from clientes where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from motos where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from precificacao_loja where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
@@ -210,8 +213,10 @@ test('chave válida: sai a venda MotoChefe das lojas marcadas, com a lista de co
   assert.equal(status, 200)
   const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
   assert.ok(linhaV, 'a venda da loja marcada deveria sair')
-  assert.deepEqual(Object.keys(linhaV).sort(), ['cepCliente', 'chassi', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
+  assert.deepEqual(Object.keys(linhaV).sort(), ['cepCliente', 'chassi', 'cliente', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
   assert.deepEqual(Object.keys(linhaV.loja).sort(), ['id', 'nome'])
+  assert.deepEqual(Object.keys(linhaV.cliente ?? {}).sort(), ['documento', 'email', 'endereco', 'nome', 'telefone', 'tipoPessoa'])
+  assert.deepEqual(Object.keys(linhaV.cliente?.endereco ?? {}).sort(), ['bairro', 'cep', 'cidade', 'complemento', 'logradouro', 'numero', 'uf'])
   assert.ok(linhaV.vendedor, 'o vendedor de pessoa deveria sair')
   assert.deepEqual(Object.keys(linhaV.vendedor).sort(), ['id', 'nome'])
   assert.equal(linhaV.data, '2026-02-10')
@@ -308,11 +313,78 @@ test('venda sem custo em lugar nenhum, de Conta autorizada, sai nula e não zero
   assert.equal(linhaV?.custo, null)
 })
 
-test('dados do cliente não saem; o CEP sai', async () => {
-  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z', cep: '30140999' })
+/** A venda de fevereiro pedida, com o texto cru da resposta em que ela veio. */
+async function vendaDeFevereiro(numero: number) {
   const { texto, corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
-  for (const valor of Object.values(CLIENTE)) assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
-  assert.equal(deste(corpo.vendas).find(x => x.numero === v.numero)?.cepCliente, '30140999')
+  const saida = deste(corpo.vendas).find(x => x.numero === numero)
+  assert.ok(saida, 'a venda deveria sair')
+  return { saida, texto }
+}
+
+test('comprador gravado na venda sai em cliente, e o CEP dele é o mesmo de cepCliente', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z' })
+  const { saida } = await vendaDeFevereiro(v.numero)
+  assert.deepEqual(saida.cliente, {
+    nome: CLIENTE.nome, tipoPessoa: 'fisica', documento: '987.654.321-00', email: CLIENTE.email, telefone: CLIENTE.celular,
+    endereco: {
+      logradouro: CLIENTE.logradouro, numero: CLIENTE.numero, complemento: CLIENTE.complemento, bairro: CLIENTE.bairro,
+      cep: CEP, cidade: CLIENTE.cidade, uf: CLIENTE.estado,
+    },
+  })
+  assert.equal(saida.cepCliente, CEP)
+})
+
+test('cadastro ligado à venda com outros dados não muda o cliente: sai o comprador da venda', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z' })
+  const cadastro = await linha(sql`insert into clientes (nome, cpf_cnpj, email, endereco, conta_id)
+    values ('CadastroAlteradoSintetico323', '32312312312', 'cadastro323@teste.invalid', 'RuaDoCadastroSintetica323', ${A.contaId}) returning id`)
+  await db.execute(sql`update vendas set cliente_id = ${cadastro.id} where id = ${v.id}`)
+  const { saida, texto } = await vendaDeFevereiro(v.numero)
+  assert.equal(saida.cliente?.nome, CLIENTE.nome)
+  assert.equal(saida.cliente?.email, CLIENTE.email)
+  assert.equal(saida.cliente?.endereco.logradouro, CLIENTE.logradouro)
+  for (const valor of ['CadastroAlteradoSintetico323', 'cadastro323@teste.invalid', 'RuaDoCadastroSintetica323', cadastro.id]) {
+    assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
+  }
+})
+
+test('venda só com nome e documento: o resto sai nulo e o endereço continua um objeto', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z', cliente: false, cep: null })
+  const { saida } = await vendaDeFevereiro(v.numero)
+  assert.deepEqual(saida.cliente, {
+    nome: 'Cliente sem dado', tipoPessoa: 'fisica', documento: '000.000.000-00', email: null, telefone: null, endereco: ENDERECO_VAZIO,
+  })
+  assert.equal(saida.cepCliente, null)
+})
+
+test('CEP gravado com hífen: em cliente sai só com dígitos e cepCliente continua como gravado', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z', cep: '30140-071' })
+  const { saida } = await vendaDeFevereiro(v.numero)
+  assert.equal(saida.cliente?.endereco.cep, '30140071')
+  assert.equal(saida.cepCliente, '30140-071')
+})
+
+test('representante e inscrição estadual do comprador continuam fora da resposta', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z', cep: '30140999' })
+  const { saida, texto } = await vendaDeFevereiro(v.numero)
+  for (const valor of [CLIENTE.representanteNome, CLIENTE.representanteCpf, CLIENTE.ie]) {
+    assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
+  }
+  assert.equal(saida.cepCliente, '30140999')
+})
+
+test('comprador de venda em loja não marcada, de Conta desativada ou de grupo inativo não sai', async () => {
+  const vender = async (lojaId: string, comprador: string) => {
+    const v = await semearVenda({ lojaId, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z' })
+    await db.execute(sql`update vendas set cliente_nome = ${comprador}, cliente_email = ${`${comprador}@teste.invalid`} where id = ${v.id}`)
+    return v
+  }
+  const deFora = ['CompradorNaoMarcada323', 'CompradorDesativada323', 'CompradorInativo323']
+  for (const [i, lojaId] of [A2, C1, D1].entries()) await vender(lojaId, deFora[i])
+  const controle = await vender(A1, 'CompradorMarcada323')
+  const { texto } = await vendaDeFevereiro(controle.numero)
+  assert.equal(texto.includes('CompradorMarcada323'), true, 'controle: o comprador da loja marcada deveria sair')
+  for (const comprador of deFora) assert.equal(texto.includes(comprador), false, `não pode sair: ${comprador}`)
 })
 
 /** Vendedor com loja e Conta escolhidas. O e-mail leva o prefixo: a limpeza da Conta apaga pelo padrão. */

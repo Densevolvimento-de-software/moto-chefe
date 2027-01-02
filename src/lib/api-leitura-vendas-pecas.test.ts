@@ -10,11 +10,13 @@ const LINHA: LinhaVendaPecaBanco = {
   lojaId: '0195f2a4-6c1e-7000-8000-0000000000aa', lojaNome: 'Loja Sintética Peças',
   vendedorId: '0195f2a4-6c1e-7000-8000-0000000000bb', vendedorNome: 'Vendedora Sintética',
   peca: 'Peça Sintética', quantidade: 2, valorUnitario: 50, valor: 100, totalCobrado: 130, temBonificacao: false,
+  cadastro: null, solto: { nome: 'Comprador Sintético', tipoPessoa: 'juridica', documento: '12345678000195' },
 }
 
-test('a linha sai só com data, número, loja, vendedor, peça, quantidade, valores e a bonificação da venda', () => {
+test('a linha sai só com data, número, loja, vendedor, peça, quantidade, valores, a bonificação da venda e o cliente', () => {
   const saida = linhaDaVendaPeca(LINHA)
-  assert.deepEqual(Object.keys(saida).sort(), ['data', 'loja', 'numero', 'peca', 'quantidade', 'temBonificacao', 'totalCobrado', 'valor', 'valorUnitario', 'vendedor'])
+  assert.deepEqual(Object.keys(saida).sort(), ['cliente', 'data', 'loja', 'numero', 'peca', 'quantidade', 'temBonificacao', 'totalCobrado', 'valor', 'valorUnitario', 'vendedor'])
+  assert.deepEqual([saida.cliente?.nome, saida.cliente?.tipoPessoa, saida.cliente?.documento], ['Comprador Sintético', 'juridica', '12.345.678/0001-95'])
   assert.deepEqual(Object.keys(saida.loja).sort(), ['id', 'nome'])
   assert.deepEqual(saida.vendedor, { id: LINHA.vendedorId, nome: 'Vendedora Sintética' })
   assert.equal(saida.valor, 100)
@@ -36,6 +38,26 @@ test('bonificação: a linha mantém o valor do item; a venda leva o total cobra
   assert.equal(saida.valor, 50)
   assert.equal(saida.totalCobrado, 60)
   assert.equal(saida.temBonificacao, true)
+})
+
+test('o cadastro ligado vale no lugar dos campos soltos; sem nenhum dos dois o cliente é nulo', () => {
+  const cadastro = {
+    nome: 'Cadastro Sintético', tipoPessoa: 'fisica', documento: '12345678909', email: null, telefone: null,
+    logradouro: null, numero: null, complemento: null, bairro: null, cep: null, cidade: null, uf: null,
+  }
+  assert.equal(linhaDaVendaPeca({ ...LINHA, cadastro }).cliente?.nome, 'Cadastro Sintético')
+  assert.equal(linhaDaVendaPeca({ ...LINHA, solto: { nome: null, tipoPessoa: 'fisica', documento: null } }).cliente, null)
+})
+
+test('o cliente sai só com os campos da lista: representante, IE, sexo e id do cliente que a entrada trouxer não saem', () => {
+  const entrada = {
+    ...LINHA, clienteId: 'id-sintetico-do-cliente', representanteNome: 'RepresentanteSintetico',
+    solto: { ...LINHA.solto, inscricaoEstadual: 'IESintetica', sexo: 'SexoSintetico' },
+  }
+  const texto = JSON.stringify(linhaDaVendaPeca(entrada as LinhaVendaPecaBanco))
+  for (const valor of ['id-sintetico-do-cliente', 'RepresentanteSintetico', 'IESintetica', 'SexoSintetico']) {
+    assert.equal(texto.includes(valor), false, `não pode sair: ${valor}`)
+  }
 })
 
 test('cursor de item volta igual; sem texto é a primeira página', () => {

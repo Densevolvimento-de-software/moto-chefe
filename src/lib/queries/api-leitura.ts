@@ -3,8 +3,9 @@
 import { randomBytes } from 'node:crypto'
 import { after } from 'next/server'
 import { and, eq, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { apiAcessos, apiChaves, apiLimite, contas, grupos, lojas, usuarios } from '@/lib/db/schema'
+import { apiAcessos, apiChaves, apiLimite, clientes, contas, grupos, lojas, usuarios } from '@/lib/db/schema'
 import { sha256 } from '@/lib/assinatura/hash'
 import { origemDaRequisicao } from '@/lib/log-acoes'
 import { iguaisEmTempoConstante, tokenDoBearer } from '@/lib/tempo-constante'
@@ -172,6 +173,23 @@ export const contaAutorizada = () => eq(contas.autorizaCustoDespesaMeta, true)
 /** Custo só de Conta autorizada: a consulta de vendas (#323) usa a mesma condição de contaAutorizada. */
 export const custoDaContaExpr = (custo: SQL) =>
   sql<number | null>`CASE WHEN ${contaAutorizada()} THEN (${custo})::float8 ELSE NULL END`
+
+/**
+ * Comprador lido do cadastro (#1106). `nome` vem primeiro de propósito: o drizzle anula o objeto do left join quando a
+ * primeira coluna dele vem nula. Com uma coluna que aceita nulo na frente, o cadastro sem ela sumiria.
+ */
+export const camposDoCadastro = {
+  nome: clientes.nome, tipoPessoa: clientes.tipoPessoa, documento: clientes.cpfCnpj, email: clientes.email,
+  telefone: clientes.celular, logradouro: clientes.endereco, numero: clientes.numero, complemento: clientes.complemento,
+  bairro: clientes.bairro, cep: clientes.cep, cidade: clientes.cidade, uf: clientes.uf,
+}
+
+/**
+ * Liga o cadastro só quando ele é da Conta da loja do registro. A gravação já confere a Conta; aqui é a defesa: um id
+ * de outra Conta gravado por erro não leva o dado dela para fora.
+ */
+export const cadastroDaContaDaLoja = (clienteId: AnyPgColumn, contaDaLoja: AnyPgColumn) =>
+  and(eq(clientes.id, clienteId), eq(clientes.contaId, contaDaLoja))
 
 /** Lojas que saem na API. Inativa continua aparecendo, com ativa falso. */
 export async function listarLojasDaApi(): Promise<LojaDaApi[]> {
