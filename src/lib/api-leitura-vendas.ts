@@ -3,6 +3,7 @@
 import { diaValido, hojeBrt } from '@/lib/data-venda'
 import { diffDias } from '@/lib/calendario'
 import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
+import { clienteDaApi, type ClienteDaApi, type DadosDoComprador } from '@/lib/api-leitura-cliente'
 import {
   codificarCursorObjeto, cortarPagina, decodificarCursorObjeto, MAIOR_NUMERO_DO_CURSOR, TAMANHO_DA_PAGINA,
 } from '@/lib/api-leitura-pagina'
@@ -24,6 +25,8 @@ export type LinhaVendaMotoBanco = {
   modelo: string; cor: string; chassi: string; valor: number
   contaAutorizada: boolean; custo: number | null
   cepCliente: string | null; numeroNf: string | null
+  /** A venda não guarda o tipo de pessoa: ele sai do tamanho do documento. */
+  comprador: Omit<DadosDoComprador, 'tipoPessoa'>
 }
 
 export type VendaMotoDaApi = {
@@ -34,6 +37,7 @@ export type VendaMotoDaApi = {
   vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number
   custo: number | null; cepCliente: string | null; numeroNf: string | null
+  cliente: ClienteDaApi | null
 }
 
 export function periodoDaApi(params: { de?: string | null; ate?: string | null }): Periodo | null {
@@ -96,5 +100,6 @@ export function linhaDaVendaMoto(l: LinhaVendaMotoBanco): VendaMotoDaApi {
     custo: custoDaVenda(l.contaAutorizada, l.custo),
     cepCliente: l.cepCliente,
     numeroNf: l.numeroNf,
+    cliente: clienteDaApi(l.comprador),
   }
 }

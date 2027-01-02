@@ -60,6 +60,12 @@ export async function listarVendasMotoDaApi(
       custo: custoDaContaExpr(custoMotoExpr()),
       cepCliente: vendas.clienteCep,
       numeroNf: sql<string | null>`(${numeroDaNfViva()})`,
+      // O comprador gravado na venda, não o cadastro: a venda seguinte do mesmo documento sobrescreve o cadastro (#1106).
+      comprador: {
+        nome: vendas.clienteNome, documento: vendas.clienteCpf, email: vendas.clienteEmail, telefone: vendas.clienteCelular,
+        logradouro: vendas.clienteLogradouro, numero: vendas.clienteNumero, complemento: vendas.clienteComplemento,
+        bairro: vendas.clienteBairro, cep: vendas.clienteCep, cidade: vendas.clienteCidade, uf: vendas.clienteEstado,
+      },
     })
     .from(vendas)
     .innerJoin(motos, eq(vendas.motoId, motos.id))
