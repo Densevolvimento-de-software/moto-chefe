@@ -5,12 +5,12 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { cargos, lojas, modelos, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
+import { cargos, clientes, grupos, lojas, modelos, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { addDias } from '@/lib/calendario'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import type { Periodo } from '@/lib/api-leitura-vendas'
-import { lojasQueSaem } from '@/lib/queries/api-leitura'
+import { cadastroDaContaDaLoja, camposDoCadastro, lojasQueSaem } from '@/lib/queries/api-leitura'
 import { marcaDoPainel } from '@/lib/queries/painel-fabrica'
 import { pessoaQueSaiCamposSql } from '@/lib/queries/api-leitura-pessoas'
 import {
@@ -29,6 +29,7 @@ async function itensDaPagina(osIds: string[]): Promise<ItemOSBanco[]> {
     .select({
       osId: osItens.osId,
       tipo: osItens.tipo,
+      descricao: osItens.descricao,
       quantidade: sql<number>`${osItens.quantidade}::float8`,
       valorUnitario: sql<number>`${osItens.valorUnitario}::float8`,
       valor: sql<number>`round(${osItens.quantidade} * ${osItens.valorUnitario}, 2)::float8`,
@@ -67,9 +68,16 @@ export async function listarOSDaApi(
       marcaExterna: ordensServico.marcaExterna,
       modeloExterno: ordensServico.modeloExterno,
       valorTotal: sql<number | null>`${ordensServico.valorTotal}::float8`,
+      cadastro: camposDoCadastro,
+      solto: {
+        nome: ordensServico.clienteNomeExterno, tipoPessoa: ordensServico.clienteTipoPessoaExterno,
+        documento: ordensServico.clienteDocumentoExterno, telefone: ordensServico.clienteFoneExterno,
+      },
     })
     .from(ordensServico)
     .innerJoin(lojas, eq(ordensServico.lojaId, lojas.id))
+    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
+    .leftJoin(clientes, cadastroDaContaDaLoja(ordensServico.clienteId))
     .leftJoin(motos, eq(ordensServico.motoId, motos.id))
     // modelos.id é chave: o join não repete a OS. Moto de fora não tem modelo, então a marca sai nula.
     .leftJoin(modelos, eq(motos.modeloId, modelos.id))

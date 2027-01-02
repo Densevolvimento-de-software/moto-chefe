@@ -7,7 +7,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { apagarContasSemeadas, semearUsuario } from '@/test/semear-conta'
-import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import { ENDERECO_VAZIO, semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import type { ClienteDaApi } from '@/lib/api-leitura-cliente'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -74,10 +75,7 @@ const CHAVE = `chave-vm323-${randomUUID()}`
 type Venda = {
   data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number; custo: number | null; cepCliente: string | null; numeroNf: string | null
-  cliente: {
-    nome: string | null; tipoPessoa: string | null; documento: string | null; email: string | null; telefone: string | null
-    endereco: Record<'logradouro' | 'numero' | 'complemento' | 'bairro' | 'cep' | 'cidade' | 'uf', string | null>
-  } | null
+  cliente: ClienteDaApi | null
 }
 type Corpo = { de?: string; ate?: string; vendas?: Venda[]; proximaPagina?: string | null; codigo?: string; frase?: string }
 
@@ -322,8 +320,6 @@ async function vendaDeFevereiro(numero: number) {
   assert.ok(saida, 'a venda deveria sair')
   return { saida, texto }
 }
-
-const ENDERECO_VAZIO = { logradouro: null, numero: null, complemento: null, bairro: null, cep: null, cidade: null, uf: null }
 
 test('comprador gravado na venda sai em cliente, e o CEP dele é o mesmo de cepCliente', async () => {
   const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T17:00:00.000Z' })

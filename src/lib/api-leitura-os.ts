@@ -3,6 +3,7 @@
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitura-pagina'
 import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
+import { clienteDoCadastroOuSolto, type ClienteDaApi, type DadosDoComprador } from '@/lib/api-leitura-cliente'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehUuid } from '@/lib/uuid'
 
@@ -18,11 +19,15 @@ export type LinhaOSBanco = {
   motoId: string | null; chassiMoto: string | null; chassiOs: string | null
   marcaExterna: string | null; modeloExterno: string | null
   valorTotal: number | null
+  cadastro: DadosDoComprador | null
+  /** O cliente de fora, gravado na OS sem cadastro. */
+  solto: Partial<DadosDoComprador>
 }
 
 /** Item já com o valor da linha calculado no banco (quantidade x valor unitário, 2 casas). */
-export type ItemOSBanco = { osId: string; tipo: string; quantidade: number; valorUnitario: number; valor: number }
-export type ItemDaApi = { tipo: TipoDoItemDaApi; quantidade: number; valorUnitario: number; valor: number }
+export type ItemOSBanco = { osId: string; tipo: string; descricao: string; quantidade: number; valorUnitario: number; valor: number }
+/** A descrição é a gravada na OS, não o nome do catálogo. */
+export type ItemDaApi = { tipo: TipoDoItemDaApi; descricao: string; quantidade: number; valorUnitario: number; valor: number }
 
 export type OSDaApi = {
   id: string; numero: number | null; status: string
@@ -31,6 +36,7 @@ export type OSDaApi = {
   tecnico: { id: string; nome: string } | null
   chassi: string | null; marca: string | null; modelo: string | null
   itens: ItemDaApi[]; total: number
+  cliente: ClienteDaApi | null
 }
 
 /** Ordem da página: data de abertura até o milissegundo e id da OS (desempate). */
@@ -38,7 +44,8 @@ export type Cursor = { d: string; i: string }
 
 function itemDaApi(item: ItemOSBanco): ItemDaApi | null {
   if (!Object.hasOwn(TIPO_DO_ITEM, item.tipo)) return null
-  return { tipo: TIPO_DO_ITEM[item.tipo as keyof typeof TIPO_DO_ITEM], quantidade: item.quantidade, valorUnitario: item.valorUnitario, valor: item.valor }
+  const tipo = TIPO_DO_ITEM[item.tipo as keyof typeof TIPO_DO_ITEM]
+  return { tipo, descricao: item.descricao, quantidade: item.quantidade, valorUnitario: item.valorUnitario, valor: item.valor }
 }
 
 /** Moto do estoque sai só com chassi. Moto de fora sai com marca, modelo e o chassi informado na OS. */
@@ -60,6 +67,7 @@ function osDaApi(linha: LinhaOSBanco, itens: ItemOSBanco[]): OSDaApi {
     itens: itens.map(itemDaApi).filter((i): i is ItemDaApi => i !== null),
     // Número sempre: OS sem total gravado sai 0.
     total: linha.valorTotal ?? 0,
+    cliente: clienteDoCadastroOuSolto(linha.cadastro, linha.solto),
   }
 }
 

@@ -7,7 +7,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { apagarContasSemeadas, semearUsuario } from '@/test/semear-conta'
-import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import {
+  clienteDoCadastroSemeado, ENDERECO_VAZIO, semearCadastroDaApi, semearChaveDaApi, semearContaDaApi, semearLojaDaApi,
+} from '@/test/api-leitura-semear'
+import type { ClienteDaApi } from '@/lib/api-leitura-cliente'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -44,7 +47,8 @@ type OS = {
   id: string; numero: number | null; status: string; abertura: string; conclusao: string | null
   loja: { id: string; nome: string }; tecnico: { id: string; nome: string } | null
   chassi: string | null; marca: string | null; modelo: string | null
-  itens: { tipo: string; quantidade: number; valorUnitario: number; valor: number }[]; total: number | null
+  itens: { tipo: string; descricao: string; quantidade: number; valorUnitario: number; valor: number }[]; total: number | null
+  cliente: ClienteDaApi | null
 }
 type Corpo = { de?: string; ate?: string; ordens?: OS[]; proximaPagina?: string | null; codigo?: string; frase?: string }
 
@@ -218,37 +222,39 @@ test('chave válida: a OS da loja marcada sai com a lista fechada de campos, e o
   assert.equal(status, 200)
   const saida = deste(corpo.ordens).find(o => o.id === os)
   assert.ok(saida, 'a OS da loja marcada deveria sair')
-  assert.deepEqual(Object.keys(saida).sort(), ['abertura', 'chassi', 'conclusao', 'id', 'itens', 'loja', 'marca', 'modelo', 'numero', 'status', 'tecnico', 'total'])
-  assert.deepEqual(Object.keys(saida.itens[0]).sort(), ['quantidade', 'tipo', 'valor', 'valorUnitario'])
+  assert.deepEqual(Object.keys(saida).sort(), ['abertura', 'chassi', 'cliente', 'conclusao', 'id', 'itens', 'loja', 'marca', 'modelo', 'numero', 'status', 'tecnico', 'total'])
+  assert.deepEqual(Object.keys(saida.itens[0]).sort(), ['descricao', 'quantidade', 'tipo', 'valor', 'valorUnitario'])
   assert.equal(saida.numero, 9001)
   assert.equal(saida.chassi, chassi)
   assert.equal(saida.loja.id, A1)
 })
 
-test('texto de cliente, placa, descrição, diagnóstico, observações, motivo e descrição livre do item não aparecem na resposta', async () => {
-  const textos = ['ClienteSintetico325Nome', '99988877766', '61999998888', 'PLA325X', 'DescricaoSintetica325', 'DiagnosticoSintetico325', 'ObservacaoSintetica325', 'MotivoSintetico325', 'ItemLivreSintetico325']
+test('placa, descrição, diagnóstico, observações e motivo da OS não aparecem na resposta', async () => {
+  const textos = ['PLA325X', 'DescricaoSintetica325', 'DiagnosticoSintetico325', 'ObservacaoSintetica325', 'MotivoSintetico325']
   const dia = '2026-03-21'
   const os = await semearOS({
     lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`,
-    clienteNome: textos[0], clienteDoc: textos[1], clienteFone: textos[2], placa: textos[3],
-    descricao: textos[4], diagnostico: textos[5], observacoes: textos[6],
+    clienteNome: 'Cliente Sintético 325', placa: textos[0], descricao: textos[1], diagnostico: textos[2], observacoes: textos[3],
   })
-  await semearItem(os, { tipo: 'peca', quantidade: 1, valorUnitario: 10, descricao: textos[8] })
-  await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T16:00:00.000Z`, status: 'cancelada', dataConclusao: null, motivo: textos[7] })
+  await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T16:00:00.000Z`, status: 'cancelada', dataConclusao: null, motivo: textos[4] })
   const { corpo, texto } = await chamar(periodo(dia, dia))
   assert.ok(deste(corpo.ordens).some(o => o.id === os), 'controle: a OS deveria sair')
   for (const t of textos) assert.equal(texto.includes(t), false, `"${t}" não pode sair na resposta`)
 })
 
-test('nome da peça do catálogo não sai; o item sai com tipo, quantidade e valor', async () => {
+test('item sai com a descrição gravada na OS; o nome da peça do catálogo não sai', async () => {
   const catalogo = await linha(sql`insert into pecas_catalogo (nome, valor, conta_id) values ('PecaCatalogoSintetica325', 10, ${A.contaId}) returning id`)
   const dia = '2026-03-22'
   const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z` })
-  await semearItem(os, { tipo: 'peca', quantidade: 1, valorUnitario: 10, pecaId: catalogo.id, descricao: 'Peça livre 325' })
+  await semearItem(os, { tipo: 'peca', quantidade: 1, valorUnitario: 10, pecaId: catalogo.id, descricao: 'Peça gravada na OS 325' })
+  await semearItem(os, { tipo: 'servico', quantidade: 1, valorUnitario: 20, descricao: 'Serviço gravado na OS 325' })
   const { corpo, texto } = await chamar(periodo(dia, dia))
   assert.equal(texto.includes('PecaCatalogoSintetica325'), false)
   const saida = deste(corpo.ordens).find(o => o.id === os)
-  assert.deepEqual(saida?.itens, [{ tipo: 'peca', quantidade: 1, valorUnitario: 10, valor: 10 }])
+  assert.deepEqual(saida?.itens, [
+    { tipo: 'peca', descricao: 'Peça gravada na OS 325', quantidade: 1, valorUnitario: 10, valor: 10 },
+    { tipo: 'mao_de_obra', descricao: 'Serviço gravado na OS 325', quantidade: 1, valorUnitario: 20, valor: 20 },
+  ])
 })
 
 test('técnico sai com o id do usuário e o nome; OS sem técnico sai com técnico nulo', async () => {
@@ -449,8 +455,8 @@ test('itens: serviço vira mão de obra, peça vira peça; valor da linha é qua
   const { corpo } = await chamar(periodo(dia, dia))
   const saida = deste(corpo.ordens).find(o => o.id === os)
   assert.deepEqual(saida?.itens, [
-    { tipo: 'mao_de_obra', quantidade: 2, valorUnitario: 150.5, valor: 301 },
-    { tipo: 'peca', quantidade: 1.5, valorUnitario: 99.99, valor: 149.99 },
+    { tipo: 'mao_de_obra', descricao: 'Item sintético 325', quantidade: 2, valorUnitario: 150.5, valor: 301 },
+    { tipo: 'peca', descricao: 'Item sintético 325', quantidade: 1.5, valorUnitario: 99.99, valor: 149.99 },
   ])
 })
 
@@ -615,12 +621,18 @@ test('501 OS com itens: 500 na primeira página com cursor e a 501ª na segunda,
   const instante = `${dia}T12:00:00.000Z`
   await semear501NoMesmoInstante(A1, A.abertaPorId, instante, 501)
   await semearItensNasOS(A1, instante)
+  // Parte das OS com cadastro ligado: o join do cadastro não pode repetir nem tirar linha da página.
+  const clienteId = await semearCadastroDaApi(db, A.contaId, 'Massa325', '32532532533')
+  await db.execute(sql`update ordens_servico set cliente_id = ${clienteId}
+    where loja_id = ${A1} and data_abertura = ${instante}::timestamptz and abs(hashtext(id::text)) % 2 = 0`)
   const paginas = await percorrer(periodo(dia, dia))
   assert.equal(paginas[0].ordens?.length, 500)
   assert.ok(paginas[0].proximaPagina, 'a primeira página deveria apontar para a próxima')
   const ours = paginas.flatMap(p => deste(p.ordens))
   assert.equal(ours.length, 501)
   assert.equal(new Set(ours.map(o => o.id)).size, 501)
+  assert.equal(ours.some(o => o.cliente?.nome === 'Cadastro Massa325'), true)
+  assert.equal(ours.some(o => o.cliente === null), true)
 })
 
 test('OS no último microssegundo do dia de Brasília entra nesse dia; a do instante seguinte entra no dia de amanhã', async () => {
@@ -648,16 +660,94 @@ test('OS no mesmo milissegundo saem pela ordem do id, mesmo com microssegundos d
   assert.deepEqual(deste(paginas[1].ordens).map(o => o.id), [maior])
 })
 
-test('cliente do cadastro ligado à OS não sai: nome, documento, telefone, e-mail, endereço e o id dele ficam fora da resposta', async () => {
-  const cliente = await linha(sql`insert into clientes (nome, cpf_cnpj, celular, email, endereco, conta_id)
-    values ('ClienteCadastroSintetico325', '44455566677', '61988887777', 'cadastro325@teste.invalid', 'EnderecoCadastroSintetico325', ${A.contaId}) returning id`)
+/** A OS pedida na resposta do dia, com o texto cru da resposta. */
+async function osDoDia(dia: string, id: string) {
+  const { corpo, texto } = await chamar(periodo(dia, dia))
+  const saida = deste(corpo.ordens).find(o => o.id === id)
+  assert.ok(saida, 'a OS deveria sair')
+  return { saida, texto }
+}
+
+test('cliente do cadastro ligado à OS sai inteiro; id dele, do agendamento, sexo e IE não saem', async () => {
+  const clienteId = await semearCadastroDaApi(db, A.contaId, 'Ligado325', '32532532511')
   const agendamentoId = (await linha(sql`insert into agendamentos (loja_id, cliente_nome, cliente_fone, tipo_servico, data_hora_inicio)
     values (${A1}, 'ClienteAgendamento325', '61999990000', 'revisao', '2026-05-13T13:00:00.000Z') returning id`)).id
   const dia = '2026-05-13'
-  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`, clienteId: cliente.id, agendamentoId })
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`, clienteId, agendamentoId })
+  const { saida, texto } = await osDoDia(dia, os)
+  assert.deepEqual(saida.cliente, clienteDoCadastroSemeado('Ligado325', '325.325.325-11'))
+  for (const t of [clienteId, agendamentoId, 'ClienteAgendamento325', 'IELigado325', 'feminino', 'contribuinte']) {
+    assert.equal(texto.includes(t), false, `"${t}" não pode sair na resposta`)
+  }
+})
+
+test('cliente de fora da OS sai com nome, telefone, documento e tipo; e-mail e endereço nulos', async () => {
+  const dia = '2026-03-10'
+  const os = await semearOS({
+    lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`,
+    clienteNome: 'Empresa De Fora 325', clienteFone: '(61) 99999-8888', clienteDoc: '12345678000195',
+  })
+  await execRows(sql`update ordens_servico set cliente_tipo_pessoa_externo = 'juridica' where id = ${os}`)
+  const { saida } = await osDoDia(dia, os)
+  assert.deepEqual(saida.cliente, {
+    nome: 'Empresa De Fora 325', tipoPessoa: 'juridica', documento: '12.345.678/0001-95', email: null, telefone: '61999998888',
+    endereco: ENDERECO_VAZIO,
+  })
+})
+
+test('OS sem cadastro e sem nome, documento nem telefone: cliente nulo', async () => {
+  const dia = '2026-03-11'
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z` })
+  await execRows(sql`update ordens_servico set cliente_tipo_pessoa_externo = 'fisica' where id = ${os}`)
+  const { saida } = await osDoDia(dia, os)
+  assert.equal(saida.cliente, null)
+})
+
+test('cadastro ligado e nome de fora na mesma OS: sai o cadastro e o nome de fora não aparece', async () => {
+  const dia = '2026-03-12'
+  const clienteId = await semearCadastroDaApi(db, A.contaId, 'Duplo325', '32532532544')
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`, clienteId, clienteNome: 'NomeDeForaIgnorado325' })
+  const { saida, texto } = await osDoDia(dia, os)
+  assert.equal(saida.cliente?.nome, 'Cadastro Duplo325')
+  assert.equal(texto.includes('NomeDeForaIgnorado325'), false)
+})
+
+test('cadastro sem celular não é completado pelo telefone de fora da OS', async () => {
+  const dia = '2026-03-13'
+  const cadastro = await linha(sql`insert into clientes (nome, conta_id) values ('Cadastro Sem Celular 325', ${A.contaId}) returning id`)
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`, clienteId: cadastro.id, clienteFone: '61977776666' })
+  const { saida, texto } = await osDoDia(dia, os)
+  assert.deepEqual(saida.cliente, {
+    nome: 'Cadastro Sem Celular 325', tipoPessoa: 'fisica', documento: null, email: null, telefone: null, endereco: ENDERECO_VAZIO,
+  })
+  assert.equal(texto.includes('61977776666'), false)
+})
+
+test('cadastro de outra Conta ligado à OS não sai: vale o cliente de fora, ou nenhum quando a OS não tem', async () => {
+  const dia = '2026-03-14'
+  const deOutraConta = await semearCadastroDaApi(db, B.contaId, 'ContaB325', '32532532522')
+  const base = { lojaId: A1, abertaPor: A.abertaPorId, dataAbertura: `${dia}T15:00:00.000Z`, clienteId: deOutraConta }
+  const comSolto = await semearOS({ ...base, clienteNome: 'Solto Da Conta A 325' })
+  const semSolto = await semearOS(base)
   const { corpo, texto } = await chamar(periodo(dia, dia))
-  assert.ok(deste(corpo.ordens).some(o => o.id === os), 'controle: a OS com cliente do cadastro deveria sair')
-  for (const t of ['ClienteCadastroSintetico325', '44455566677', '61988887777', 'cadastro325@teste.invalid', 'EnderecoCadastroSintetico325', cliente.id, agendamentoId]) {
+  for (const t of ['Cadastro ContaB325', 'ContaB325@teste.invalid', 'Rua ContaB325', '325.325.325-22', deOutraConta]) {
+    assert.equal(texto.includes(t), false, `"${t}" não pode sair na resposta`)
+  }
+  assert.equal(deste(corpo.ordens).find(o => o.id === comSolto)?.cliente?.nome, 'Solto Da Conta A 325')
+  assert.equal(deste(corpo.ordens).find(o => o.id === semSolto)?.cliente, null)
+})
+
+test('cliente de OS de loja não marcada, de Conta desativada ou de grupo inativo não sai', async () => {
+  const dia = '2026-03-15'
+  const vender = (lojaId: string, abertaPor: string, clienteNome: string) =>
+    semearOS({ lojaId, abertaPor, dataAbertura: `${dia}T15:00:00.000Z`, clienteNome })
+  const controle = await vender(A1, A.abertaPorId, 'ClienteMarcada325')
+  await vender(A2, A.abertaPorId, 'ClienteNaoMarcada325')
+  await vender(C1, C.abertaPorId, 'ClienteDesativada325')
+  await vender(D1, D.abertaPorId, 'ClienteInativo325')
+  const { texto } = await osDoDia(dia, controle)
+  assert.equal(texto.includes('ClienteMarcada325'), true, 'controle: o cliente da loja marcada deveria sair')
+  for (const t of ['ClienteNaoMarcada325', 'ClienteDesativada325', 'ClienteInativo325']) {
     assert.equal(texto.includes(t), false, `"${t}" não pode sair na resposta`)
   }
 })

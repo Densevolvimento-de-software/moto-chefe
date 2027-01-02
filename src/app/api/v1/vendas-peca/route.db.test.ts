@@ -7,7 +7,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { apagarContasSemeadas, type Base } from '@/test/semear-conta'
-import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
+import {
+  clienteDoCadastroSemeado, ENDERECO_VAZIO, semearCadastroDaApi, semearChaveDaApi, semearContaDaApi, semearLojaDaApi,
+} from '@/test/api-leitura-semear'
+import type { ClienteDaApi } from '@/lib/api-leitura-cliente'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -41,11 +44,7 @@ const DOCUMENTO_UNICO = '12312312399'
 const FORMA_UNICA = 'formaUnica324'
 const OPERADORA_UNICA = 'OperadoraUnica324'
 
-type Cliente = {
-  nome: string | null; tipoPessoa: string | null; documento: string | null; email: string | null; telefone: string | null
-  endereco: Record<'logradouro' | 'numero' | 'complemento' | 'bairro' | 'cep' | 'cidade' | 'uf', string | null>
-}
-type Linha = { data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null; peca: string; quantidade: number; valorUnitario: number; valor: number; totalCobrado: number; temBonificacao: boolean; cliente: Cliente | null }
+type Linha = { data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null; peca: string; quantidade: number; valorUnitario: number; valor: number; totalCobrado: number; temBonificacao: boolean; cliente: ClienteDaApi | null }
 type Corpo = { itens?: Linha[]; proximaPagina?: string | null; codigo?: string; frase?: string; de?: string; ate?: string }
 
 async function gravarChave(token: string) {
@@ -136,17 +135,6 @@ async function semearVenda(o: OpcoesVenda): Promise<string> {
   }
   return id
 }
-
-/** Cadastro completo, sintético, gravado como a tela grava (telefone e CEP com máscara). Devolve o id. */
-async function semearCadastro(base: Base, marca: string, cpf: string): Promise<string> {
-  const [linha] = await execRows(sql`insert into clientes (nome, tipo_pessoa, cpf_cnpj, sexo, email, celular, endereco, numero,
-      complemento, bairro, cep, cidade, uf, indicador_ie, inscricao_estadual, conta_id)
-    values (${`Cadastro ${marca}`}, 'fisica', ${cpf}, 'feminino', ${`${marca}@teste.invalid`}, '(35) 93333-4444', ${`Rua ${marca}`}, '12',
-      'Sala 1', 'Centro', '37500-000', 'Cidade Sintética', 'MG', 'contribuinte', ${`IE${marca}`}, ${base.contaId}) returning id`)
-  return linha.id as string
-}
-
-const ENDERECO_VAZIO = { logradouro: null, numero: null, complemento: null, bairro: null, cep: null, cidade: null, uf: null }
 
 /** Venda de um item só, na loja marcada A1, com o item marcado pela descrição. */
 function semearVendaDeUmItem(descricao: string, o: Partial<OpcoesVenda> = {}): Promise<string> {
@@ -252,7 +240,7 @@ test('colunas exatas: cada item tem só os campos da lista; forma de pagamento e
 })
 
 test('peça com cadastro ligado: o cadastro inteiro sai em cada item da venda; id, sexo e IE não saem', async () => {
-  const clienteId = await semearCadastro(A, 'Ligado324', '32432432411')
+  const clienteId = await semearCadastroDaApi(db, A.contaId, 'Ligado324', '32432432411')
   const venda = await semearVendaDeUmItem('Cadastro 324 um')
   await execRows(sql`insert into vendas_pecas_itens (venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
     values (${venda}, ${pecaA}, 'Cadastro 324 dois', 1, 10)`)
@@ -261,10 +249,7 @@ test('peça com cadastro ligado: o cadastro inteiro sai em cada item da venda; i
   const minhas = itens.filter(i => i.peca.startsWith('Cadastro 324 '))
   assert.equal(minhas.length, 2)
   for (const item of minhas) {
-    assert.deepEqual(item.cliente, {
-      nome: 'Cadastro Ligado324', tipoPessoa: 'fisica', documento: '324.324.324-11', email: 'Ligado324@teste.invalid', telefone: '35933334444',
-      endereco: { logradouro: 'Rua Ligado324', numero: '12', complemento: 'Sala 1', bairro: 'Centro', cep: '37500000', cidade: 'Cidade Sintética', uf: 'MG' },
-    })
+    assert.deepEqual(item.cliente, clienteDoCadastroSemeado('Ligado324', '324.324.324-11'))
   }
   const tudo = textos.join('\n')
   for (const t of [clienteId, 'IELigado324', 'feminino', 'contribuinte']) assert.equal(tudo.includes(t), false, `não pode sair: ${t}`)
@@ -317,7 +302,7 @@ test('comprador de venda de peça em loja não marcada, de Conta desativada ou d
 })
 
 test('cadastro de outra Conta ligado à venda não sai: vale o comprador solto, ou nenhum quando a venda não tem', async () => {
-  const deOutraConta = await semearCadastro(B, 'ContaB324', '32432432422')
+  const deOutraConta = await semearCadastroDaApi(db, B.contaId, 'ContaB324', '32432432422')
   const comSolto = await semearVendaDeUmItem('Outra Conta 324 com solto', { clienteNome: 'Solto Da Conta A 324' })
   const semSolto = await semearVendaDeUmItem('Outra Conta 324 sem solto')
   await execRows(sql`update vendas_pecas set cliente_nome = null, cliente_documento = null where id = ${semSolto}`)
@@ -477,7 +462,7 @@ test('paginação: 501 itens de uma venda saem em páginas de até 500, sem repe
   await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
     select ('00000325-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ${venda}, ${pecaA}, 'Lote 325 ' || g, 1, 1
     from generate_series(1, 501) g`)
-  await execRows(sql`update vendas_pecas set cliente_id = ${await semearCadastro(A, 'Pagina324', '32432432433')} where id = ${venda}`)
+  await execRows(sql`update vendas_pecas set cliente_id = ${await semearCadastroDaApi(db, A.contaId, 'Pagina324', '32432432433')} where id = ${venda}`)
   let cursor: string | null = null
   const vistos: string[] = []
   const compradores = new Set<string | null | undefined>()
