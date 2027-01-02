@@ -99,10 +99,10 @@ const lotadoNoCd = () => sessaoDe('aux_adm', cdNorte)
 const lotadoNaUnica = () => sessaoDe('aux_adm', sul.lojaId)
 
 /** Devolve o HTML e o texto corrido (sem as tags): `tem` confere frases inteiras no texto; `nada` procura no HTML inteiro, atributos (`title`, `aria-label`, `data-*`) incluídos. */
-async function abrir(usuario: Record<string, unknown>, grupoAtivo: string = norte.grupoId) {
+async function abrir(usuario: Record<string, unknown>, grupoAtivo: string = norte.grupoId, status?: string) {
   sessao = usuario
   grupoNoCookie = grupoAtivo
-  const html = renderToStaticMarkup(createElement('div', null, await Pagina()))
+  const html = renderToStaticMarkup(createElement('div', null, await Pagina({ searchParams: Promise.resolve({ status }) })))
   return { html, texto: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }
 }
 const SUSPENSO_DA_LOJA = (loja: string) => `Acesso suspenso A mensalidade da loja ${loja} está vencida há mais de 5 dias. Os dados estão guardados e o acesso volta sozinho assim que o pagamento for confirmado.`
@@ -210,6 +210,27 @@ test('no 5º dia ninguém cai: o lotado vê o aviso comum e o sócio, a loja ven
   const doSocio = await abrir(socio())
   tem(doSocio, NOMES.bairro, 'Vencida', 'Voltar ao sistema')
   nada(doSocio, 'Bloqueada', 'Acesso suspenso')
+})
+
+const NOME_NO_MP = 'em nome de INFINITY FIT - BIKE FIT SYSTEM'
+const NAO_PAGUE_DE_NOVO = 'Não pague de novo.'
+
+test('avisos do pagamento: o nome no Mercado Pago aparece a quem paga; o "não pague de novo", só na volta com pagamento (#1097)', async () => {
+  await cobrancas(doNorte(norte.lojaId, venceuHa(-3)))
+  for (const status of ['approved', 'pending', 'in_process']) {
+    const { texto } = await abrir(socio(), norte.grupoId, status)
+    assert.ok(texto.includes(NOME_NO_MP) && texto.includes(NAO_PAGUE_DE_NOVO), `${status}: ${texto}`)
+  }
+  for (const status of [undefined, 'null', 'rejected']) {
+    const { texto } = await abrir(socio(), norte.grupoId, status)
+    assert.ok(texto.includes(NOME_NO_MP) && !texto.includes(NAO_PAGUE_DE_NOVO), `${status}: ${texto}`)
+  }
+  nada(await abrir(lotadoCentro(), norte.grupoId, 'approved'), NOME_NO_MP, NAO_PAGUE_DE_NOVO)
+})
+
+test('avisos do pagamento: sem cobrança em aberto, a volta não mostra nenhum dos dois', async () => {
+  await cobrancas()
+  nada(await abrir(socio(), norte.grupoId, 'approved'), NOME_NO_MP, NAO_PAGUE_DE_NOVO)
 })
 
 test('Rede B: o sócio de B com o cookie do Grupo Norte forjado não vê cobrança da Rede A nem paga a cobrança dela pelo id', async () => {

@@ -7,12 +7,13 @@ import { GroupSelector } from '@/components/layout/group-selector'
 import { podePagarMensalidade, valorAtualizado } from '@/lib/mensalidade/regras'
 import { abertasCobraveis, SEM_MENSALIDADE, situacaoDasAbertas } from '@/lib/mensalidade/bloqueio'
 import { gruposDaMensalidade } from '@/lib/mensalidade/grupos'
-import { CabecalhoMensalidade, ListaMensalidades } from './lista'
+import { AvisosPagamento, CabecalhoMensalidade, ListaMensalidades } from './lista'
 
 // Fora do layout do painel de propósito: é a única tela aberta para quem caiu na mensalidade.
 // Quem cai é o que a regra do layout diz (`situacaoDasAbertas`, por loja: #704); quem paga vê as mensalidades de todos os
 // grupos que enxerga, agrupadas por grupo, e troca de grupo pelo seletor para sair de um bloqueado. Variante A (14/12/2026).
-export default async function MensalidadePage() {
+export default async function MensalidadePage({ searchParams }: { searchParams: Promise<{ status?: string | string[] }> }) {
+  const { status } = await searchParams
   const usuario = await getUsuarioLogado()
   const ativo = await grupoAtivoDaRequisicao(usuario).catch(() => null)
   const paga = podePagarMensalidade(usuario.papel)
@@ -40,6 +41,7 @@ export default async function MensalidadePage() {
       />
 
       <main className="mx-auto max-w-6xl space-y-3 px-4 py-6 sm:px-6">
+        {paga && linhas.length > 0 && <AvisosPagamento statusVolta={status} />}
         <ListaMensalidades paga={paga} linhas={linhas} hoje={hoje} leituraFalhou={leitura.falhou} unico={unico} />
 
         <div className="flex justify-between pt-2 text-sm">

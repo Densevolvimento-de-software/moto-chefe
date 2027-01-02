@@ -4,6 +4,7 @@ import { formatarNumeroBR } from '@/lib/numero-br'
 import { estaBloqueado, estaVencida, prazoSemMulta } from '@/lib/mensalidade/regras'
 import type { AbertaCobravel } from '@/lib/mensalidade/bloqueio'
 import { dataPuraBr } from '@/lib/data-venda'
+import { CONTRATADA } from '@/lib/mova-empresa'
 import { emLista, plural } from '@/lib/texto'
 import { LinhaPagavel } from './linha-pagavel'
 
@@ -53,6 +54,26 @@ export function CabecalhoMensalidade({ grupo, unico, adesoes, loja, bloqueado, t
         )}
       </div>
     </section>
+  )
+}
+
+/** Status com que o Mercado Pago devolve quem gerou ou fez um pagamento. Sem pagamento, a volta traz `status=null`. */
+const VOLTA_COM_PAGAMENTO = ['approved', 'pending', 'in_process']
+
+/**
+ * Avisos de quem paga: o nome que vai aparecer no Mercado Pago e, na volta de lá, que a confirmação demora (#1097). O status vem da URL,
+ * que qualquer um edita: só escolhe o texto, nunca dá baixa.
+ */
+export function AvisosPagamento({ statusVolta }: { statusVolta?: string | string[] }) {
+  return (
+    <>
+      {typeof statusVolta === 'string' && VOLTA_COM_PAGAMENTO.includes(statusVolta) && (
+        <p role="status" className="rounded-lg border bg-card p-4 text-sm">
+          Se você acabou de pagar, aguarde a confirmação: o PIX leva alguns minutos e o boleto pode demorar mais. Não pague de novo.
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">O pagamento é feito pelo Mercado Pago, em nome de {CONTRATADA.nomeNoMercadoPago}.</p>
+    </>
   )
 }
 
