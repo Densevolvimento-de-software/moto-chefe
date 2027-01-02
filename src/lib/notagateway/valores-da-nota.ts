@@ -22,7 +22,7 @@ type Leitura = { ok: true; valores: ValoresDaNota | null } | { ok: false; erro: 
 
 // Em centavos inteiros e sem folga: pagamento a mais a Nota Gateway lançaria como troco, calada.
 const emCentavos = (v: number) => Math.round(v * 100)
-const ehValorDaNota = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && fechaNoCentavo(v)
+const ehValorDaNota = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && emCentavos(v) > 0 && fechaNoCentavo(v)
 
 /** Onde os valores viajam, no pedido e na coluna da NF: junto da tributação, em `valores`. */
 export const valoresDoPedido = (entrada: unknown): unknown => (ehObjeto(entrada) ? entrada.valores : undefined)

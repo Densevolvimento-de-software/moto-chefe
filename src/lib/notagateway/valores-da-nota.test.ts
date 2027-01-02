@@ -44,13 +44,13 @@ const FORMA_INVALIDA = 'Forma de pagamento inválida'
 const SEM_FORMA = 'Informe ao menos uma forma de pagamento'
 
 test('valor zero, negativo, com fração de centavo, NaN, texto ou infinito recusa (cenário 8)', () => {
-  for (const valor of [0, -1, 0.001, NaN, Infinity, '800', null, undefined]) {
+  for (const valor of [0, -1, 0.001, 1e-9, NaN, Infinity, '800', null, undefined]) {
     assert.equal(erroDa({ valor, pagamentos: [pix(800)] }), VALOR_INVALIDO, String(valor))
   }
 })
 
 test('pagamento zero, negativo ou inválido, lista vazia e forma desconhecida recusam (cenário 8)', () => {
-  for (const valor of [0, -300, 0.001, NaN, Infinity, '300']) {
+  for (const valor of [0, -300, 0.001, 1e-9, NaN, Infinity, '300']) {
     assert.equal(erroDa({ valor: 800, pagamentos: [pix(800), dinheiro(valor)] }), PAGAMENTO_INVALIDO, String(valor))
   }
   for (const pagamentos of [[], undefined, 'pix', {}]) {
