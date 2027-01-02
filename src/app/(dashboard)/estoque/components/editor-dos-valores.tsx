@@ -123,7 +123,8 @@ export function EditorDosValores({ leitura, onMudar, naRecusa }: {
         {tela.pagamentos.map((pagamento, i) => {
           // Sem mudança o pedido não leva valores, e a forma que a nota não conhece sai como "Outros", como hoje.
           const formaRecusada = mudancas.length > 0 && !ehFormaDaNota(pagamento.tipo)
-          const semValor = !unico && !(Number(pagamento.valor) > 0)
+          // Como a forma recusada: o que veio assim da venda, sem mudança, sai como hoje.
+          const semValor = mudancas.length > 0 && !unico && !(Number(pagamento.valor) > 0)
           const erro = formaRecusada ? 'A nota não aceita esta forma. Escolha outra.' : semValor ? 'Informe o valor ou tire este pagamento.' : null
           const descrito = erro ? `nota-pagamento-${i}-erro` : undefined
           return (

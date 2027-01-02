@@ -4309,3 +4309,16 @@ for (const [caso, extra, frase] of [
     assert.match(container.textContent ?? '', frase)
   })
 }
+
+test('pagamento zerado que veio da venda: sem edição não há erro na tela; com edição, a linha pede o valor (#1037)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda([{ tipo: 'pix', valor: 1000 }, { tipo: 'dinheiro', valor: 0 }]) }
+  const { container } = await abrirPainel()
+  const ERRO = /Informe o valor ou tire este pagamento\./
+  assert.doesNotMatch(textoDa(painelDaAba(container)), ERRO)
+  assert.equal(campoPagamento(container, 1)?.getAttribute('aria-invalid'), null)
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, false)
+  await digitarDinheiro(campoValor(container), '80000')
+  assert.match(textoDa(painelDaAba(container)), ERRO)
+  assert.equal(campoPagamento(container, 1)?.getAttribute('aria-invalid'), 'true')
+})
