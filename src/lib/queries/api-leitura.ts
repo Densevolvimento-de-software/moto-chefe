@@ -185,10 +185,11 @@ export const camposDoCadastro = {
 }
 
 /**
- * Liga o cadastro só quando ele é da Conta da loja do registro (exige `grupos` antes no FROM). A gravação já confere
- * a Conta; aqui é a defesa: um id de outra Conta gravado por erro não leva o dado dela para fora.
+ * Liga o cadastro só quando ele é da Conta da loja do registro. A gravação já confere a Conta; aqui é a defesa: um id
+ * de outra Conta gravado por erro não leva o dado dela para fora.
  */
-export const cadastroDaContaDaLoja = (clienteId: AnyPgColumn) => and(eq(clientes.id, clienteId), eq(clientes.contaId, grupos.contaId))
+export const cadastroDaContaDaLoja = (clienteId: AnyPgColumn, contaDaLoja: AnyPgColumn) =>
+  and(eq(clientes.id, clienteId), eq(clientes.contaId, contaDaLoja))
 
 /** Lojas que saem na API. Inativa continua aparecendo, com ativa falso. */
 export async function listarLojasDaApi(): Promise<LojaDaApi[]> {

@@ -77,7 +77,7 @@ export async function listarOSDaApi(
     .from(ordensServico)
     .innerJoin(lojas, eq(ordensServico.lojaId, lojas.id))
     .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
-    .leftJoin(clientes, cadastroDaContaDaLoja(ordensServico.clienteId))
+    .leftJoin(clientes, cadastroDaContaDaLoja(ordensServico.clienteId, grupos.contaId))
     .leftJoin(motos, eq(ordensServico.motoId, motos.id))
     // modelos.id é chave: o join não repete a OS. Moto de fora não tem modelo, então a marca sai nula.
     .leftJoin(modelos, eq(motos.modeloId, modelos.id))

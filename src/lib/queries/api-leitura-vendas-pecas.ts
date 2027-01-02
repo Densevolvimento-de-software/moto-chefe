@@ -52,7 +52,7 @@ export async function listarItensVendaPecaDaApi(
     .innerJoin(vendasPecas, eq(vendasPecasItens.vendaPecaId, vendasPecas.id))
     .innerJoin(lojas, eq(vendasPecas.lojaId, lojas.id))
     .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
-    .leftJoin(clientes, cadastroDaContaDaLoja(vendasPecas.clienteId))
+    .leftJoin(clientes, cadastroDaContaDaLoja(vendasPecas.clienteId, grupos.contaId))
     .leftJoin(usuarios, eq(vendasPecas.vendedorId, usuarios.id))
     .leftJoin(cargos, eq(usuarios.cargoId, cargos.id))
     .where(and(

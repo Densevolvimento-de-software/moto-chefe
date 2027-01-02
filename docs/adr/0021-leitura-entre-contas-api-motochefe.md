@@ -2,7 +2,8 @@
 
 - **Status:** Aceita
 - **Data da decisão:** 2026-11-27
-- **Fontes:** issue #315 (spec e decisões do Luis de 27/11/2026); issue #316; #892 (Painel Fábrica,
+- **Fontes:** issue #315 (spec e decisões do Luis de 27/11/2026); issue #316; issue #1106 (comprador nas
+  vendas e na OS, decisões do Luis de 29/12/2026 e 02/01/2027); #892 (Painel Fábrica,
   `src/lib/painel-fabrica.ts`); ADRs [0017](0017-documento-da-plataforma-fora-das-tabelas-por-grupo.md),
   [0018](0018-conta-acima-do-grupo.md) e [0019](0019-admin-rede-acesso-entre-contas.md)
 - **Revisa:** [0018](0018-conta-acima-do-grupo.md)
