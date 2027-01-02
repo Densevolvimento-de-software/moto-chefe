@@ -52,6 +52,8 @@ export function criarPreferencia(p: {
   dia: string
   emailPagador: string | null
   urlNotificacao: string
+  /** Para onde o pagador volta depois do Mercado Pago. */
+  urlRetorno: string
 }): Promise<Preferencia> {
   return chamar<Preferencia>('/checkout/preferences', {
     method: 'POST',
@@ -65,6 +67,10 @@ export function criarPreferencia(p: {
         excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'prepaid_card' }],
       },
       notification_url: p.urlNotificacao,
+      // O Mercado Pago exige https e não aceita localhost: sem https o link sai sem a volta.
+      ...(p.urlRetorno.startsWith('https://')
+        ? { back_urls: { success: p.urlRetorno, pending: p.urlRetorno, failure: p.urlRetorno }, auto_return: 'approved' }
+        : {}),
       ...(p.emailPagador ? { payer: { email: p.emailPagador } } : {}),
     }),
   })

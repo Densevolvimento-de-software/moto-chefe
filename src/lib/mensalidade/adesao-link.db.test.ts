@@ -12,9 +12,12 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+// Endereço fixo para a volta do Mercado Pago, sem depender do .env de quem roda.
+delete process.env.VERCEL_ENV
+process.env.NEXT_PUBLIC_APP_URL = 'https://app.teste'
 
 const P = 'ADL803'
-type Preferencia = { mensalidadeId: string; titulo: string; valor: number }
+type Preferencia = { mensalidadeId: string; titulo: string; valor: number; urlRetorno: string }
 let preferencias: Preferencia[] = []
 let mpFora = false
 // Corrida: segura as respostas do Mercado Pago até chegarem `segurarAte` pedidos, e cada uma devolve um link diferente.
@@ -94,6 +97,12 @@ test('o título do link da adesão no Mercado Pago cita a loja', async () => {
   const id = await adesaoAberta('Titulo')
   await cobrarAdesao(id)
   assert.deepEqual(preferencias.map(p => p.titulo), [`Adesão ao MOVA da loja ${nomeDeTeste(P, 'Titulo', 'Loja')}`])
+})
+
+test('o link da adesão pede a volta do Mercado Pago para /mensalidade', async () => {
+  const id = await adesaoAberta('Volta')
+  await cobrarAdesao(id)
+  assert.deepEqual(preferencias.map(p => p.urlRetorno), ['https://app.teste/mensalidade'])
 })
 
 test('adesão de uma loja sem ficha ligada: o link sai, mas o e-mail não vai para a ficha da outra loja do grupo', async () => {

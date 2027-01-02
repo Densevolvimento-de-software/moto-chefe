@@ -25,9 +25,11 @@ export async function gerarLink(
   m: Mensalidade, loja: string, emailPagador: string | null, hoje: string,
 ): Promise<{ url: string; total: number; gravou: boolean }> {
   const { acrescimo, total } = valorAtualizado(m, hoje)
+  const base = urlBase()
   const pref = await criarPreferencia({
     mensalidadeId: m.id, titulo: titulo(m, loja), valor: total, dia: hoje, emailPagador,
-    urlNotificacao: `${urlBase()}/api/webhooks/mercadopago`,
+    urlNotificacao: `${base}/api/webhooks/mercadopago`,
+    urlRetorno: `${base}/mensalidade`,
   })
   const linkLido = m.linkPagamento === null ? isNull(mensalidades.linkPagamento) : eq(mensalidades.linkPagamento, m.linkPagamento)
   const gravada = await db.update(mensalidades)

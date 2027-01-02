@@ -152,11 +152,12 @@ async function main() {
   etapa('3. Link do Mercado Pago')
   const pref = await (await fetch(`https://api.mercadopago.com/checkout/preferences/${m.mp_preference_id}`, {
     headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}` },
-  })).json() as { external_reference?: string; notification_url?: string; payment_methods?: { excluded_payment_types?: { id: string }[] } }
+  })).json() as { external_reference?: string; notification_url?: string; back_urls?: Record<string, string>; payment_methods?: { excluded_payment_types?: { id: string }[] } }
   const excluidos = (pref.payment_methods?.excluded_payment_types ?? []).map(t => t.id)
   confere(['credit_card', 'debit_card', 'prepaid_card'].every(t => excluidos.includes(t)), 'cartões excluídos (só PIX e boleto)', excluidos.join(','))
   confere(pref.external_reference === m.id, 'external_reference = id da mensalidade')
   confere(!!pref.notification_url?.endsWith('/api/webhooks/mercadopago'), 'notification_url aponta para o webhook', pref.notification_url)
+  confere(['success', 'pending', 'failure'].every(r => pref.back_urls?.[r]?.endsWith('/mensalidade')), 'back_urls voltam para /mensalidade', JSON.stringify(pref.back_urls))
 
   const navegador = await chromium.launch()
   try {

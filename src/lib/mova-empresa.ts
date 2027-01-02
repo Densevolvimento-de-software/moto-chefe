@@ -7,6 +7,8 @@ export const CONTRATADA = {
   cnpj: '13481112000153',
   endereco: 'Av. Getúlio Vargas, 232, apto. 202, Centro, Pouso Alegre/MG, CEP 37.550-037',
   marca: 'MOVA',
+  // Nome da conta que recebe: é o que o cliente lê no checkout e no link de volta do Mercado Pago.
+  nomeNoMercadoPago: 'INFINITY FIT - BIKE FIT SYSTEM',
   email: 'contato@meumova.com',
   cidadeFecho: 'Pouso Alegre/MG',
   comarcaForo: 'Pouso Alegre/MG',
