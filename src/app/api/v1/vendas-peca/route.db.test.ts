@@ -35,13 +35,17 @@ const lojaIds: string[] = []
 const usuarioIds: string[] = []
 const vendaIds: string[] = []
 
-// Textos que não podem sair: cliente, documento e forma de pagamento da venda.
+// Comprador solto que a venda leva por padrão (sai em `cliente`) e textos que não podem sair: forma de pagamento e operadora.
 const CLIENTE_UNICO = 'ClienteUnico324'
 const DOCUMENTO_UNICO = '12312312399'
 const FORMA_UNICA = 'formaUnica324'
 const OPERADORA_UNICA = 'OperadoraUnica324'
 
-type Linha = { data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null; peca: string; quantidade: number; valorUnitario: number; valor: number; totalCobrado: number; temBonificacao: boolean }
+type Cliente = {
+  nome: string | null; tipoPessoa: string | null; documento: string | null; email: string | null; telefone: string | null
+  endereco: Record<'logradouro' | 'numero' | 'complemento' | 'bairro' | 'cep' | 'cidade' | 'uf', string | null>
+}
+type Linha = { data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null; peca: string; quantidade: number; valorUnitario: number; valor: number; totalCobrado: number; temBonificacao: boolean; cliente: Cliente | null }
 type Corpo = { itens?: Linha[]; proximaPagina?: string | null; codigo?: string; frase?: string; de?: string; ate?: string }
 
 async function gravarChave(token: string) {
@@ -133,6 +137,25 @@ async function semearVenda(o: OpcoesVenda): Promise<string> {
   return id
 }
 
+/** Cadastro completo, sintético, gravado como a tela grava (telefone e CEP com máscara). Devolve o id. */
+async function semearCadastro(base: Base, marca: string, cpf: string): Promise<string> {
+  const [linha] = await execRows(sql`insert into clientes (nome, tipo_pessoa, cpf_cnpj, sexo, email, celular, endereco, numero,
+      complemento, bairro, cep, cidade, uf, indicador_ie, inscricao_estadual, conta_id)
+    values (${`Cadastro ${marca}`}, 'fisica', ${cpf}, 'feminino', ${`${marca}@teste.invalid`}, '(35) 93333-4444', ${`Rua ${marca}`}, '12',
+      'Sala 1', 'Centro', '37500-000', 'Cidade Sintética', 'MG', 'contribuinte', ${`IE${marca}`}, ${base.contaId}) returning id`)
+  return linha.id as string
+}
+
+const ENDERECO_VAZIO = { logradouro: null, numero: null, complemento: null, bairro: null, cep: null, cidade: null, uf: null }
+
+/** Venda de um item só, na loja marcada A1, com o item marcado pela descrição. */
+function semearVendaDeUmItem(descricao: string, o: Partial<OpcoesVenda> = {}): Promise<string> {
+  return semearVenda({
+    lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-24T12:00:00Z', pagamentos: [{ tipo: 'pix', valor: 50 }], valorTotal: 50,
+    itens: [{ pecaId: pecaA, descricao, quantidade: 1, valorUnitario: 50 }], ...o,
+  })
+}
+
 let A: Base, B: Base, C: Base, D: Base
 let A1: string, A2: string, B2: string, C1: string, D1: string
 let pecaA: string, pecaB: string, pecaC: string, pecaD: string, pecaCara: string
@@ -193,6 +216,7 @@ after(async () => {
   await db.execute(sql`delete from api_chaves where hash = any(${sql.param(hashes)}::text[])`)
   await db.execute(sql`delete from vendas_pecas where id = any(${sql.param(vendaIds)}::uuid[])`)
   await db.execute(sql`delete from vendas_pecas where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
+  await db.execute(sql`delete from clientes where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   await db.execute(sql`delete from usuarios where id = any(${sql.param(usuarioIds)}::uuid[])`)
   await db.execute(sql`delete from pecas_catalogo where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   for (const [i, contaId] of contaIds.entries()) {
@@ -210,22 +234,101 @@ test('caminho feliz: um item por linha, com data, número, loja, vendedor, peça
     data: '2026-01-15', numero: 9324001, loja: { id: A1, nome: 'Loja 324P A1' },
     vendedor: { id: vendedorA1, nome: 'Vendedora Sintética 324' },
     peca: 'Fronteira 324 base A', quantidade: 2, valorUnitario: 50, valor: 100, totalCobrado: 130, temBonificacao: false,
+    cliente: { nome: CLIENTE_UNICO, tipoPessoa: 'fisica', documento: '123.123.123-99', email: null, telefone: null, endereco: ENDERECO_VAZIO },
   })
 })
 
-test('colunas exatas: cada item tem só os campos da lista; cliente, documento, forma de pagamento e operadora não saem', async () => {
+test('colunas exatas: cada item tem só os campos da lista; forma de pagamento e operadora não saem', async () => {
   await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-23T12:00:00Z',
     pagamentos: [{ tipo: 'cartao', valor: 20, operadora: OPERADORA_UNICA }], valorTotal: 20,
     itens: [{ pecaId: pecaA, descricao: 'Colunas 324 operadora', quantidade: 1, valorUnitario: 20 }] })
   const { itens, textos } = await todasAsPaginas()
   for (const i of itens.filter(x => x.peca.includes('324'))) {
-    assert.deepEqual(Object.keys(i).sort(), ['data', 'loja', 'numero', 'peca', 'quantidade', 'temBonificacao', 'totalCobrado', 'valor', 'valorUnitario', 'vendedor'])
+    assert.deepEqual(Object.keys(i).sort(), ['cliente', 'data', 'loja', 'numero', 'peca', 'quantidade', 'temBonificacao', 'totalCobrado', 'valor', 'valorUnitario', 'vendedor'])
   }
   const tudo = textos.join('\n')
-  assert.equal(tudo.includes(CLIENTE_UNICO), false)
-  assert.equal(tudo.includes(DOCUMENTO_UNICO), false)
   assert.equal(tudo.includes(FORMA_UNICA), false)
   assert.equal(tudo.includes(OPERADORA_UNICA), false)
+})
+
+test('peça com cadastro ligado: o cadastro inteiro sai em cada item da venda; id, sexo e IE não saem', async () => {
+  const clienteId = await semearCadastro(A, 'Ligado324', '32432432411')
+  const venda = await semearVendaDeUmItem('Cadastro 324 um')
+  await execRows(sql`insert into vendas_pecas_itens (venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
+    values (${venda}, ${pecaA}, 'Cadastro 324 dois', 1, 10)`)
+  await execRows(sql`update vendas_pecas set cliente_id = ${clienteId} where id = ${venda}`)
+  const { itens, textos } = await todasAsPaginas()
+  const minhas = itens.filter(i => i.peca.startsWith('Cadastro 324 '))
+  assert.equal(minhas.length, 2)
+  for (const item of minhas) {
+    assert.deepEqual(item.cliente, {
+      nome: 'Cadastro Ligado324', tipoPessoa: 'fisica', documento: '324.324.324-11', email: 'Ligado324@teste.invalid', telefone: '35933334444',
+      endereco: { logradouro: 'Rua Ligado324', numero: '12', complemento: 'Sala 1', bairro: 'Centro', cep: '37500000', cidade: 'Cidade Sintética', uf: 'MG' },
+    })
+  }
+  const tudo = textos.join('\n')
+  for (const t of [clienteId, 'IELigado324', 'feminino', 'contribuinte']) assert.equal(tudo.includes(t), false, `não pode sair: ${t}`)
+})
+
+test('cadastro ligado só com o nome vale inteiro: documento e tipo do comprador solto não completam', async () => {
+  const [cadastro] = await execRows(sql`insert into clientes (nome, conta_id) values ('Cadastro Só Nome 324', ${A.contaId}) returning id`)
+  const venda = await semearVendaDeUmItem('Cadastro 324 só nome', { clienteNome: 'Solto Ignorado 324' })
+  await execRows(sql`update vendas_pecas set cliente_id = ${cadastro.id} where id = ${venda}`)
+  const { itens } = await todasAsPaginas()
+  assert.deepEqual(itens.find(i => i.peca === 'Cadastro 324 só nome')?.cliente, {
+    nome: 'Cadastro Só Nome 324', tipoPessoa: 'fisica', documento: null, email: null, telefone: null, endereco: ENDERECO_VAZIO,
+  })
+})
+
+test('peça de balcão com CNPJ: nome, tipo e documento com pontuação; contato e endereço nulos', async () => {
+  const venda = await semearVendaDeUmItem('Balcão 324 CNPJ', { clienteNome: 'Empresa Sintética 324', documento: '12345678000195' })
+  await execRows(sql`update vendas_pecas set cliente_tipo_pessoa = 'juridica' where id = ${venda}`)
+  const { itens } = await todasAsPaginas()
+  assert.deepEqual(itens.find(i => i.peca === 'Balcão 324 CNPJ')?.cliente, {
+    nome: 'Empresa Sintética 324', tipoPessoa: 'juridica', documento: '12.345.678/0001-95', email: null, telefone: null, endereco: ENDERECO_VAZIO,
+  })
+})
+
+test('peça de balcão sem nome nem documento: cliente nulo e o item sai normal', async () => {
+  const venda = await semearVendaDeUmItem('Balcão 324 sem nome')
+  await execRows(sql`update vendas_pecas set cliente_nome = null, cliente_documento = null where id = ${venda}`)
+  const { itens } = await todasAsPaginas()
+  const item = itens.find(i => i.peca === 'Balcão 324 sem nome')!
+  assert.equal(item.cliente, null)
+  assert.equal(item.valor, 50)
+})
+
+test('comprador de venda de peça em loja não marcada, de Conta desativada ou de grupo inativo não sai', async () => {
+  await semearVendaDeUmItem('Comprador 324 marcada', { clienteNome: 'CompradorMarcada324' })
+  await semearVendaDeUmItem('Comprador 324 não marcada', { clienteNome: 'CompradorNaoMarcada324', lojaId: A2 })
+  await semearVendaDeUmItem('Comprador 324 desativada', {
+    clienteNome: 'CompradorDesativada324', lojaId: C1, vendedorId: vendedorC,
+    itens: [{ pecaId: pecaC, descricao: 'Comprador 324 desativada', quantidade: 1, valorUnitario: 50 }],
+  })
+  await semearVendaDeUmItem('Comprador 324 inativo', {
+    clienteNome: 'CompradorInativo324', lojaId: D1, vendedorId: vendedorD,
+    itens: [{ pecaId: pecaD, descricao: 'Comprador 324 inativo', quantidade: 1, valorUnitario: 50 }],
+  })
+  const tudo = (await todasAsPaginas()).textos.join('\n')
+  assert.equal(tudo.includes('CompradorMarcada324'), true, 'controle: o comprador da loja marcada deveria sair')
+  for (const t of ['CompradorNaoMarcada324', 'CompradorDesativada324', 'CompradorInativo324']) {
+    assert.equal(tudo.includes(t), false, `não pode sair: ${t}`)
+  }
+})
+
+test('cadastro de outra Conta ligado à venda não sai: vale o comprador solto, ou nenhum quando a venda não tem', async () => {
+  const deOutraConta = await semearCadastro(B, 'ContaB324', '32432432422')
+  const comSolto = await semearVendaDeUmItem('Outra Conta 324 com solto', { clienteNome: 'Solto Da Conta A 324' })
+  const semSolto = await semearVendaDeUmItem('Outra Conta 324 sem solto')
+  await execRows(sql`update vendas_pecas set cliente_nome = null, cliente_documento = null where id = ${semSolto}`)
+  await execRows(sql`update vendas_pecas set cliente_id = ${deOutraConta} where id = any(${sql.param([comSolto, semSolto])}::uuid[])`)
+  const { itens, textos } = await todasAsPaginas()
+  const tudo = textos.join('\n')
+  for (const t of ['Cadastro ContaB324', 'ContaB324@teste.invalid', 'Rua ContaB324', '324.324.324-22', deOutraConta]) {
+    assert.equal(tudo.includes(t), false, `não pode sair: ${t}`)
+  }
+  assert.equal(itens.find(i => i.peca === 'Outra Conta 324 com solto')?.cliente?.nome, 'Solto Da Conta A 324')
+  assert.equal(itens.find(i => i.peca === 'Outra Conta 324 sem solto')?.cliente, null)
 })
 
 test('fronteira: loja não marcada da mesma Conta, outra Conta, Conta desativada e grupo inativo não saem', async () => {
@@ -374,19 +477,23 @@ test('paginação: 501 itens de uma venda saem em páginas de até 500, sem repe
   await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
     select ('00000325-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ${venda}, ${pecaA}, 'Lote 325 ' || g, 1, 1
     from generate_series(1, 501) g`)
+  await execRows(sql`update vendas_pecas set cliente_id = ${await semearCadastro(A, 'Pagina324', '32432432433')} where id = ${venda}`)
   let cursor: string | null = null
   const vistos: string[] = []
+  const compradores = new Set<string | null | undefined>()
   for (let guarda = 0; guarda < 200; guarda++) {
     const r = await chamar(`?de=2026-01-01&ate=2026-03-31${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`)
     assert.equal(r.status, 200, r.texto)
     const pagina = r.corpo.itens ?? []
     assert.ok(pagina.length <= 500, 'página com mais de 500')
     vistos.push(...pagina.map(i => i.peca))
+    pagina.filter(i => i.peca.startsWith('Lote 325 ')).forEach(i => compradores.add(i.cliente?.nome))
     if (!r.corpo.proximaPagina) break
     cursor = r.corpo.proximaPagina
   }
   assert.equal(vistos.filter(p => p.startsWith('Lote 325 ')).length, 501)
   assert.equal(new Set(vistos.filter(p => p.startsWith('Lote 325 '))).size, 501)
+  assert.deepEqual([...compradores], ['Cadastro Pagina324'])
 })
 
 test('virada de página no meio de duas vendas com o mesmo instante e número: nenhum item repetido nem perdido', async () => {

@@ -3,6 +3,7 @@
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { codificarCursorObjeto, decodificarCursorObjeto, MAIOR_NUMERO_DO_CURSOR } from '@/lib/api-leitura-pagina'
 import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
+import { clienteDoCadastroOuSolto, type ClienteDaApi, type DadosDoComprador } from '@/lib/api-leitura-cliente'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehUuid } from '@/lib/uuid'
 
@@ -15,15 +16,19 @@ export type LinhaVendaPecaBanco = {
   vendedorId: string | null; vendedorNome: string | null
   peca: string; quantidade: number; valorUnitario: number; valor: number
   totalCobrado: number; temBonificacao: boolean
+  cadastro: DadosDoComprador | null
+  /** O comprador do balcão, gravado na venda sem cadastro. */
+  solto: Partial<DadosDoComprador>
 }
 
-/** Só estes campos saem. `totalCobrado` e `temBonificacao` são da venda e repetem em cada item dela. */
+/** Só estes campos saem. `totalCobrado`, `temBonificacao` e `cliente` são da venda e repetem em cada item dela. */
 export type VendaPecaDaApi = {
   data: string; numero: number
   loja: { id: string; nome: string }
   vendedor: { id: string; nome: string } | null
   peca: string; quantidade: number; valorUnitario: number; valor: number
   totalCobrado: number; temBonificacao: boolean
+  cliente: ClienteDaApi | null
 }
 
 export function linhaDaVendaPeca(l: LinhaVendaPecaBanco): VendaPecaDaApi {
@@ -38,6 +43,7 @@ export function linhaDaVendaPeca(l: LinhaVendaPecaBanco): VendaPecaDaApi {
     valor: l.valor,
     totalCobrado: l.totalCobrado,
     temBonificacao: l.temBonificacao,
+    cliente: clienteDoCadastroOuSolto(l.cadastro, l.solto),
   }
 }
 

@@ -3,12 +3,12 @@
 // As colunas saem só pelo mapeamento puro em @/lib/api-leitura-vendas-pecas.
 import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { cargos, lojas, usuarios, vendasPecas, vendasPecasItens } from '@/lib/db/schema'
+import { cargos, clientes, grupos, lojas, usuarios, vendasPecas, vendasPecasItens } from '@/lib/db/schema'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { addDias } from '@/lib/calendario'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import type { Periodo } from '@/lib/api-leitura-vendas'
-import { lojasQueSaem } from '@/lib/queries/api-leitura'
+import { cadastroDaContaDaLoja, camposDoCadastro, lojasQueSaem } from '@/lib/queries/api-leitura'
 import { pessoaQueSaiCamposSql } from '@/lib/queries/api-leitura-pessoas'
 import {
   codificarCursorDaVendaPeca, cursorDaUltimaVendaPeca, linhaDaVendaPeca,
@@ -45,10 +45,14 @@ export async function listarItensVendaPecaDaApi(
       // Bonificação é um pagamento com o tipo 'bonificacao' (src/app/(dashboard)/pecas/actions.ts). @> não quebra com
       // pagamentos que não é lista (objeto, texto) e dá falso para nulo: uma linha estranha não derruba a página.
       temBonificacao: sql<boolean>`coalesce(${vendasPecas.pagamentos} @> '[{"tipo":"bonificacao"}]'::jsonb, false)`,
+      cadastro: camposDoCadastro,
+      solto: { nome: vendasPecas.clienteNome, tipoPessoa: vendasPecas.clienteTipoPessoa, documento: vendasPecas.clienteDocumento },
     })
     .from(vendasPecasItens)
     .innerJoin(vendasPecas, eq(vendasPecasItens.vendaPecaId, vendasPecas.id))
     .innerJoin(lojas, eq(vendasPecas.lojaId, lojas.id))
+    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
+    .leftJoin(clientes, cadastroDaContaDaLoja(vendasPecas.clienteId))
     .leftJoin(usuarios, eq(vendasPecas.vendedorId, usuarios.id))
     .leftJoin(cargos, eq(usuarios.cargoId, cargos.id))
     .where(and(
