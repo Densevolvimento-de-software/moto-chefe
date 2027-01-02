@@ -134,7 +134,7 @@ export function RecusaEmAbas({
   // A tributação com campo inválido trava só o reenvio que a leva; "Reenviar" volta à conferência, que a confere de novo.
   const reenviaACorrecao = tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente'
   const faltas: Faltas = {
-    veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0,
+    veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0, valores: null,
     tributacao: reenviaACorrecao ? rotulosDosErros(leitura) : [], aPreencher: reenviaACorrecao ? rotulosAPreencher(leitura) : [], entrega: false, difal: faltaDifal,
     ano: tela.tipo === 'corrigir' && podeAdministrar && anoDaNota.falta,
     administracao: vendedorSemCampos, observacao: null,

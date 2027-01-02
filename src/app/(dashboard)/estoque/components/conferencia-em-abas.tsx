@@ -16,6 +16,7 @@ import {
 } from '@/lib/notagateway/tributacao-editada'
 import { num } from '@/lib/notagateway/payload'
 import { tributosAproximados } from '@/lib/notagateway/tributacao'
+import { ROTULO_DOS_VALORES } from '@/lib/notagateway/valores-da-nota'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -23,6 +24,9 @@ import type { DadosTransporte } from '@/lib/notagateway/transporte'
 import type { PreviaNfe } from '../../vendas/nfe-propria-actions'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
+import { EditorDosValores } from './editor-dos-valores'
+import { CartaoDoQueMudou, contagemDeCampos } from './cartao-do-que-mudou'
+import type { LeituraDosValores, RascunhoDosValores } from './rascunho-valores'
 import { valorParaTela, type LeituraDoRascunho, type RascunhoDaTributacao } from './rascunho-tributacao'
 
 export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -81,6 +85,8 @@ function Marca({ tipo }: { tipo: TipoDaMarca | null }) {
 export type Faltas = {
   /** Campos do RENAVE que faltam (ciclomotor). */
   veiculo: number
+  /** O que o valor e os pagamentos digitados têm de errado (#1037). */
+  valores: string | null
   /** Rótulo dos campos da tributação que o rascunho deixou inválidos. */
   tributacao: string[]
   /** Rótulo dos obrigatórios que a nota de um CNPJ sem regra fiscal ainda não tem (#848). */
@@ -102,6 +108,7 @@ export const ID_DO_MOTIVO = 'motivo-emitir'
  */
 export function motivoDeNaoEmitir(f: Faltas, conferido: boolean, abaDoVeiculo?: string): string | null {
   if (f.veiculo > 0) return `${f.veiculo === 1 ? 'Falta 1 campo' : `Faltam ${f.veiculo} campos`} nos dados do veículo: ${abaDoVeiculo ? `preencha na aba ${abaDoVeiculo}` : 'volte à etapa marcada'}.`
+  if (f.valores) return f.valores
   if (f.aPreencher.length > 0) return `Preencha a tributação para emitir: ${emLista(f.aPreencher)}.`
   if (f.tributacao.length > 0) return `Corrija antes de emitir: ${emLista(f.tributacao)}.`
   if (f.entrega) return 'Complete o frete e o endereço de entrega na etapa Entrega antes de transmitir.'
@@ -113,13 +120,11 @@ export function motivoDeNaoEmitir(f: Faltas, conferido: boolean, abaDoVeiculo?: 
   return null
 }
 
-const campos = (n: number) => (n === 1 ? '1 campo' : `${n} campos`)
-
 /** O Conferi lista o que a pessoa olha; com mudança na nota, acrescenta o que mudou (na nota sem regra, a tributação preenchida). */
 function textoDoConferi(extra: 'veiculo' | 'ano' | null, mudancas: number, semRegra: boolean): string {
   const itens = ['cliente', 'moto', ...(extra === 'veiculo' ? ['dados do veículo'] : extra === 'ano' ? ['ano'] : []), 'valor', 'pagamentos']
   if (mudancas === 0) return `Conferi ${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}.`
-  return `Conferi ${itens.join(', ')} e ${semRegra ? 'a tributação preenchida' : 'o que mudou'} nesta nota (${campos(mudancas)}).`
+  return `Conferi ${itens.join(', ')} e ${semRegra ? 'a tributação preenchida' : 'o que mudou'} nesta nota (${contagemDeCampos(mudancas)}).`
 }
 
 type Mudanca = {
@@ -130,6 +135,8 @@ type Mudanca = {
   desfazer?: () => void
   /** A chave da linha que leva esta junto quando é desfeita. */
   junto?: string
+  /** Valor e pagamentos da nota (#1037): não têm "Desfazer" por linha, voltam juntos num só, senão a soma deixaria de fechar. */
+  dosValores?: boolean
 }
 
 /** Os avisos de cada campo, para a nota que vai (o padrão com o digitado por cima): a aba os mostra junto do campo, e o cartão, junto do "de → para". */
@@ -143,7 +150,14 @@ function avisosDaNota(p: Pick<Props, 'tributacao' | 'edicao' | 'resumo'>): Retur
 /** As seções do cartão "O que mudou": só a nota sem regra as separa, e a observação fica solta no fim. */
 const SECOES_DO_CARTAO = ['Preenchido nesta nota', 'Da ficha da moto', null] as const
 const secaoDoCartao = (m: Mudanca, semRegra: boolean): (typeof SECOES_DO_CARTAO)[number] =>
-  !semRegra || m.chave === 'observacao' ? null : m.preenchido ? 'Preenchido nesta nota' : 'Da ficha da moto'
+  !semRegra || m.chave === 'observacao' || m.dosValores ? null : m.preenchido ? 'Preenchido nesta nota' : 'Da ficha da moto'
+
+/** Valor e pagamentos da nota como o cartão os escreve, pela mesma conta do registro do envio (`mudancasDosValores`). */
+const linhasDosValores = (leitura: LeituraDosValores): Mudanca[] => leitura.mudancas.map(m => ({
+  chave: m.campo, rotulo: ROTULO_DOS_VALORES[m.campo], dosValores: true,
+  de: m.campo === 'valor' ? brl(Number(m.de)) : m.de ?? '',
+  para: m.campo !== 'valor' ? m.para : Number(m.para) > 0 ? brl(Number(m.para)) : 'vazio',
+}))
 
 /**
  * O aviso da nota de um CNPJ sem regra fiscal (#848): em toda aba, diz quantos obrigatórios faltam e leva ao primeiro.
@@ -231,6 +245,8 @@ type Props = {
   /** Presente quando a venda exige DIFAL (servidor). */
   difal: { dados: EntradaDifal; onChange: (atualizar: (anterior: EntradaDifal) => EntradaDifal) => void } | null
   observacao: { padrao: string; editada: string | null; aviso: string | null; onMudar: (texto: string | null) => void }
+  /** O valor e os pagamentos desta nota (#1037); o estado mora no painel. `onMudar(null)` volta ao da venda. */
+  valores: { leitura: LeituraDosValores; onMudar: (rascunho: RascunhoDosValores | null) => void }
   conferiComo: 'veiculo' | 'ano' | null
   conferido: boolean
   onConferido: (conferido: boolean) => void
@@ -247,6 +263,9 @@ type Props = {
   /** A nota foi recusada e a janela mostra a correção nas abas. */
   recusa?: RecusaNasAbas
 }
+
+/** Quem muda o valor e os pagamentos desta nota: quem edita a tributação, com a venda ainda sem NF. */
+const editaOsValores = (p: Pick<Props, 'tributacao' | 'somenteLeitura' | 'recusa'>) => p.tributacao.editavel && !p.somenteLeitura && !p.recusa
 
 /**
  * Conferência da NF de saída em abas (#842, variante 1 do protótipo), com a chave `nf_tributacao_editavel` ligada no grupo que emite.
@@ -322,7 +341,11 @@ export function ConferenciaEmAbas(p: Props) {
   const { mudados, aPreencher } = p.edicao.leitura
   const semRegra = p.tributacao.semRegra
   const avisos = avisosDaNota(p)
+  const dosValores = editaOsValores(p) ? linhasDosValores(p.valores.leitura) : []
+  // No celular o cartão fica recolhido, e volta a recolher quando um campo entra em edição.
+  const [cartaoAberto, setCartaoAberto] = useState(false)
   const linhas: Mudanca[] = [
+    ...dosValores,
     ...mudados.map(m => {
       // Campo que a pessoa não digitou só entra aqui porque o código do par mudou (a alíquota que a nota deixa de usar) ou porque a classificação
       // do IBS/CBS mudou (o CST que ela esvazia): o "Desfazer" do código, ou da classificação, o leva junto.
@@ -357,11 +380,19 @@ export function ConferenciaEmAbas(p: Props) {
     }
     m.desfazer?.()
   }
+  // Um "Desfazer" só para valor e pagamentos. Com outros campos no cartão ele fica junto das duas linhas, para não parecer que desfaz tudo.
+  const desfazerValores = dosValores.length > 0 && (
+    <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => { p.valores.onMudar(null); conferi.current?.focus() }}>
+      {dosValores.length === 2 ? 'Desfazer os dois' : 'Desfazer'}
+      <span className="sr-only"> {dosValores.length === 2 ? 'valor e pagamentos' : dosValores[0].chave}</span>
+    </Button>
+  )
+  const soValores = dosValores.length === mudancas.length
   useEffect(() => {
     const alvo = focoDoDesfazer.current
     focoDoDesfazer.current = null
     if (!alvo || alvo.restantes !== mudancas.length) return
-    const botoes = cartao.current?.querySelectorAll<HTMLElement>('button')
+    const botoes = cartao.current?.querySelectorAll<HTMLElement>('button[data-desfazer-linha]')
     if (botoes?.length) botoes[Math.min(alvo.indice, botoes.length - 1)].focus()
     else conferi.current?.focus()
   }, [mudancas.length])
@@ -375,6 +406,7 @@ export function ConferenciaEmAbas(p: Props) {
         if (p.faltas.veiculo > 0 || p.faltas.tributacao.length > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal)) return 'erro'
         if (p.faltas.aPreencher.length > 0) return 'preencher'
         return mudados.length > 0 ? 'mudanca' : null
+      case 'venda': return p.faltas.valores ? 'erro' : dosValores.length ? 'mudanca' : null
       case 'entrega': return p.faltas.entrega ? 'erro' : null
       case 'difal': return p.faltas.difal || p.faltas.administracao ? 'erro' : null
       case 'observacao': return p.faltas.observacao ? 'erro' : observacaoMudou ? 'mudanca' : null
@@ -384,7 +416,10 @@ export function ConferenciaEmAbas(p: Props) {
 
   return (
     <>
-      <Tabs ref={raiz} value={atual} onValueChange={v => setAba(v as AbaId)} className="gap-0">
+      <Tabs
+        ref={raiz} value={atual} onValueChange={v => setAba(v as AbaId)} className="gap-0"
+        onFocus={e => { if ((e.target as Element).matches('input, select, textarea')) setCartaoAberto(false) }}
+      >
         {/* overflow-y-hidden tira a barra vertical que o sublinhado da aba (5px abaixo) criava; o pb devolve esse espaço. */}
         <div ref={lista} className="sticky top-0 z-10 -mx-4 overflow-x-auto overflow-y-hidden border-b border-border bg-popover px-4 pb-[5px]">
           {/* As setas ← e → trocam a aba junto com o foco (abas de ativação automática do WAI-ARIA); Home e End vão à primeira e à última. */}
@@ -428,11 +463,7 @@ export function ConferenciaEmAbas(p: Props) {
       <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 border-t border-border bg-popover px-4 py-3">
         <div className="min-h-0 space-y-2 overflow-y-auto empty:hidden">
           {p.recusa ? p.recusa.cartao : mudancas.length > 0 && (
-            <div ref={cartao} role="group" aria-label="O que mudou nesta nota" className="rounded-lg border border-warning/45 bg-warning/5 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-medium">O que mudou nesta nota</p>
-                <span className="rounded-full bg-warning/10 px-2 text-xs font-medium text-warning">{campos(mudancas.length)}</span>
-              </div>
+            <CartaoDoQueMudou total={mudancas.length} aberto={cartaoAberto} onAbrir={setCartaoAberto} desfazer={soValores && desfazerValores} cartaoRef={cartao}>
               {SECOES_DO_CARTAO.filter(secao => mudancas.some(m => secaoDoCartao(m, semRegra) === secao)).map(secao => (
                 <Fragment key={secao ?? 'todas'}>
                   {secao && <p className="pt-3 text-xs font-semibold">{secao}</p>}
@@ -443,17 +474,18 @@ export function ConferenciaEmAbas(p: Props) {
                           <span className="text-muted-foreground">{m.rotulo}:</span> {m.preenchido ? <b>{m.para}</b> : <DePara de={m.de} para={m.para} />}
                         </span>
                         {m.desfazer && (
-                          <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
+                          <Button type="button" variant="ghost" data-desfazer-linha className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
                             Desfazer<span className="sr-only"> {m.rotulo}</span>
                           </Button>
                         )}
                       </div>
                       {m.aviso && <p className="border-l-2 border-l-warning pl-3 text-xs">{m.aviso}</p>}
+                      {!soValores && m.chave === dosValores.at(-1)?.chave && <div className="flex justify-end">{desfazerValores}</div>}
                     </div>
                   ))}
                 </Fragment>
               ))}
-            </div>
+            </CartaoDoQueMudou>
           )}
           {p.erro}
           {p.outrasFormas}
@@ -462,7 +494,7 @@ export function ConferenciaEmAbas(p: Props) {
         {!p.somenteLeitura && (p.recusa ? p.recusa.rodape : (
           <label className="flex cursor-pointer items-start gap-3 py-1">
             <input ref={conferi} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={p.conferido} onChange={e => p.onConferido(e.target.checked)} />
-            {textoDoConferi(p.conferiComo, mudancas.length, semRegra)}
+            {textoDoConferi(p.conferiComo, mudancas.length, semRegra && dosValores.length === 0)}
           </label>
         ))}
         {!p.somenteLeitura && <p id={ID_DO_MOTIVO} aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{p.motivo}</p>}
@@ -484,24 +516,34 @@ function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode
 
 const Nota = ({ children }: { children: React.ReactNode }) => <p className="pt-2 text-xs text-muted-foreground">{children}</p>
 
-function AbaVenda({ resumo, vendaNumero }: Props) {
+function AbaVenda(p: Props) {
+  const { resumo, vendaNumero, tributacao, somenteLeitura, valores } = p
+  const edita = editaOsValores(p)
   return (
     <>
       <p className="font-medium">Venda nº {vendaNumero}</p>
       <dl>
         <Linha rotulo="Data de emissão">No momento do envio</Linha>
         <Linha rotulo="Presença">Presencial</Linha>
-        <Linha rotulo="Valor">{brl(resumo.valor)}</Linha>
-        <Linha rotulo="Pagamentos">
-          {resumo.pagamentos.map((x, i) => (
-            <span key={i} className="flex justify-between gap-3"><span>{ROTULO_PAGAMENTO[x.tipo] ?? x.tipo}</span><span className="tabular-nums">{brl(x.valor)}</span></span>
-          ))}
-        </Linha>
+        {!edita && (
+          <>
+            <Linha rotulo="Valor">{brl(resumo.valor)}</Linha>
+            <Linha rotulo="Pagamentos">
+              {resumo.pagamentos.map((x, i) => <LinhaDePagamento key={i} forma={ROTULO_PAGAMENTO[x.tipo] ?? x.tipo} valor={x.valor} />)}
+            </Linha>
+          </>
+        )}
       </dl>
-      <Nota>O valor e os pagamentos vêm da venda.</Nota>
+      {edita
+        ? <EditorDosValores leitura={valores.leitura} onMudar={valores.onMudar} />
+        : <Nota>O valor e os pagamentos vêm da venda.{!tributacao.editavel && !somenteLeitura && ' Para mudar só na nota, peça à administração.'}</Nota>}
     </>
   )
 }
+
+const LinhaDePagamento = ({ forma, valor }: { forma: string; valor: number }) => (
+  <span className="flex justify-between gap-3"><span>{forma}</span><span className="tabular-nums">{brl(valor)}</span></span>
+)
 
 function AbaComprador({ resumo, comprador, teste, podeAdministrar }: Props) {
   const c = resumo.cliente
@@ -526,7 +568,7 @@ const idDoAviso = (campo: CampoEditavel, i: number) => `tributacao-${campo}-avis
 type AvisosPorCampo = ReturnType<typeof avisosDaTributacao>
 type Opcao = { valor: string; nome: string; desabilitada?: boolean }
 
-function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veiculo, recusa, avisos, subAba, onSubAba }: Props & {
+function AbaMoto({ resumo, chassi, tributacao, edicao, valores, somenteLeitura, ano, veiculo, recusa, avisos, subAba, onSubAba }: Props & {
   avisos: AvisosPorCampo; subAba: SubAbaId; onSubAba: (id: SubAbaId) => void
 }) {
   const t = tributacao.padrao
@@ -535,6 +577,8 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   // só lê o que a nota leva, o padrão com a edição por cima: para quem não edita, a edição é a da recusa em aberto, que o servidor reaplica
   // no reenvio (#846), também na conferência.
   const edita = tributacao.editavel && !somenteLeitura
+  // O IBPT e a base do ICMS são do valor com que a nota sai (#1037).
+  const valorDaNota = somenteLeitura || recusa ? resumo.valor : valores.leitura.valor
   const valorDoEnvio = (campo: CampoEditavel) => leitura.conferida[campo] ?? t[campo]
   const valorDe = (campo: CampoEditavel) => {
     const valor = valorDoEnvio(campo)
@@ -557,7 +601,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   const semIbpt = CAMPOS_DO_IPI_IBPT.filter(c => c.startsWith('ibpt')).every(c => !valorDoEnvio(c))
   const emBranco = (campo: CampoEditavel) =>
     campo === 'cest' ? 'Em branco, a nota sai sem CEST.' : campo.startsWith('ibpt') && semIbpt ? 'Em branco, a nota sai sem o valor aproximado dos tributos.' : undefined
-  const totalAproximado = tributosAproximados(resumo.valor, num(valorDoEnvio('ibptFederal')), num(valorDoEnvio('ibptEstadual')))?.valorTotal
+  const totalAproximado = tributosAproximados(valorDaNota, num(valorDoEnvio('ibptFederal')), num(valorDoEnvio('ibptEstadual')))?.valorTotal
   const levaAliquota = valorDoEnvio('aliquotaIcms') !== ''
   const aliquotaEscondida = leitura.aliquotasEscondidas.includes('aliquotaIcms')
   // Sem o campo (o código não a usa), quem edita ainda vê a alíquota que a nota leva: a da regra na interestadual de hoje, ou nenhuma.
@@ -616,7 +660,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
                 {(aliquotaSoLida || levaAliquota) && (
                   <dl>
                     {aliquotaSoLida && <Linha rotulo={ROTULO_DO_CAMPO.aliquotaIcms}>{valorDe('aliquotaIcms')}</Linha>}
-                    {levaAliquota && <Linha rotulo="Base do ICMS">{brl(resumo.valor)}</Linha>}
+                    {levaAliquota && <Linha rotulo="Base do ICMS">{brl(valorDaNota)}</Linha>}
                   </dl>
                 )}
                 {aliquotaSoLida && !levaAliquota && <Nota>Com este código a nota sai sem alíquota e sem base do ICMS.</Nota>}

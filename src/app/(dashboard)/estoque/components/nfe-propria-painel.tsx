@@ -29,6 +29,8 @@ import {
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
 import { lerRascunho, rascunhoDaEdicao, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
+import { lerRascunhoDosValores, type RascunhoDosValores } from './rascunho-valores'
+import type { EdicaoGuardada } from '@/lib/notagateway/valores-da-nota'
 
 type Props = {
   motoId: string
@@ -62,6 +64,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const [observacao, setObservacao] = useState<string | null>(null)
   // Tributação digitada só para esta nota (#842): o que a pessoa escreveu, por campo. Nada vai ao banco antes do envio, e "Tentar de novo" não a apaga.
   const [rascunho, setRascunho] = useState<RascunhoDaTributacao>({})
+  // Valor e pagamentos só desta nota (#1037); nulo = os da venda. Como o rascunho da tributação, sobrevive ao "Tentar de novo".
+  const [valoresDigitados, setValoresDigitados] = useState<RascunhoDosValores | null>(null)
   // Ciclomotor: os dados do veículo se preenchem aqui e vão junto com a transmissão.
   const [renave, setRenave] = useState<DadosRenave | null>(null)
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
@@ -84,8 +88,12 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   // (recusa nova, "Reenviar") traz a que ele vai reaplicar. O rascunho é a verdade da sessão só de quem edita (#846).
   const rascunhoDaTela = previa?.tributacao?.editavel ? rascunho : (previa?.tributacaoAnterior ?? {})
   const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal, semRegra: previa.tributacao.semRegra }) : null
+  const valoresDaNota = previa?.tributacao && previa.resumo
+    ? lerRascunhoDosValores(previa.tributacao.editavel ? valoresDigitados : null, { valor: previa.resumo.valor, pagamentos: previa.resumo.pagamentosDaVenda })
+    : null
   // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
-  const edicaoDoEnvio = previa?.tributacao?.editavel ? leitura?.edicao : undefined
+  const edicaoDoEnvio: EdicaoGuardada | undefined = !previa?.tributacao?.editavel ? undefined
+    : valoresDaNota?.envio ? { ...leitura?.edicao, valores: valoresDaNota.envio } : leitura?.edicao
   // A releitura da prévia falhou ao mostrar uma recusa: o formulário ainda tem o cadastro de antes e reenviá-lo o regravaria (#991).
   const [cadastroSemReler, setCadastroSemReler] = useState(false)
 
@@ -292,13 +300,14 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     : null
 
   // O que as abas mostram da nota é o mesmo na conferência e na recusa (#842): monta-se uma vez, antes de saber qual das duas vai à tela.
-  const baseDasAbas: BaseDasAbas | null = r && previa.tributacao && leitura ? {
+  const baseDasAbas: BaseDasAbas | null = r && previa.tributacao && leitura && valoresDaNota ? {
     resumo: r, vendaNumero: previa.vendaNumero, comprador: previa.correcao.comprador, chassi: previa.observacaoDados.chassi,
     tributacao: previa.tributacao, edicao: { digitado: rascunhoDaTela, leitura, onMudar: mudarTributacao, onVoltar: voltarTributacao },
     teste, podeAdministrar, ano: previa.nfAnoRevisao ? anoDoEnvio : null,
     exigeEntrega, transporte, onTransporte: atualizar => setTransporte(prev => atualizar(prev)),
     // Mudar a nota desmarca o Conferi: quem confirmou conferiu a nota de antes.
     observacao: { padrao: padraoTela, editada: observacao, aviso: avisoAno, onMudar: texto => { setObservacao(texto); setConferido(false) } },
+    valores: { leitura: valoresDaNota, onMudar: rascunhoDosValores => { setValoresDigitados(rascunhoDosValores); setConferido(false) } },
   } : null
   const historico = previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />
 
@@ -352,7 +361,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const deHoje = !emAbas
   const observacaoLida = observacaoDaNota(observacao, padraoTela)
   const faltas: Faltas = {
-    veiculo: faltamRenave, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
+    veiculo: faltamRenave, valores: valoresDaNota?.erro ?? null, entrega: faltamTransporte, difal: faltaDifal && !bloqueadaProducao && !pedeAdministracao,
     tributacao: leitura ? rotulosDosErros(leitura) : [], aPreencher: leitura ? rotulosAPreencher(leitura) : [],
     ano: faltaAno, administracao: bloqueiaPelaAdministracao, observacao: observacaoLida.ok ? null : observacaoLida.error,
   }
@@ -414,6 +423,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const avisoDeErro = erro && cestEdicao == null
     ? <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>
     : null
+  // Com o campo do valor apagado o botão não promete valor nenhum.
+  const valorDoBotao = emAbas && valoresDaNota ? valoresDaNota.valor : r?.valor ?? 0
   const botaoDeBaixo = !r || bloqueadaProducao ? (
     <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
   ) : (
@@ -422,7 +433,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       disabled={pending || (emAbas ? motivo != null : !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao)}
       aria-describedby={emAbas ? ID_DO_MOTIVO : undefined}
     >
-      <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
+      <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'}{valorDoBotao > 0 && ` · ${brl(valorDoBotao)}`}
     </Button>
   )
 
