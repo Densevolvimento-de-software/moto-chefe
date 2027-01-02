@@ -4322,3 +4322,15 @@ test('pagamento zerado que veio da venda: sem edição não há erro na tela; co
   assert.match(textoDa(painelDaAba(container)), ERRO)
   assert.equal(campoPagamento(container, 1)?.getAttribute('aria-invalid'), 'true')
 })
+
+// A nota pode ter saído com outro valor, e esta tela não sabe qual foi.
+for (const [quem, administra] of [['quem edita', true], ['o vendedor', false]] as const) {
+  test(`venda já faturada, ${quem}: a aba Venda não diz que o valor vem da venda (#1037)`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123', tributacao: tributacaoDoGrupo(administra) }) }
+    const { container } = await abrirPainel(administra)
+    await irPara(container, 'Venda')
+    assert.match(textoDa(painelDaAba(container)), /Venda nº 1/)
+    assert.equal(painelDaAba(container)?.querySelector('input, select'), null)
+    assert.doesNotMatch(textoDa(painelDaAba(container)), /vêm da venda|peça à administração/)
+  })
+}

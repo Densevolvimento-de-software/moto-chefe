@@ -550,11 +550,14 @@ function AbaVenda(p: Props) {
             {guardados && mudancas.some(m => m.campo === 'valor') && (
               <p className="mt-3 border-l-2 border-border pl-2.5 text-sm text-muted-foreground">A administração mudou o valor só nesta nota. A venda e o caixa ficam iguais.</p>
             )}
-            <Nota>
-              {guardados
-                ? 'Para mudar o valor, peça à administração.'
-                : `O valor e os pagamentos vêm da venda.${!tributacao.editavel && !somenteLeitura ? ' Para mudar só na nota, peça à administração.' : ''}`}
-            </Nota>
+            {/* Venda já com NF: a tela não sabe com que valor a nota saiu, então não diz de onde ele vem (#1037). */}
+            {!somenteLeitura && (
+              <Nota>
+                {guardados
+                  ? 'Para mudar o valor, peça à administração.'
+                  : `O valor e os pagamentos vêm da venda.${!tributacao.editavel ? ' Para mudar só na nota, peça à administração.' : ''}`}
+              </Nota>
+            )}
           </>
         )}
     </>
