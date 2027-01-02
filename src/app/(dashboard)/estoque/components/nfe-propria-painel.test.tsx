@@ -9,6 +9,7 @@ import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, digitarTexto, escolher } from '@/test/eventos-dom'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
+import { lerRascunhoDosValores } from './rascunho-valores'
 import { conferirEdicaoDaNota, edicaoParaGuardar, lerEdicao } from '@/lib/notagateway/tributacao-editada'
 import { ehRecusada } from '@/lib/notagateway/status'
 
@@ -92,13 +93,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode) {
+async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode, onOcupado?: (ocupado: boolean) => void) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas, onOcupado })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -1375,7 +1376,8 @@ async function abasPedindoAdministracao(difal: boolean) {
     difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
     observacao: { padrao: 'GARANTIA PADRAO', editada: null, aviso: null, onMudar: nada },
     conferiComo: null, conferido: false, onConferido: nada,
-    faltas: { veiculo: 0, tributacao: [], aPreencher: [], entrega: false, difal: false, ano: false, administracao: true, observacao: null },
+    valores: { leitura: lerRascunhoDosValores(null, { valor: 1000, pagamentos: UMA_FORMA }), onMudar: nada },
+    faltas: { veiculo: 0, valores: null, tributacao: [], aPreencher: [], entrega: false, difal: false, ano: false, administracao: true, observacao: null },
     motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.', acao: null,
   })))
   return container
@@ -1882,6 +1884,7 @@ test('chave desligada, toda recusa: nenhuma aba e a tela de hoje, para quem admi
     assert.equal(container.querySelectorAll('[role=tab]').length, 0)
     assert.ok(container.querySelector('#corr-doc'), 'o grupo Cliente de hoje')
     assert.ok(botao(container, /^Fechar$/), 'o Fechar de hoje')
+    assert.match(container.textContent ?? '', administra ? /Salvar corrige também a venda nº 1 e a ficha fiscal da moto\./ : /Salvar corrige também a venda nº 1\./, 'a frase da tela de hoje não muda')
     await act(async () => root!.unmount())
     root = undefined
     document.body.replaceChildren()
@@ -1905,7 +1908,7 @@ test('recusa 237, aux_adm: abre na aba Comprador com a faixa, a marca e os campo
   assert.equal(container.querySelector<HTMLInputElement>('#corr-doc')?.closest('fieldset')?.disabled, false)
   assert.ok(semConferi(container), 'na recusa não há Conferi')
   assert.equal(botao(container, /^Fechar$/), undefined, 'o Fechar de hoje sai: o X, o Voltar e o Escape da janela fecham')
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
 
   await digitar(container.querySelector<HTMLInputElement>('#corr-doc')!, '52998224725')
@@ -1928,7 +1931,7 @@ test('recusa 210 de PJ, vendedor: na aba Comprador só a IE é editável, com a 
   const dica = [...container.querySelectorAll('p')].find(p => p.textContent === DICA_DA_IE)
   assert.ok(dica?.id, 'a dica da IE está na tela')
   assert.ok((ie.getAttribute('aria-describedby') ?? '').split(' ').includes(dica.id), 'a dica descreve o campo da IE')
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal/)
 
   await digitar(ie, '999')
@@ -1979,7 +1982,7 @@ test('recusa 806 (CEST), aux_adm: sem o grupo da ficha, o CEST se corrige na Tri
   assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /Ficha fiscal da moto/)
   assert.equal(container.querySelector('#corr-cest'), null, 'a ficha não se corrige pela recusa')
   assert.match(painelDaAba(container)?.textContent ?? '', /Corrigir aqui/)
-  assert.match(container.textContent ?? '', /Salvar corrige também a venda nº 1\./)
+  assert.match(container.textContent ?? '', /Salvar corrige também os dados do comprador na venda nº 1\./)
   assert.doesNotMatch(container.textContent ?? '', /ficha fiscal da moto/)
   await click(/^Corrigir em Moto e tributação/)
   assert.equal(document.activeElement?.id, 'tributacao-cest', 'o foco vai ao campo que a SEFAZ apontou')
@@ -3823,4 +3826,556 @@ test('recusa reaberta numa nota em branco, quem administra: tudo preenchido, sem
   assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, false)
   await click(/^Salvar e reenviar/)
   assert.deepEqual(reenvios[0][7], { ...guardada, aliquotaPis: '', aliquotaCofins: '' }, 'o código escolhido leva a alíquota do padrão, vazia')
+})
+
+// ─── #1037, PR2: o valor do item e os pagamentos da nota se editam na aba Venda ──────────────────────────────
+const DUAS_FORMAS = [{ tipo: 'pix', valor: 600 }, { tipo: 'dinheiro', valor: 400 }]
+const UMA_FORMA = [{ tipo: 'dinheiro', valor: 1000 }]
+const comVenda = (pagamentosDaVenda: { tipo: string; valor: number }[], extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}) =>
+  comAbas({ resumo: { ...previaSemRenave.resumo!, pagamentosDaVenda }, ...extra })
+const campoValor = (container: Element) => container.querySelector<HTMLInputElement>('#nota-valor')
+const campoPagamento = (container: Element, i: number) => container.querySelector<HTMLInputElement>(`#nota-pagamento-${i}`)
+const formaDe = (container: Element, i: number) => container.querySelector<HTMLSelectElement>(`#nota-forma-${i}`)
+const conferiDe = (container: Element) => container.querySelector<HTMLInputElement>('input[type=checkbox]')
+const motivoDe = (container: Element) => textoDa(container.querySelector('#motivo-emitir')).replace(/\s/g, ' ')
+const emitirDe = (container: Element) => botao(container, /Transmitir teste|Emitir pelo MOVA/)
+// O `toLocaleString` usa espaço não separável depois do R$.
+const limpo = (el: Element | null | undefined) => textoDa(el).replace(/\s/g, ' ')
+/** Digita no `CurrencyInput`: só os algarismos contam, os dois últimos são os centavos. */
+const digitarDinheiro = async (input: HTMLInputElement | null, centavos: string) => {
+  assert.ok(input, 'o campo de valor deve estar na tela')
+  await digitar(input, centavos)
+}
+
+test('quem edita muda o valor: a venda segue à vista, com aviso, cartão, marca, Conferi desmarcado e o botão com o valor da nota (#1037, cenário 29)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+  const { container } = await abrirPainel()
+  assert.ok(campoValor(container), 'o valor da nota tem campo')
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.match(limpo(emitirDe(container)), /Transmitir teste · R\$ 1\.000,00/)
+  await marcarConferido(container)
+  await digitarDinheiro(campoValor(container), '80000')
+
+  const venda = limpo(painelDaAba(container))
+  assert.match(venda, /Valor da venda\s*R\$ 1\.000,00/)
+  assert.match(venda, /A nota sai com R\$ 200,00 a menos que a venda\./)
+  assert.match(venda, /Só a nota muda\. A venda e o caixa ficam iguais\. A mudança fica registrada com o nome de quem emitiu\./)
+  const cartao = limpo(cartaoDoQueMudou(container))
+  assert.match(cartao, /2 campos/)
+  assert.match(cartao, /Valor da nota:\s*R\$ 1\.000,00 → mudou para\s*R\$ 800,00/)
+  assert.match(cartao, /Pagamentos:\s*Dinheiro R\$ 1\.000,00 → mudou para\s*Dinheiro R\$ 800,00/)
+  assert.ok(marcaDaAba(container, 'Venda', 'tem mudança'))
+  assert.equal(conferiDe(container)?.checked, false, 'mudar o valor desmarca o Conferi')
+  assert.match(textoDa(container), /Conferi cliente, moto, valor, pagamentos e o que mudou nesta nota \(2 campos\)\./)
+  assert.match(limpo(emitirDe(container)), /Transmitir teste · R\$ 800,00/)
+})
+
+test('com uma forma só o pagamento acompanha o valor, e é o que vai no pedido (#1037, cenário 30)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+  const { container, click } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  assert.equal(campoPagamento(container, 0), null, 'o valor do pagamento único não se digita')
+  assert.match(limpo(painelDaAba(container)), /R\$ 800,00\s*Com uma forma só, o valor acompanha o da nota\./)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { valores: { valor: 800, pagamentos: [{ tipo: 'dinheiro', valor: 800 }] } })
+})
+
+test('soma que não fecha: Emitir desligado com o motivo e a action não é chamada; acertando o pagamento, vai o par (#1037, cenário 31)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS) }
+  const { container, click } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, true)
+  assert.equal(motivoDe(container), 'Acerte os pagamentos na aba Venda: sobram R$ 200,00.')
+  assert.ok(marcaDaAba(container, 'Venda', 'tem campo a corrigir'))
+  assert.match(limpo(painelDaAba(container)), /Soma dos pagamentos\s*R\$ 1\.000,00\s*Sobram R\$ 200,00 para fechar com a nota de R\$ 800,00\. Diminua ou tire um pagamento\./)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas.length, 0)
+
+  await digitarDinheiro(campoPagamento(container, 1), '20000')
+  assert.match(limpo(painelDaAba(container)), /Fecha com o valor da nota\./)
+  assert.equal(conferiDe(container)?.checked, false, 'mudar o pagamento desmarca o Conferi')
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, false)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { valores: { valor: 800, pagamentos: [{ tipo: 'pix', valor: 600 }, { tipo: 'dinheiro', valor: 200 }] } })
+})
+
+test('incluir, trocar a forma e tirar um pagamento; de volta ao que a venda tem, o pedido é o de hoje (#1037)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+  const { container, click } = await abrirPainel()
+  await click(/Incluir pagamento/)
+  assert.equal(document.activeElement, formaDe(container, 1), 'o foco vai à forma da linha nova')
+  assert.equal(formaDe(container, 1)?.value, 'pix', 'a primeira forma ainda sem linha')
+  assert.deepEqual([...formaDe(container, 1)!.options].map(o => o.textContent), ['PIX', 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'Financiamento', 'Link de Pagamento', 'Transferência'])
+  assert.equal(motivoDe(container), 'Informe o valor de cada pagamento na aba Venda.')
+  await escolher(formaDe(container, 1)!, 'cartao_debito')
+  await digitarDinheiro(campoPagamento(container, 0), '70000')
+  await digitarDinheiro(campoPagamento(container, 1), '30000')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { valores: { valor: 1000, pagamentos: [{ tipo: 'dinheiro', valor: 700 }, { tipo: 'cartao_debito', valor: 300 }] } })
+
+  await clicar(container.querySelector('button[aria-label^="Tirar o pagamento 2"]'))
+  assert.equal(formaDe(container, 1), null)
+  assert.equal(document.activeElement, botao(container, /Incluir pagamento/), 'sem outra lixeira, o foco vai ao Incluir')
+  assert.equal(cartaoDoQueMudou(container), null, 'sobrou o pagamento da venda, que acompanha o valor')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[1], ENVIO_DE_HOJE)
+})
+
+test('um Desfazer só volta valor e pagamentos juntos, leva o foco ao Conferi e o pedido é o de hoje (#1037)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS) }
+  const { container, click } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  await digitarDinheiro(campoPagamento(container, 0), '40000')
+  assert.match(limpo(cartaoDoQueMudou(container)), /Desfazer os dois valor e pagamentos/)
+  await click(/^Desfazer os dois/)
+  assert.equal(campoValor(container)?.value, '1.000,00')
+  assert.equal(campoPagamento(container, 0)?.value, '600,00')
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.equal(document.activeElement, conferiDe(container))
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0], ENVIO_DE_HOJE)
+})
+
+test('valor e tributação mudados juntos: cada um tem o seu Desfazer, e o dos valores não leva o da tributação (#1037)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+  const { container, click } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  await editarTrib(container, 'cfop', '5405')
+  assert.match(limpo(cartaoDoQueMudou(container)), /3 campos/)
+  await click(/^Desfazer os dois/)
+  assert.match(limpo(cartaoDoQueMudou(container)), /1 campo.*CFOP/)
+  assert.doesNotMatch(limpo(cartaoDoQueMudou(container)), /Valor da nota|Pagamentos:/)
+  await irPara(container, 'Venda')
+  await digitarDinheiro(campoValor(container), '90000')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cfop: '5405', valores: { valor: 900, pagamentos: [{ tipo: 'dinheiro', valor: 900 }] } })
+})
+
+test('o IBPT e a base do ICMS mostram o valor da nota, não o da venda (#1037)', async () => {
+  const PADRAO = { ...PADRAO_DO_GRUPO, cstIcms: '00', aliquotaIcms: '12.00', ibptFederal: '13.45', ibptEstadual: '18.00' }
+  const tributacao = { ...tributacaoDoGrupo(), padrao: PADRAO, padraoPorDestino: { interno: PADRAO, interestadual: PADRAO } }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA, { tributacao }) }
+  const { container } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  await irPara(container, 'Moto e tributação')
+  await irPara(container, 'ICMS')
+  assert.equal(valorDa(container, 'Base do ICMS')?.replace(/\s/g, ' '), 'R$ 800,00')
+  await irPara(container, 'Outros')
+  assert.equal(valorDa(container, 'Tributos aproximados (IBPT)')?.replace(/\s/g, ' '), 'R$ 251,60')
+})
+
+test('forma da venda que a nota não aceita: sem edição emite como hoje; com edição pede para trocar, no lugar, antes do envio (#1037)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda([{ tipo: 'nao_informado', valor: 1000 }]) }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, false)
+  assert.doesNotMatch(textoDa(container), /A nota não aceita esta forma/)
+  await digitarDinheiro(campoValor(container), '80000')
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, true)
+  assert.match(textoDa(painelDaAba(container)), /A nota não aceita esta forma\. Escolha outra\./)
+  assert.equal(motivoDe(container), 'Troque a forma de pagamento na aba Venda: a nota não aceita uma das formas.')
+  assert.equal(formaDe(container, 0)?.value, 'nao_informado', 'a forma da venda aparece escolhida, para se ver qual é')
+  await escolher(formaDe(container, 0)!, 'pix')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { valores: { valor: 800, pagamentos: [{ tipo: 'pix', valor: 800 }] } })
+})
+
+test('a tentativa descartada e o "Tentar de novo" mantêm o valor digitado, que vai de novo no pedido (#1037, cenário 34)', async () => {
+  const chamadas: unknown[][] = []
+  const descartada: NotaResumo = { ...recusa478, status: 'Descartada', motivoStatus: null }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA),
+    transmitirNfePropriaAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true, nota: descartada } } }
+  const { container, click } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  await click(/^Tentar de novo$/)
+  assert.equal(campoValor(container)?.value, '800,00')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas.map(c => c[6]), [1, 2].map(() => ({ valores: { valor: 800, pagamentos: [{ tipo: 'dinheiro', valor: 800 }] } })))
+})
+
+test('a nota que já existia volta com ok: a tela não diz que ela saiu com o valor digitado (#1037, guarda)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA, { ambiente: 'Producao' }),
+    transmitirNfePropriaAction: async () => ({ ok: true, nota: autorizadaEmProducao }) }
+  const { container, click } = await abrirPainel()
+  const abrirOriginal = window.open
+  window.open = (() => null) as typeof window.open
+  try {
+    await digitarDinheiro(campoValor(container), '80000')
+    await marcarConferido(container)
+    await click(/Emitir pelo MOVA/)
+    assert.match(textoDa(container), /autorizada/)
+    assert.doesNotMatch(limpo(container), /800,00/)
+  } finally {
+    window.open = abrirOriginal
+  }
+})
+
+test('enviando: os campos e o Emitir saem da tela e o diálogo é avisado de que há envio (#1037, cenário 32, guarda)', async () => {
+  // O envio fica pendurado até o fim do teste: solto, porque o React segura as transições seguintes atrás de uma action assíncrona em curso.
+  let soltar = () => {}
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS),
+    transmitirNfePropriaAction: () => new Promise(resolve => { soltar = () => resolve({ ok: false, error: 'Envio interrompido pelo teste' }) }) }
+  const avisos: boolean[] = []
+  const { container, click } = await abrirPainel(true, undefined, ocupado => { avisos.push(ocupado) })
+  await marcarConferido(container)
+  assert.equal(avisos.at(-1), false, 'antes do envio o diálogo pode fechar')
+  await click(/Transmitir teste/)
+  try {
+    assert.equal(avisos.at(-1), true, 'durante o envio o diálogo sabe que há envio')
+    assert.match(textoDa(container), /Enviando à SEFAZ/)
+    assert.equal(container.querySelector('input, select, button'), null)
+  } finally {
+    // Mesmo se falhar: o envio pendurado derrubaria os testes seguintes junto.
+    await act(async () => soltar())
+  }
+  assert.equal(avisos.at(-1), false, 'terminado o envio, o diálogo volta a fechar')
+})
+
+test('vendedor na conferência: valor e pagamentos sem campo, e o pedido é o de hoje (#1037, cenário 33)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS, { tributacao: tributacaoDoGrupo(false) }) }
+  const { container, click } = await abrirPainel(false)
+  assert.equal(painelDaAba(container)?.querySelector('input, select, button'), null)
+  assert.match(textoDa(painelDaAba(container)), /O valor e os pagamentos vêm da venda\. Para mudar só na nota, peça à administração\./)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0], ENVIO_DE_HOJE)
+})
+
+test('o cartão recolhe numa linha no celular: abre com um toque e recolhe quando um campo entra em edição (#1037)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+  const { container } = await abrirPainel()
+  await digitarDinheiro(campoValor(container), '80000')
+  const alca = cartaoDoQueMudou(container)?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+  assert.ok(alca, 'o cartão tem a linha que abre e fecha')
+  const corpo = container.querySelector(`[id="${alca.getAttribute('aria-controls')}"]`)
+  const recolhido = () => classesDe(corpo).includes('max-sm:hidden')
+  assert.deepEqual([alca.getAttribute('aria-expanded'), recolhido()], ['false', true])
+  await clicar(alca)
+  assert.deepEqual([alca.getAttribute('aria-expanded'), recolhido()], ['true', false])
+  await act(async () => campoValor(container)!.focus())
+  assert.deepEqual([alca.getAttribute('aria-expanded'), recolhido()], ['false', true])
+})
+
+test('o aviso empurra o campo em edição: a cada mudança o campo com foco volta para a área livre (#1037)', async () => {
+  const vistos: string[] = []
+  const prototipo = dom.window.HTMLElement.prototype as unknown as { scrollIntoView?: () => void }
+  const antes = prototipo.scrollIntoView
+  prototipo.scrollIntoView = function (this: HTMLElement) { vistos.push(this.id) }
+  try {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS) }
+    const { container } = await abrirPainel()
+    assert.ok(campoPagamento(container, 1), 'o pagamento tem campo')
+    await act(async () => campoPagamento(container, 1)!.focus())
+    await digitarDinheiro(campoPagamento(container, 1), '10000')
+    await act(async () => { await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(null)))) })
+    assert.equal(vistos.at(-1), 'nota-pagamento-1')
+  } finally {
+    prototipo.scrollIntoView = antes
+  }
+})
+
+// ─── #1037, PR2: a nota recusada reabre com o valor e os pagamentos que foram, e o reenvio os leva ──────────────────
+const GUARDADOS = { valor: 800, pagamentos: [{ tipo: 'pix', valor: 500 }, { tipo: 'dinheiro', valor: 300 }] }
+const recusaComValores = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}, venda = 1000) =>
+  recusaEmAbas(nota, {
+    resumo: { ...previaSemRenave.resumo!, valor: venda, pagamentos: [{ tipo: 'Dinheiro', valor: venda }], pagamentosDaVenda: [{ tipo: 'dinheiro', valor: venda }] },
+    valoresAnteriores: GUARDADOS, ...extra,
+  })
+const botaoDoReenvio = (container: Element) => botao(container, /^(Salvar e reenviar|Salvar e emitir|Reenviar|Emitir a nova)/)
+
+test('recusada reabre com o valor e os pagamentos guardados, e "Salvar e reenviar" mostra o valor e os manda (#1037, cenários 16 e 34)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa237) }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Venda')
+  assert.deepEqual([campoValor(container)?.value, campoPagamento(container, 0)?.value, campoPagamento(container, 1)?.value], ['800,00', '500,00', '300,00'])
+  assert.deepEqual([formaDe(container, 0)?.value, formaDe(container, 1)?.value], ['pix', 'dinheiro'])
+  assert.match(limpo(painelDaAba(container)), /A nota sai com R\$ 200,00 a menos que a venda\./)
+  assert.ok(marcaDaAba(container, 'Venda', 'tem mudança'))
+  const cartao = cartaoDoQueMudou(container)
+  assert.match(limpo(cartao), /2 campos.*Valor da nota:\s*R\$ 1\.000,00 → mudou para\s*R\$ 800,00/)
+  assert.equal(botao(cartao!, /Desfazer/), undefined, 'na recusa o cartão só mostra: a volta é pelo aviso')
+  assert.match(limpo(botaoDoReenvio(container)), /^Salvar e reenviar nº 650 · R\$ 800,00$/)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(chamadas[0][7], { valores: GUARDADOS })
+})
+
+test('venda corrigida para 900 entre a recusa e o reenvio: a nota segue 800, a tela mostra a venda e o aviso (#1037, cenário 19)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa237, {}, 900) }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Venda')
+  assert.equal(campoValor(container)?.value, '800,00')
+  assert.match(limpo(painelDaAba(container)), /Valor da venda\s*R\$ 900,00/)
+  assert.match(limpo(painelDaAba(container)), /A nota sai com R\$ 100,00 a menos que a venda\./)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(chamadas[0][7], { valores: GUARDADOS })
+})
+
+test('na recusa o valor se muda: soma que não fecha trava o reenvio com o motivo, e o reenvio leva o novo par junto da tributação (#1037)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa237) }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Venda')
+  await digitarDinheiro(campoValor(container), '70000')
+  assert.equal(botaoDoReenvio(container)?.disabled, true)
+  assert.equal(motivoDe(container), 'Acerte os pagamentos na aba Venda: sobram R$ 100,00.')
+  assert.ok(marcaDaAba(container, 'Venda', 'tem campo a corrigir'))
+  await click(/^Salvar e reenviar/)
+  assert.equal(chamadas.length, 0)
+  await digitarDinheiro(campoPagamento(container, 1), '20000')
+  await editarTrib(container, 'cfop', '5405')
+  assert.match(limpo(cartaoDoQueMudou(container)), /3 campos.*Valor da nota.*Pagamentos.*CFOP/)
+  assert.equal(botao(cartaoDoQueMudou(container)!, /Desfazer/), undefined)
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(chamadas[0][7], { cfop: '5405', valores: { valor: 700, pagamentos: [{ tipo: 'pix', valor: 500 }, { tipo: 'dinheiro', valor: 200 }] } })
+})
+
+test('"Voltar ao que está na venda" devolve os campos à venda, leva o foco ao valor e o reenvio não manda valores (#1037, cenário 34)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa237) }
+  const { container, click } = await abrirPainel()
+  await irPara(container, 'Venda')
+  await click(/^Voltar ao que está na venda$/)
+  assert.equal(campoValor(container)?.value, '1.000,00')
+  assert.equal(formaDe(container, 1), null)
+  assert.equal(document.activeElement, campoValor(container))
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.match(limpo(botaoDoReenvio(container)), /· R\$ 1\.000,00$/)
+  await click(/^Salvar e reenviar/)
+  assert.equal(chamadas[0].length, 7, 'sem edição o pedido é o de hoje')
+})
+
+for (const [nome, nota, rotulo] of [['"Reenviar" da recusa de empresa', recusa209, 'Reenviar nº 650'], ['"Emitir a nova nota" da denegada 301', denegada301, 'Emitir a nova nota']] as const) {
+  test(`${nome} volta à conferência com o guardado, que vai no pedido (#1037, cenário 34)`, async () => {
+    const chamadas = pedidoDeTransmitir()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(nota) }
+    const { container, click } = await abrirPainel()
+    assert.equal(limpo(botaoDoReenvio(container)), rotulo, 'volta à conferência: o valor se vê lá')
+    await click(new RegExp(`^${rotulo}`))
+    assert.equal(campoValor(container)?.value, '800,00')
+    assert.doesNotMatch(textoDa(container), /Voltar ao que está na venda/, 'na conferência a volta é o "Desfazer" do cartão')
+    await marcarConferido(container)
+    assert.match(limpo(emitirDe(container)), /Transmitir teste · R\$ 800,00/)
+    await click(/Transmitir teste/)
+    assert.deepEqual(chamadas[0][6], { valores: GUARDADOS })
+  })
+}
+
+test('"Salvar e emitir a nova nota" da denegada 302 mostra o valor guardado e o manda junto da IE (#1037, cenário 34)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(denegada302, { correcao: compradorPj('contribuinte', '123456') }) }
+  const { container, click } = await abrirPainel()
+  assert.equal(limpo(botaoDoReenvio(container)), 'Salvar e emitir a nova nota · R$ 800,00')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.deepEqual(chamadas[0][1], { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456' } })
+  assert.deepEqual(chamadas[0][7], { valores: GUARDADOS })
+})
+
+test('recusa que chega depois da abertura, sem nada digitado: a tela mostra o que a nota levou e o reenvio o leva (#1037)', async () => {
+  const chamadas = registrarReenvios()
+  let leituras = 0
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => (leituras++ === 0 ? recusaComValores(recusa237, { notas: [], valoresAnteriores: null }) : recusaComValores(recusa237)),
+    transmitirNfePropriaAction: async () => ({ ok: true, nota: recusa237 }) }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  await irPara(container, 'Venda')
+  assert.equal(campoValor(container)?.value, '800,00')
+  await click(/^Salvar e reenviar/)
+  assert.deepEqual(chamadas[0][7], { valores: GUARDADOS })
+})
+
+test('vendedor numa recusa com valor mudado pela administração: vê o que vai ser reenviado, sem campo, e não manda valores (#1037, cenário 33)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa210, { tributacao: tributacaoDoGrupo(false), correcao: compradorPj('contribuinte', '123456') }) }
+  const { container, click } = await abrirPainel(false)
+  await irPara(container, 'Venda')
+  const venda = limpo(painelDaAba(container))
+  assert.match(venda, /Valor da venda\s*R\$ 1\.000,00\s*Valor da nota\s*R\$ 800,00\s*Pagamentos\s*PIX\s*R\$ 500,00\s*Dinheiro\s*R\$ 300,00/)
+  assert.match(venda, /A administração mudou o valor só nesta nota\. A venda e o caixa ficam iguais\./)
+  assert.match(venda, /Para mudar o valor, peça à administração\./)
+  assert.equal(painelDaAba(container)?.querySelector('input, select'), null)
+  assert.equal(botao(painelDaAba(container)!, /Voltar ao que está na venda/), undefined)
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.match(limpo(botaoDoReenvio(container)), /· R\$ 800,00$/)
+  await irPara(container, 'Comprador')
+  await digitar(container.querySelector<HTMLInputElement>('#corr-ie')!, '999')
+  await click(/^Salvar e reenviar/)
+  assert.equal(chamadas[0].length, 2, 'o vendedor manda só a moto e a correção')
+})
+
+test('na recusa o IBPT e a base do ICMS também são do valor da nota (#1037)', async () => {
+  const PADRAO = { ...PADRAO_DO_GRUPO, cstIcms: '00', aliquotaIcms: '12.00' }
+  const tributacao = { ...tributacaoDoGrupo(), padrao: PADRAO, padraoPorDestino: { interno: PADRAO, interestadual: PADRAO } }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa237, { tributacao }) }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  await irPara(container, 'ICMS')
+  assert.equal(valorDa(container, 'Base do ICMS')?.replace(/\s/g, ' '), 'R$ 800,00')
+})
+
+// ─── #1037, PR2: a tela de hoje (pendência tira o resumo) não emite com o valor da venda quando a nota tem outro ──────
+const FRASE_DO_VALOR_DIFERENTE = /Esta nota tem valor ou pagamentos diferentes dos da venda, e daqui sairia com os da venda\. Não mude o valor da venda\./
+/** Chave ligada e venda editada depois da recusa: com a pendência a prévia vem sem resumo nem tributação, e a recusa abre na tela de hoje. */
+const comPendenciaDaIe = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({
+  ...previaSemRenave, resumo: null, tributacao: null, pendencias: ['Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda'],
+  notas: [nota], correcao: compradorPj('contribuinte', null), valoresAnteriores: GUARDADOS, ...extra,
+})
+const RECUSAS_QUE_EMITEM = [
+  ['denegada 302', denegada302, /^Salvar e emitir a nova nota$/],
+  ['recusada 237', recusa237, /^Salvar e reenviar nº 650$/],
+] as const
+/** A tela de hoje pede a IE pelo rádio da denegada ou pelo campo do comprador. */
+const informarAIe = async (container: Element) => digitar(container.querySelector<HTMLInputElement>('#corr-ie-numero, #corr-ie')!, '123456789')
+
+for (const [quem, nota, nome] of RECUSAS_QUE_EMITEM) {
+  test(`${quem} com valor guardado e pendência, quem edita: a tela de hoje não emite e diz o que falta na venda (#1037)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota) }
+    const { container, click } = await abrirPainel()
+    assert.equal(container.querySelectorAll('[role=tab]').length, 0, 'é a tela de hoje')
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, true)
+    assert.match(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    // Sem a pendência à vista, igualar o valor da venda ao da nota pareceria a saída.
+    const trava = container.querySelector(`#${botao(container, nome)?.getAttribute('aria-describedby')}`)
+    assert.deepEqual([...trava!.querySelectorAll('li')].map(li => li.textContent), ['Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda'])
+    await click(nome)
+    assert.equal(chamadas.length, 0)
+  })
+
+  test(`${quem} sem valor guardado e com pendência, quem edita: a tela de hoje emite como antes (#1037, guarda)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota, { valoresAnteriores: null }) }
+    const { container, click } = await abrirPainel()
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, false)
+    assert.doesNotMatch(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    await click(nome)
+    assert.equal(chamadas[0].length, 7, 'o pedido é o de hoje, sem valores')
+  })
+
+  test(`${quem} com valor guardado e pendência, vendedor: segue como hoje, o servidor reaplica o guardado (#1037, guarda)`, async () => {
+    const chamadas = registrarReenvios()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota) }
+    const { container, click } = await abrirPainel(false)
+    await informarAIe(container)
+    assert.equal(botao(container, nome)?.disabled, false)
+    assert.doesNotMatch(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    // Essa tela não mostra valor nenhum a quem não edita.
+    assert.doesNotMatch(limpo(container), /R\$/)
+    await click(nome)
+    assert.equal(chamadas[0].length, 2, 'o vendedor manda só a moto e a correção')
+  })
+}
+
+for (const [digitado, centavos, bloqueia] of [['800,00', '80000', true], ['o mesmo da venda', '100000', false]] as const) {
+  test(`valor digitado na sessão (${digitado}) e a venda ganha pendência antes do reenvio: ${bloqueia ? 'a tela de hoje não emite' : 'não é edição e a tela emite'} (#1037)`, async () => {
+    const envios: unknown[][] = []
+    let leituras = 0
+    acoes = { ...acoes,
+      previsualizarNfePropriaAction: async () => (leituras++ === 0
+        ? recusaComValores(denegada302, { valoresAnteriores: null, correcao: compradorPj('contribuinte', '123456') })
+        : comPendenciaDaIe(denegada302, { valoresAnteriores: null, correcao: compradorPj('contribuinte', '123456') })),
+      corrigirEReenviarNfAction: async (...args: unknown[]) => { envios.push(args); return { ok: false, error: 'Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda' } } }
+    const { container, click } = await abrirPainel()
+    await irPara(container, 'Venda')
+    await digitarDinheiro(campoValor(container), '80000')
+    if (!bloqueia) await digitarDinheiro(campoValor(container), centavos)
+    await click(/^Salvar e emitir a nova nota/)
+    assert.equal(container.querySelectorAll('[role=tab]').length, 0, 'sem resumo, é a tela de hoje')
+    assert.equal(botao(container, /^Salvar e emitir a nova nota$/)?.disabled, bloqueia)
+    assert.equal(FRASE_DO_VALOR_DIFERENTE.test(textoDa(container)), bloqueia)
+    await click(/^Salvar e emitir a nova nota$/)
+    assert.equal(envios.length, bloqueia ? 1 : 2)
+  })
+}
+
+// Ao lado do cartão do valor, "corrige a venda" pareceria levar o valor para a venda: só os dados do comprador são gravados.
+for (const [caso, extra, frase] of [
+  ['só o comprador', {}, /Salvar corrige também os dados do comprador na venda nº 1\./],
+  ['ano da nota', { nfAnoRevisao: true }, /Salvar corrige também os dados do comprador na venda nº 1 e o ano do veículo\./],
+  ['ciclomotor', { exigeRenave: true, renave: RENAVE_COMPLETO_FATURAMENTO_DIRETO }, /Salvar corrige também os dados do comprador na venda nº 1 e os dados do veículo\./],
+] as const) {
+  test(`recusada em abas, ${caso}: a frase diz o que "Salvar" grava (#1037)`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaEmAbas(recusa237, extra) }
+    const { container } = await abrirPainel()
+    assert.match(container.textContent ?? '', frase)
+  })
+}
+
+test('pagamento zerado que veio da venda: sem edição não há erro na tela; com edição, a linha pede o valor (#1037)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda([{ tipo: 'pix', valor: 1000 }, { tipo: 'dinheiro', valor: 0 }]) }
+  const { container } = await abrirPainel()
+  const ERRO = /Informe o valor ou tire este pagamento\./
+  assert.doesNotMatch(textoDa(painelDaAba(container)), ERRO)
+  assert.equal(campoPagamento(container, 1)?.getAttribute('aria-invalid'), null)
+  await marcarConferido(container)
+  assert.equal(emitirDe(container)?.disabled, false)
+  await digitarDinheiro(campoValor(container), '80000')
+  assert.match(textoDa(painelDaAba(container)), ERRO)
+  assert.equal(campoPagamento(container, 1)?.getAttribute('aria-invalid'), 'true')
+})
+
+// A nota pode ter saído com outro valor, e esta tela não sabe qual foi.
+for (const [quem, administra] of [['quem edita', true], ['o vendedor', false]] as const) {
+  test(`venda já faturada, ${quem}: a aba Venda não diz que o valor vem da venda (#1037)`, async () => {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123', tributacao: tributacaoDoGrupo(administra) }) }
+    const { container } = await abrirPainel(administra)
+    await irPara(container, 'Venda')
+    assert.match(textoDa(painelDaAba(container)), /Venda nº 1/)
+    assert.equal(painelDaAba(container)?.querySelector('input, select'), null)
+    assert.doesNotMatch(textoDa(painelDaAba(container)), /vêm da venda|peça à administração/)
+  })
+}
+
+test('forma antiga sem nome conhecido aparece como "Não informado" na lista, em "Na venda" e no cartão, nunca o código gravado (#1037)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda([{ tipo: 'nao_informado', valor: 1000 }]) }
+  const { container, click } = await abrirPainel()
+  assert.equal(formaDe(container, 0)?.selectedOptions[0]?.textContent, 'Não informado')
+  await digitarDinheiro(campoValor(container), '80000')
+  assert.match(limpo(painelDaAba(container)), /Na venda: Não informado R\$ 1\.000,00/)
+  assert.match(limpo(cartaoDoQueMudou(container)), /Pagamentos:\s*Não informado R\$ 1\.000,00 → mudou para\s*Não informado R\$ 800,00/)
+  await click(/Incluir pagamento/)
+  assert.ok(container.querySelector('button[aria-label="Tirar o pagamento 1, Não informado"]'))
+  assert.doesNotMatch(textoDa(container), /nao_informado/)
+})
+
+// O jsdom não calcula layout: o que se vê aqui é o pedido de rolagem no foco e a margem que guarda o lugar do rótulo.
+test('ao focar o valor da nota, o campo pede rolagem com margem para o rótulo ficar à vista (#1037)', async () => {
+  const vistos: string[] = []
+  const prototipo = dom.window.HTMLElement.prototype as unknown as { scrollIntoView?: () => void }
+  const antes = prototipo.scrollIntoView
+  prototipo.scrollIntoView = function (this: HTMLElement) { vistos.push(this.id) }
+  try {
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(UMA_FORMA) }
+    const { container } = await abrirPainel()
+    assert.deepEqual(vistos, [])
+    await act(async () => campoValor(container)!.focus())
+    assert.deepEqual(vistos, ['nota-valor'])
+    assert.ok(classesDe(campoValor(container)).includes('[@media(min-height:30rem)]:scroll-mt-8'))
+  } finally {
+    prototipo.scrollIntoView = antes
+  }
 })

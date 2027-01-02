@@ -7,11 +7,11 @@ import { tipoPessoaDoDocumento } from '@/lib/documento'
 import { campoDaRecusa, recusaApontaIeDoCliente, type GrupoCorrecao } from '@/lib/notagateway/recusa'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
-import type { EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
+import type { EdicaoGuardada } from '@/lib/notagateway/valores-da-nota'
 import type { DadosRenave, OrigemRenave } from '@/lib/notagateway/veiculo'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import {
-  ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, nomeDaAba, type AbaId, type Faltas, type PropsDaConferencia,
+  brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, nomeDaAba, type AbaId, type Faltas, type PropsDaConferencia,
 } from './conferencia-em-abas'
 import {
   AvisoSemReleitura, CabecalhoDaRecusa, CamposComprador, CartaoDaTributacaoNoReenvio, DetalhesTecnicosDaRecusa, Grupo, IeDoCliente, OQueFazerDaRecusa,
@@ -46,8 +46,8 @@ type Props = {
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
   /** Tentativas anteriores da venda, como na conferência. */
   historico: React.ReactNode
-  /** O segundo argumento é o DIFAL, só quando a venda corrigida o exige; o terceiro, a tributação que esta tela mostra (nada, sem mudança). */
-  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoTributacao) => void
+  /** O segundo argumento é o DIFAL, só quando a venda corrigida o exige; o terceiro, o que esta tela mostra de diferente na nota (nada, sem mudança). */
+  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoGuardada) => void
   /** Volta à conferência para emitir de novo, sem correção aqui. */
   onEmitirDeNovo: () => void
 }
@@ -134,7 +134,7 @@ export function RecusaEmAbas({
   // A tributação com campo inválido trava só o reenvio que a leva; "Reenviar" volta à conferência, que a confere de novo.
   const reenviaACorrecao = tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente'
   const faltas: Faltas = {
-    veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0,
+    veiculo: tela.tipo === 'corrigir' && podeAdministrar ? faltamRenave : 0, valores: reenviaACorrecao ? base.valores.leitura.erro : null,
     tributacao: reenviaACorrecao ? rotulosDosErros(leitura) : [], aPreencher: reenviaACorrecao ? rotulosAPreencher(leitura) : [], entrega: false, difal: faltaDifal,
     ano: tela.tipo === 'corrigir' && podeAdministrar && anoDaNota.falta,
     administracao: vendedorSemCampos, observacao: null,
@@ -142,13 +142,17 @@ export function RecusaEmAbas({
   const motivo = motivoDeNaoEmitir(faltas, true, nomeDaAba('moto'))
     ?? (tela.tipo === 'denegada_cliente' && !ie.indicador ? 'Diga se o cliente tem Inscrição Estadual.' : null)
 
-  const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null, leitura.edicao)
+  const { envio, valor } = base.valores.leitura
+  const edicao = envio ? { ...leitura.edicao, valores: envio } : leitura.edicao
+  const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null, edicao)
+  // Quem reenvia daqui vê o valor com que a nota vai.
+  const comOValor = (texto: string) => (valor > 0 ? `${texto} · ${brl(valor)}` : texto)
   // Como na tela de hoje, a trava vale só para o botão que regrava o cadastro: "Reenviar" e "Emitir a nova nota" voltam à conferência, que relê.
   const travaOReenvio = cadastroSemReler && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const [rotulo, aoClicar] = tela.tipo === 'corrigir'
-    ? [`Salvar e reenviar${n ? ` nº ${n}` : ''}`, () => reenviar(correcao())]
+    ? [comOValor(`Salvar e reenviar${n ? ` nº ${n}` : ''}`), () => reenviar(correcao())]
     : tela.tipo === 'denegada_cliente'
-      ? ['Salvar e emitir a nova nota', () => reenviar(correcaoIe())]
+      ? [comOValor('Salvar e emitir a nova nota'), () => reenviar(correcaoIe())]
       : [tela.tipo === 'empresa' || tela.tipo === 'duplicidade' ? `Reenviar${n ? ` nº ${n}` : ''}` : 'Emitir a nova nota', onEmitirDeNovo]
 
   const faixa = (irParaCampo: (aba: AbaId) => void) => (
