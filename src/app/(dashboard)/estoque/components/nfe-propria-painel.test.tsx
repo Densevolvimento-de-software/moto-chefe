@@ -4236,7 +4236,7 @@ test('na recusa o IBPT e a base do ICMS também são do valor da nota (#1037)', 
 })
 
 // ─── #1037, PR2: a tela de hoje (pendência tira o resumo) não emite com o valor da venda quando a nota tem outro ──────
-const FRASE_DO_VALOR_DIFERENTE = /Esta nota tem valor diferente do da venda\. Corrija a venda e abra a nota de novo\./
+const FRASE_DO_VALOR_DIFERENTE = /Esta nota tem valor ou pagamentos diferentes dos da venda, e daqui sairia com os da venda\. Não mude o valor da venda\./
 /** Chave ligada e venda editada depois da recusa: com a pendência a prévia vem sem resumo nem tributação, e a recusa abre na tela de hoje. */
 const comPendenciaDaIe = (nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}): Extract<PreviaNfe, { ok: true }> => ({
   ...previaSemRenave, resumo: null, tributacao: null, pendencias: ['Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda'],
@@ -4250,7 +4250,7 @@ const RECUSAS_QUE_EMITEM = [
 const informarAIe = async (container: Element) => digitar(container.querySelector<HTMLInputElement>('#corr-ie-numero, #corr-ie')!, '123456789')
 
 for (const [quem, nota, nome] of RECUSAS_QUE_EMITEM) {
-  test(`${quem} com valor guardado e pendência, quem edita: a tela de hoje não emite e diz para corrigir a venda (#1037)`, async () => {
+  test(`${quem} com valor guardado e pendência, quem edita: a tela de hoje não emite e diz o que falta na venda (#1037)`, async () => {
     const chamadas = registrarReenvios()
     acoes = { ...acoes, previsualizarNfePropriaAction: async () => comPendenciaDaIe(nota) }
     const { container, click } = await abrirPainel()
@@ -4258,6 +4258,9 @@ for (const [quem, nota, nome] of RECUSAS_QUE_EMITEM) {
     await informarAIe(container)
     assert.equal(botao(container, nome)?.disabled, true)
     assert.match(textoDa(container), FRASE_DO_VALOR_DIFERENTE)
+    // Sem a pendência à vista, igualar o valor da venda ao da nota pareceria a saída.
+    const trava = container.querySelector(`#${botao(container, nome)?.getAttribute('aria-describedby')}`)
+    assert.deepEqual([...trava!.querySelectorAll('li')].map(li => li.textContent), ['Inscrição estadual do comprador (contribuinte de ICMS) — edite a venda'])
     await click(nome)
     assert.equal(chamadas.length, 0)
   })

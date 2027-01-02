@@ -230,9 +230,16 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, cadast
       <CartaoDaTributacaoNoReenvio mudancas={tributacaoAlterada} />
       <div className="space-y-2">
         {travaDoValor && (
-          <p id={ID_DO_VALOR_DIFERENTE} className="border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">
-            Esta nota tem valor diferente do da venda. Corrija a venda e abra a nota de novo.
-          </p>
+          <div id={ID_DO_VALOR_DIFERENTE} className="space-y-1 border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">
+            <p>Esta nota tem valor ou pagamentos diferentes dos da venda, e daqui sairia com os da venda. Não mude o valor da venda.</p>
+            {previa.pendencias.length > 0 && (
+              <>
+                <p>O que falta na venda:</p>
+                <ul className="list-disc space-y-0.5 pl-5">{previa.pendencias.map(p => <li key={p}>{p}</li>)}</ul>
+              </>
+            )}
+            <p>{previa.pendencias.length > 0 ? 'Corrija em Vendas, Editar, e abra a nota de novo.' : 'Feche e abra a nota de novo.'}</p>
+          </div>
         )}
         {tela.tipo === 'corrigir' && (
           <>
