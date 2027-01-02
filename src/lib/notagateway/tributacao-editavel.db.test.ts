@@ -7,8 +7,9 @@ import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
-import { erroDe, network } from '@/test/nota-gateway-rede'
+import { erroDe, foiAoLog, network } from '@/test/nota-gateway-rede'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
@@ -30,9 +31,14 @@ type Payload = ReturnType<typeof montarNfeVendaMoto>
 let db: Db['db']
 let execRows: Db['execRows']
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let devolucao: typeof import('@/app/(dashboard)/vendas/devolucao-actions')
 let soltarTrava: () => Promise<void>
 let user: object
-const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
+// `temPapel` é o da folha, que o cenário de comissão (#1037) calcula.
+const authMock = mock.module('@/lib/auth', { namedExports: {
+  getUsuarioLogado: async () => user,
+  temPapel: (u: { papel: string; papeisExtras?: string[] | null }, p: string) => u.papel === p || (u.papeisExtras ?? []).includes(p),
+} })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 // Sem cookie de grupo: o sócio com a Conta lê o grupo ativo do cookie, e o teste roda fora de requisição.
 const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
@@ -49,6 +55,8 @@ const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao']
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  // Importada aqui: depois do primeiro `mock.restoreAll` os módulos falsos já não valem para um import novo.
+  devolucao = await import('@/app/(dashboard)/vendas/devolucao-actions')
   soltarTrava = await travarChaveDeTeste()
 })
 beforeEach(async () => {
@@ -1759,4 +1767,447 @@ test('#848 a lista de CNPJs traz a chave de cada grupo na linha, e o selo diz o 
   const [a, b] = [await linhaDe(comChave), await linhaDe(semChave)]
   assert.deepEqual([a.tributacaoEditavel, b.tributacaoEditavel], [true, false])
   assert.deepEqual([a.faltas, b.faltas], [['sem regra fiscal'], ['sem regra fiscal']])
+})
+
+// #1037: valor do item e pagamentos editados só na nota, em `valores`, junto da tributação. A venda e o caixa não mudam.
+const pix = (valor: number) => ({ tipo: 'pix', valor })
+const dinheiro = (valor: number) => ({ tipo: 'dinheiro', valor })
+const OS_EDITADOS = { valor: 800, pagamentos: [pix(500), dinheiro(300)] }
+const EDITADA = { valores: OS_EDITADOS }
+const IGUAIS_A_VENDA = { valores: { valor: 1000, pagamentos: [dinheiro(1000)] } }
+/** O que a nota leva de valor: o item e as formas, no nome que a Nota Gateway recebe. */
+const valoresDaNota = (p: Payload) => ({ item: p.itens[0].valorUnitario, formas: p.pedido.pagamento.formas.map(x => [x.tipo, x.valor]) })
+const NA_NOTA_EDITADA = { item: 800, formas: [['PagamentoInstantaneoPix', 500], ['Dinheiro', 300]] }
+const NA_NOTA_DA_VENDA = { item: 1000, formas: [['Dinheiro', 1000]] }
+const REGISTRO_DOS_VALORES = [
+  { campo: 'valor', de: '1000', para: '800' },
+  { campo: 'pagamentos', de: 'Dinheiro R$ 1.000,00', para: 'PIX R$ 500,00 + Dinheiro R$ 300,00' },
+]
+/** A lista do que o envio registrou como diferente; `at(-1)` é o envio mais recente. */
+const alteracoesDe = (r: RegistroDoEnvio | undefined) => (r?.detalhe.alteracoes ?? []) as unknown[]
+const vendaECaixa = async (f: Cenario) => ({
+  venda: await rows(sql`select * from vendas where id = ${f.saleId}`),
+  caixa: await rows(sql`select * from lancamentos_caixa where venda_id = ${f.saleId}`),
+})
+/** Um lançamento de caixa da venda e uma comissão de 1% sobre as motos da loja para quem vendeu. */
+async function semearCaixaEComissao(f: Cenario) {
+  await db.execute(sql`insert into lancamentos_caixa (loja_id, usuario_id, tipo, categoria, valor, data, venda_id)
+    values (${f.lojaId}, ${f.user.id}, 'entrada', 'Venda', 1000, current_date, ${f.saleId})`)
+  await db.execute(sql`insert into folha_regras_comissao (usuario_id, tipo, base, percentual) values (${f.user.id}, 'comissao', 'loja_motos', 1)`)
+}
+/** Não há coluna de comissão: a folha a calcula de `vendas.valor`. */
+async function comissaoDaVenda(f: Cenario) {
+  const { buscarDadosFolha, agregarFolha } = await import('@/lib/queries/folha')
+  const [{ mes }] = await rows<{ mes: string }>(sql`select to_char(data_venda at time zone 'America/Sao_Paulo', 'YYYY-MM') as mes from vendas where id = ${f.saleId}`)
+  const folha = agregarFolha(await buscarDadosFolha({ mes, lojaIds: [f.lojaId], grupoId: f.grupoId }))
+  return folha.ativos.find(p => p.id === f.user.id)?.comissao
+}
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#1037: ${papel} edita o valor, as formas e o CFOP: a nota leva os três; venda, caixa e comissão ficam iguais (cenário 4)`, async () => {
+    const f = await fixture({ chave: true })
+    await semearCaixaEComissao(f)
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const antes = await vendaECaixa(f)
+    assert.deepEqual([antes.caixa.length, await comissaoDaVenda(f)], [1, 10])
+    const r = await transmitir(f, { cfop: CINCO.cfop, ...EDITADA })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual([valoresDaNota(payloads[0]), payloads[0].itens[0].cfop], [NA_NOTA_EDITADA, CINCO.cfop])
+    assert.deepEqual((await notas(f))[0].payload, payloads[0])
+    assert.deepEqual(await vendaECaixa(f), antes)
+    assert.equal(await comissaoDaVenda(f), 10)
+  })
+}
+
+test('#1037: só `valores` no pedido, sem tributação: a nota leva os editados, não os da venda (cenário 5)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, EDITADA)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(valoresDaNota(payloads[0]), NA_NOTA_EDITADA)
+})
+
+test('#1037: só as formas mudam, no mesmo valor: a nota leva PIX e o registro traz só os pagamentos (cenário 6)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { valores: { valor: 1000, pagamentos: [pix(1000)] } })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(valoresDaNota(payloads[0]), { item: 1000, formas: [['PagamentoInstantaneoPix', 1000]] })
+  assert.deepEqual((await registrosDoEnvio(f)).map(x => x.detalhe.alteracoes), [[{ campo: 'pagamentos', de: 'Dinheiro R$ 1.000,00', para: 'PIX R$ 1.000,00' }]])
+})
+
+test('#1037: chave ligada com `valores` iguais à venda: a mesma nota de sempre, coluna nula e registro sem lista (cenário 3)', async () => {
+  const { payloads } = network<Payload>()
+  const sem = await fixture({ chave: true })
+  const iguais = await fixture({ chave: true })
+  user = sem.user
+  assert.equal((await transmitir(sem)).ok, true)
+  user = iguais.user
+  assert.equal((await transmitir(iguais, IGUAIS_A_VENDA)).ok, true)
+  assert.deepEqual(semIdentidade(payloads[1], iguais), semIdentidade(payloads[0], sem))
+  assert.deepEqual(await colunasDaEdicao(iguais), [null])
+  assert.deepEqual((await registrosDoEnvio(iguais)).map(x => 'alteracoes' in x.detalhe), [false])
+})
+
+test('#1037: chave desligada com `valores` no pedido: recusa com a frase única, sem nota, sem envio e sem chamar a Nota Gateway (cenário 2)', async () => {
+  const f = await fixture()
+  user = f.user
+  const net = network<Payload>()
+  for (const pedido of [EDITADA, IGUAIS_A_VENDA, { valores: 'não é objeto' }]) {
+    assert.equal(erroDe(await transmitir(f, pedido)), MENSAGEM_LIBERACAO_DESLIGADA, JSON.stringify(pedido))
+  }
+  assert.deepEqual([net.chamadas, (await notas(f)).length, (await registrosDoEnvio(f)).length], [0, 0, 0])
+  await recusar(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, EDITADA)
+  assert.equal(erroDe(r), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
+})
+
+const FRASE_DA_SOMA = (soma: string) => `Os pagamentos somam R$\u00a0${soma} e o valor da nota é R$\u00a0800,00`
+
+test('#1037: soma 1 centavo a menos, 1 a mais e 100 a menos recusa antes de gravar o RENAVE, a nota ou chamar a NG (cenário 7)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor' })
+  user = f.user
+  const net = network<Payload>()
+  for (const [segundo, soma] of [[299.99, '799,99'], [300.01, '800,01'], [200, '700,00']] as const) {
+    const pedido = { valores: { valor: 800, pagamentos: [pix(500), dinheiro(segundo)] } }
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, pedido)
+    assert.equal(erroDe(r), FRASE_DA_SOMA(soma), String(segundo))
+  }
+  assert.deepEqual([net.chamadas, (await notas(f)).length, (await registrosDoEnvio(f)).length], [0, 0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+})
+
+test('#1037: valor ou pagamento inválido, lista vazia e forma desconhecida recusam, sem nota e sem envio (cenário 8)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  const bloqueios: [unknown, string][] = [
+    [{ valor: 0, pagamentos: [pix(800)] }, 'O valor da nota precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: -1, pagamentos: [pix(800)] }, 'O valor da nota precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: 0.001, pagamentos: [pix(800)] }, 'O valor da nota precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: '800', pagamentos: [pix(800)] }, 'O valor da nota precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: 800, pagamentos: [pix(900), dinheiro(-100)] }, 'Cada pagamento precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: 800, pagamentos: [pix(800), dinheiro(0)] }, 'Cada pagamento precisa ser maior que zero, com no máximo 2 casas'],
+    [{ valor: 800, pagamentos: [] }, 'Informe ao menos uma forma de pagamento'],
+    [{ valor: 800, pagamentos: [{ tipo: 'constructor', valor: 800 }] }, 'Forma de pagamento inválida'],
+    ['800', 'Valor e pagamentos da nota inválidos'],
+  ]
+  for (const [valores, frase] of bloqueios) assert.equal(erroDe(await transmitir(f, { valores })), frase, JSON.stringify(valores))
+  assert.deepEqual([net.chamadas, (await notas(f)).length, (await registrosDoEnvio(f)).length], [0, 0, 0])
+})
+
+test('#1037: campo a mais em `valores` e no pagamento não chega à nota nem à coluna (cenário 9)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { valores: {
+    valor: 800, lojaId: f.lojaId, vendaId: 'outra',
+    pagamentos: [{ ...pix(500), descricao: 'forjada', operadora: 'x' }, { ...dinheiro(300), lojaId: 'outra' }],
+  } })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(payloads[0].pedido.pagamento.formas, [{ tipo: 'PagamentoInstantaneoPix', valor: 500 }, { tipo: 'Dinheiro', valor: 300 }])
+  assert.deepEqual(await colunasDaEdicao(f), [EDITADA])
+})
+
+test('#1037: na venda interna, a base do ICMS e o IBPT em reais saem sobre o valor da nota (cenário 11)', async () => {
+  const f = await fixture({ chave: true, regra: { ibptFederal: '13.45', ibptEstadual: '18' } })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { aliquotaIcms: '12', ...EDITADA })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(icmsDaNota(payloads[0]), { situacaoTributaria: '00', origem: 0, aliquota: 12, baseCalculo: 800 })
+  assert.deepEqual(tributosDaNota(payloads[0]).ibpt,
+    { percentualFederal: 13.45, valorFederal: 107.6, percentualEstadual: 18, valorEstadual: 144, percentualMunicipal: 0, valorMunicipal: 0, valorTotal: 251.6 })
+})
+
+test('#1037: outro estado, não contribuinte: as bases e os valores de DIFAL e FCP saem sobre o valor da nota (cenário 12)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP' })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, EDITADA, DIFAL)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const icms = icmsDaNota(payloads[0])
+  assert.deepEqual(
+    [icms.aliquota, icms.baseCalculo, icms.baseCalculoUFDestinoDifal, icms.valorUFDestinoDifal, icms.baseCalculoFundoCombatePobrezaDifal, icms.valorFCPDifal],
+    [4, 800, 800, 112, 800, 16],
+  )
+})
+
+test('#1037: IBS/CBS: o CST e a classificação ficam os da regra, e o item leva o valor da nota (cenário 13)', async () => {
+  const f = await fixture({ chave: true, cstIbsCbs: '000' })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, EDITADA)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual([payloads[0].itens[0].valorUnitario, payloads[0].itens[0].impostos.ibsCbs],
+    [800, { situacaoTributaria: '000', classificacaoTributaria: '000001' }])
+})
+
+test('#1037: CNPJ sem regra fiscal: a tributação preenchida mais `valores` sai com os editados (cenário 14)', async () => {
+  const f = await fixture(SEM_REGRA)
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { ...OK, ...EDITADA })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(valoresDaNota(payloads[0]), NA_NOTA_EDITADA)
+  assert.deepEqual(alteracoesDe((await registrosDoEnvio(f))[0]).slice(-2), REGISTRO_DOS_VALORES)
+})
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`#1037: o registro do envio de ${papel} guarda o valor da venda, o da nota e quem emitiu (cenário 15)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    network<Payload>()
+    const r = await transmitir(f, { ...CINCO, ...EDITADA })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    const registros = await registrosDoEnvio(f)
+    assert.deepEqual(registros.map(x => [x.usuario_id, x.grupo_id, x.conta_id]), [[idDe(user), f.grupoId, f.contaId]])
+    assert.deepEqual(registros[0].detalhe.alteracoes, [...DOS_CINCO, ...REGISTRO_DOS_VALORES])
+  })
+}
+
+test('#1037: envio sem resposta, ou consulta que cai depois do envio: o valor diferente fica no registro; sem edição, o registro é o de hoje (cenário 15)', async () => {
+  const net = network<Payload>()
+  const doRegistro = async (f: Cenario) => (await registrosDoEnvio(f)).map(x => [x.usuario_id, x.detalhe.status, x.detalhe.alteracoes])
+
+  const envio = await fixture({ chave: true })
+  user = envio.user
+  net.enviosCaidos = true
+  assert.equal((await transmitir(envio, EDITADA)).ok, false)
+  assert.deepEqual(await doRegistro(envio), [[idDe(user), 'Enviando', REGISTRO_DOS_VALORES]])
+
+  const semEdicao = await fixture({ chave: true })
+  user = semEdicao.user
+  assert.equal((await transmitir(semEdicao)).ok, false)
+  assert.deepEqual(await doRegistro(semEdicao), [])
+
+  const consulta = await fixture({ chave: true })
+  user = consulta.user
+  net.enviosCaidos = false
+  let enviada = false
+  net.responder = (metodo, caminho) => {
+    if (metodo === 'POST') enviada = true
+    else if (enviada && caminho.includes('/nf-e/')) throw new TypeError('fetch failed')
+    return undefined
+  }
+  assert.equal((await transmitir(consulta, EDITADA)).ok, false)
+  assert.deepEqual(await doRegistro(consulta), [[idDe(user), 'Processando', REGISTRO_DOS_VALORES]])
+})
+
+test('#1037: a nota recusada reabre com o valor e as formas editados; a prévia traz os pagamentos da venda no tipo do MOVA (cenário 16)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  recusarNaNg(network<Payload>())
+  assert.equal((await transmitir(f, { ncm: CINCO.ncm, ...EDITADA })).ok, false)
+  assert.deepEqual(await colunasDaEdicao(f), [{ ncm: CINCO.ncm, ...EDITADA }])
+  const previa = await previaOk(f)
+  assert.deepEqual(previa.valoresAnteriores, OS_EDITADOS)
+  assert.deepEqual(previa.tributacaoAnterior, SO_O_NCM_EDITADO)
+  assert.deepEqual([previa.resumo?.valor, previa.resumo?.pagamentosDaVenda], [1000, [dinheiro(1000)]])
+})
+
+for (const via of ['"Salvar e reenviar"', '"Tentar de novo"']) {
+  test(`#1037: ${via} leva o valor editado no mesmo id e na mesma linha (cenário 17)`, async () => {
+    const f = await fixture({ chave: true })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, EDITADA)).ok, false)
+    const [antes] = await notas(f)
+    aceitarNaNg(net)
+    const r = via === '"Tentar de novo"'
+      ? await transmitir(f, EDITADA)
+      : await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, EDITADA)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual([net.payloads[0].id, valoresDaNota(net.payloads[0])], [antes.id_externo, NA_NOTA_EDITADA])
+    assert.deepEqual((await notas(f)).map(n => n.id), [antes.id])
+  })
+}
+
+test('#1037: "Salvar e reenviar" com soma errada recusa e não grava a correção do comprador (cenário 18)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  await recusar(f)
+  const compradorAntes = await doComprador(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: COMPRADOR_EM_SP }, null, undefined, null, DIFAL, null,
+    { valores: { valor: 800, pagamentos: [pix(500)] } })
+  assert.equal(erroDe(r), FRASE_DA_SOMA('500,00'))
+  assert.deepEqual(await doComprador(f), compradorAntes)
+  assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
+})
+
+test('#1037: venda corrigida para 900 entre a recusa e o reenvio: a prévia mostra a venda de 900 e a nota segue a editada (cenário 19)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  recusarNaNg(net)
+  assert.equal((await transmitir(f, EDITADA)).ok, false)
+  await db.execute(sql`update vendas set valor = 900, pagamentos = '[{"tipo":"dinheiro","valor":900}]'::jsonb where id = ${f.saleId}`)
+  const previa = await previaOk(f)
+  assert.deepEqual([previa.resumo?.valor, previa.resumo?.pagamentosDaVenda, previa.valoresAnteriores], [900, [dinheiro(900)], OS_EDITADOS])
+  aceitarNaNg(net)
+  assert.equal((await transmitir(f, { valores: previa.valoresAnteriores })).ok, true)
+  assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_EDITADA)
+  assert.deepEqual(alteracoesDe((await registrosDoEnvio(f)).at(-1))[0], { campo: 'valor', de: '900', para: '800' })
+})
+
+test('#1037: reenviar sem `valores` volta ao valor da venda e limpa a coluna (cenário 20)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const net = network<Payload>()
+  recusarNaNg(net)
+  assert.equal((await transmitir(f, EDITADA)).ok, false)
+  aceitarNaNg(net)
+  assert.equal((await transmitir(f)).ok, true)
+  assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_DA_VENDA)
+  assert.deepEqual(await colunasDaEdicao(f), [null])
+})
+
+for (const papel of ['aux_adm', 'vendedor']) {
+  test(`#1037: valores guardados que a leitura não aceita são ignorados para ${papel}, com o motivo no log do servidor: a nota sai pela venda (cenário 21)`, async () => {
+    const f = await fixture({ chave: true })
+    user = f.user
+    const net = network<Payload>()
+    recusarNaNg(net)
+    assert.equal((await transmitir(f, EDITADA)).ok, false)
+    await db.execute(sql`update notas_fiscais_saida set tributacao_editada = '{"valores":{"valor":800,"pagamentos":[{"tipo":"pix","valor":1}]}}'::jsonb
+      where venda_id = ${f.saleId}`)
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const erros = mock.method(console, 'error', () => {})
+    assert.equal((await previaOk(f)).valoresAnteriores, null)
+    assert.equal(foiAoLog(erros.mock.calls.map(c => c.arguments), 'Os pagamentos somam'), true)
+    aceitarNaNg(net)
+    assert.equal((await transmitir(f)).ok, true)
+    assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_DA_VENDA)
+  })
+}
+
+test('#1037: vendedor com `valores` forjados recebe a frase da administração no transmitir e no "Salvar e reenviar"; iguais à venda passam (cenário 22)', async () => {
+  const f = await fixture({ chave: true })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  const forjados = [EDITADA, { valores: { valor: 1000, pagamentos: [pix(1000)] } }, { valores: { valor: 1, pagamentos: [] } }, { valores: 'x' }]
+  for (const pedido of forjados) assert.equal(erroDe(await transmitir(f, pedido)), NEGOU_AO_VENDEDOR, JSON.stringify(pedido))
+  assert.deepEqual([net.chamadas, (await notas(f)).length, (await registrosDoEnvio(f)).length], [0, 0, 0])
+  await recusar(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, EDITADA)
+  assert.equal(erroDe(r), NEGOU_AO_VENDEDOR)
+  assert.deepEqual([net.chamadas, (await notas(f)).map(n => n.status)], [0, ['Negada']])
+  assert.equal((await transmitir(f, IGUAIS_A_VENDA)).ok, true)
+  assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_DA_VENDA)
+})
+
+for (const via of ['"Salvar e reenviar"', '"Tentar de novo"']) {
+  for (const [como, pedido] of [['sem `valores`', undefined], ['com os mesmos `valores`', EDITADA]] as const) {
+    test(`#1037: o vendedor reenvia por ${via}, ${como}, a recusa editada pela administração: a nota leva os editados (cenário 23)`, async () => {
+      const f = await fixture({ chave: true })
+      user = f.user
+      const net = network<Payload>()
+      recusarNaNg(net)
+      assert.equal((await transmitir(f, EDITADA)).ok, false)
+      user = await entrar(f, 'vendedor')
+      const reenviar = (t: unknown) => via === '"Tentar de novo"'
+        ? transmitir(f, t)
+        : actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, t)
+      // Com a edição guardada, o valor da venda é que difere do que a nota levaria.
+      assert.equal(erroDe(await reenviar(IGUAIS_A_VENDA)), NEGOU_AO_VENDEDOR)
+      aceitarNaNg(net)
+      const r = await reenviar(pedido)
+      assert.equal(r.ok, true, JSON.stringify(r))
+      assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_EDITADA)
+      const ultimo = (await registrosDoEnvio(f)).at(-1)
+      assert.deepEqual([ultimo?.usuario_id, alteracoesDe(ultimo)], [idDe(user), REGISTRO_DOS_VALORES])
+    })
+  }
+}
+
+test('#1037: Conta B com `valores` na moto da Conta A recebe a mesma resposta de moto inexistente, e nada muda na A (cenário 24)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  await semearCaixaEComissao(a)
+  const net = network<Payload>()
+  const antes = await vendaECaixa(a)
+  user = b.user
+  for (const motoId of [a.motoId, randomUUID()]) {
+    assert.equal(erroDe(await actions.transmitirNfePropriaAction(motoId, null, undefined, null, null, null, EDITADA)), SEM_VENDA)
+    assert.equal(erroDe(await actions.corrigirEReenviarNfAction(motoId, {}, null, undefined, null, null, null, EDITADA)), SEM_VENDA)
+  }
+  assert.deepEqual([net.chamadas, (await notas(a)).length], [0, 0])
+  assert.deepEqual(await vendaECaixa(a), antes)
+})
+
+test('#1037, #552: a chave que vale é a do grupo que emite: ligada só nele, aceita os `valores`; só na loja, recusa (cenário 25)', async () => {
+  const comprada = async (chaveNaLoja: boolean, chaveNoEmissor: boolean) => {
+    const f = await fixture({ chave: chaveNaLoja })
+    const entrada = await outroGrupo(f.contaId, { chave: chaveNoEmissor })
+    await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+    await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+    return f
+  }
+  const net = network<Payload>()
+  const noEmissor = await comprada(false, true)
+  user = noEmissor.user
+  const r = await transmitir(noEmissor, EDITADA)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(valoresDaNota(net.payloads[0]), NA_NOTA_EDITADA)
+  const naLoja = await comprada(true, false)
+  user = naLoja.user
+  assert.equal(erroDe(await transmitir(naLoja, EDITADA)), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, (await notas(naLoja)).length], [1, 0])
+})
+
+test('#1037: nota viva em produção: `valores` não geram segundo envio; a action acompanha a que existe (cenário 26)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload)
+    values (${f.saleId}, ${numero}, ${f.grupoId}, ${idExternoNfe(numero, 1, 'Producao')}, 'Producao', 'Processando', '{}'::jsonb)`)
+  const net = network<Payload>()
+  net.achaTudo = true
+  await comDeployDeProducao(async () => {
+    const r = await transmitir(f, EDITADA)
+    assert.equal(r.ok, true, JSON.stringify(r))
+  })
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 1])
+})
+
+test('#1037: a devolução de uma nota editada parte do valor da nota, não do da venda (cenário 27)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  assert.equal((await transmitir(f, { aliquotaIcms: '12', ...EDITADA })).ok, true)
+  const [{ id: notaId }] = await notas(f)
+  await db.execute(sql`update notas_fiscais_saida set chave = ${'3'.repeat(44)} where id = ${notaId}`)
+  const previa = await devolucao.previsualizarDevolucaoAction(notaId)
+  assert.ok(previa.ok, JSON.stringify(previa))
+  assert.deepEqual([previa.original.valor, previa.campos.baseIcms], [800, '800'])
+  const r = await devolucao.transmitirDevolucaoAction(notaId, 'Cliente devolveu a moto', { ...previa.campos, cfop: '1202' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual([payloads[1].itens[0].valorUnitario, icmsDaNota(payloads[1]).baseCalculo], [800, 800])
+})
+
+test('#1037: nota editada e cancelada: a próxima começa pelo valor da venda (cenário 28)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  assert.equal((await transmitir(f, EDITADA)).ok, true)
+  await db.execute(sql`update notas_fiscais_saida set status = 'Cancelada' where venda_id = ${f.saleId}`)
+  const previa = await previaOk(f)
+  assert.deepEqual([previa.valoresAnteriores, previa.resumo?.valor], [null, 1000])
+  assert.equal((await transmitir(f)).ok, true)
+  assert.deepEqual(valoresDaNota(payloads[1]), NA_NOTA_DA_VENDA)
+})
+
+test('#1037: mecânico não emite, com `valores` ou sem: frase de permissão, sem nota e sem envio', async () => {
+  const f = await fixture({ chave: true })
+  user = await entrar(f, 'mecanico')
+  const net = network<Payload>()
+  for (const pedido of [EDITADA, undefined]) assert.equal(erroDe(await transmitir(f, pedido)), 'Sem permissão para emitir NF de saída')
+  assert.deepEqual([net.chamadas, (await notas(f)).length], [0, 0])
 })
