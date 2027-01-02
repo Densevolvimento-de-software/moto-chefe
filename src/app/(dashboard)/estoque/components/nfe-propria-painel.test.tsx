@@ -93,13 +93,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode) {
+async function abrirPainel(podeAdministrar = true, outrasFormas?: React.ReactNode, onOcupado?: (ocupado: boolean) => void) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar, papel: podeAdministrar ? 'aux_adm' : 'vendedor', outrasFormas, onOcupado })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -4032,12 +4032,20 @@ test('enviando: os campos e o Emitir saem da tela e o diálogo é avisado de que
   let soltar = () => {}
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda(DUAS_FORMAS),
     transmitirNfePropriaAction: () => new Promise(resolve => { soltar = () => resolve({ ok: false, error: 'Envio interrompido pelo teste' }) }) }
-  const { container, click } = await abrirPainel()
+  const avisos: boolean[] = []
+  const { container, click } = await abrirPainel(true, undefined, ocupado => { avisos.push(ocupado) })
   await marcarConferido(container)
+  assert.equal(avisos.at(-1), false, 'antes do envio o diálogo pode fechar')
   await click(/Transmitir teste/)
-  assert.match(textoDa(container), /Enviando à SEFAZ/)
-  assert.equal(container.querySelector('input, select, button'), null)
-  await act(async () => soltar())
+  try {
+    assert.equal(avisos.at(-1), true, 'durante o envio o diálogo sabe que há envio')
+    assert.match(textoDa(container), /Enviando à SEFAZ/)
+    assert.equal(container.querySelector('input, select, button'), null)
+  } finally {
+    // Mesmo se falhar: o envio pendurado derrubaria os testes seguintes junto.
+    await act(async () => soltar())
+  }
+  assert.equal(avisos.at(-1), false, 'terminado o envio, o diálogo volta a fechar')
 })
 
 test('vendedor na conferência: valor e pagamentos sem campo, e o pedido é o de hoje (#1037, cenário 33)', async () => {
