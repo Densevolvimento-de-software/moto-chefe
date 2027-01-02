@@ -84,6 +84,15 @@ test('NF emitida de CNPJ sem regra: o campo que partiu de vazio diz que foi pree
     'NF 415 da venda #30041 · Autorizada · alterado nesta nota: CFOP “5102” (preenchido nesta nota); Código do ICMS “40 · Isenta” (preenchido nesta nota); NCM “87116000” → “87116010”')
 })
 
+test('NF emitida com o valor e os pagamentos editados: a linha os mostra em reais, com o da venda e o da nota (#1037)', () => {
+  const nf = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
+  assert.equal(nf([
+    { campo: 'valor', de: '1000', para: '800.5' },
+    { campo: 'pagamentos', de: 'Dinheiro R$ 1.000,00', para: 'PIX R$ 500,50 + Dinheiro R$ 300,00' },
+  ]), 'NF 415 da venda #30041 · Autorizada · alterado nesta nota: Valor da nota “R$ 1.000,00” → “R$ 800,50”; '
+    + 'Pagamentos “Dinheiro R$ 1.000,00” → “PIX R$ 500,50 + Dinheiro R$ 300,00”')
+})
+
 test('NF emitida: o texto digitado vai entre aspas, e um " · " dentro dele não vira outro pedaço da linha (#845)', () => {
   const nf = (alteracoes: unknown) => resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, status: 'Autorizada', alteracoes } }))
   const imitacao = 'Venda · homologação · pelo Bling'
