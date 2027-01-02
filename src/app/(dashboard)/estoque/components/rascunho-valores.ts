@@ -1,6 +1,6 @@
 import { moeda } from '@/lib/moeda'
 import type { AlteracaoDaNota } from '@/lib/notagateway/tributacao-editada'
-import { lerValores, mudancasDosValores, type ValoresDaNota } from '@/lib/notagateway/valores-da-nota'
+import { emCentavos, lerValores, mudancasDosValores, type ValoresDaNota } from '@/lib/notagateway/valores-da-nota'
 import { ehFormaDaNota } from '@/lib/notagateway/venda'
 import { LABEL_MEIO_PAGAMENTO, somaPagamentos } from '@/lib/pagamentos-entrada'
 
@@ -27,7 +27,6 @@ export type LeituraDosValores = {
 export const FORMAS_DA_NOTA = Object.keys(LABEL_MEIO_PAGAMENTO).filter(ehFormaDaNota)
 
 const emTexto = (v: number) => v.toFixed(2)
-const emCentavos = (v: number) => Math.round(v * 100)
 
 export const rascunhoDosValores = (v: ValoresDaNota): RascunhoDosValores => ({
   valor: emTexto(v.valor), pagamentos: v.pagamentos.map(p => ({ tipo: p.tipo, valor: emTexto(p.valor) })),

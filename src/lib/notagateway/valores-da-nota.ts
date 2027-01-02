@@ -21,7 +21,7 @@ export const ROTULO_DOS_VALORES: Record<string, string> = { valor: 'Valor da not
 type Leitura = { ok: true; valores: ValoresDaNota | null } | { ok: false; erro: string }
 
 // Em centavos inteiros e sem folga: pagamento a mais a Nota Gateway lançaria como troco, calada.
-const emCentavos = (v: number) => Math.round(v * 100)
+export const emCentavos = (v: number) => Math.round(v * 100)
 const ehValorDaNota = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && emCentavos(v) > 0 && fechaNoCentavo(v)
 
 /** Onde os valores viajam, no pedido e na coluna da NF: junto da tributação, em `valores`. */

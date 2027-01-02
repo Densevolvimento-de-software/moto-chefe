@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { Label } from '@/components/ui/label'
 import { moeda } from '@/lib/moeda'
+import { emCentavos } from '@/lib/notagateway/valores-da-nota'
 import { ehFormaDaNota } from '@/lib/notagateway/venda'
 import { LABEL_MEIO_PAGAMENTO, somaPagamentos } from '@/lib/pagamentos-entrada'
 import { cn } from '@/lib/utils'
@@ -60,7 +61,7 @@ export function EditorDosValores({ leitura, onMudar, naRecusa }: {
   }, [desenhado])
 
   const unico = tela.pagamentos.length === 1
-  const diferenca = (Math.round(valor * 100) - Math.round(venda.valor * 100)) / 100
+  const diferenca = (emCentavos(valor) - emCentavos(venda.valor)) / 100
   const soma = somaPagamentos(tela.pagamentos.map(p => ({ tipo: p.tipo, valor: Number(p.valor) })))
   const naVenda = mudancas.find(m => m.campo === 'pagamentos')?.de
   const linhas = tela.pagamentos.length
