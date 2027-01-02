@@ -4077,7 +4077,7 @@ test('o aviso empurra o campo em edição: a cada mudança o campo com foco volt
     assert.ok(campoPagamento(container, 1), 'o pagamento tem campo')
     await act(async () => campoPagamento(container, 1)!.focus())
     await digitarDinheiro(campoPagamento(container, 1), '10000')
-    await act(async () => { await new Promise(resolve => window.requestAnimationFrame(() => resolve(null))) })
+    await act(async () => { await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(null)))) })
     assert.equal(vistos.at(-1), 'nota-pagamento-1')
   } finally {
     prototipo.scrollIntoView = antes

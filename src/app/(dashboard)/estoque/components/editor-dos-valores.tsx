@@ -42,12 +42,14 @@ export function EditorDosValores({ leitura, onMudar }: { leitura: LeituraDosValo
     raiz.current?.querySelector<HTMLElement>(`#${proximoFoco.current}`)?.focus()
     proximoFoco.current = null
   }, [desenhado])
-  // O aviso entra acima dos pagamentos e empurra o campo em edição para baixo do rodapé. No quadro seguinte, porque o navegador rola até o
-  // cursor depois do evento de digitação.
+  // O aviso e o cartão empurram o campo em edição para trás do rodapé. Dois quadros: a folga de rolagem só acompanha o rodapé que cresceu
+  // depois do desenho do primeiro (ResizeObserver da conferência).
   useEffect(() => {
-    const quadro = requestAnimationFrame(() => {
-      const foco = document.activeElement
-      if (foco && raiz.current?.contains(foco)) foco.scrollIntoView?.({ block: 'nearest' })
+    let quadro = requestAnimationFrame(() => {
+      quadro = requestAnimationFrame(() => {
+        const foco = document.activeElement
+        if (foco && raiz.current?.contains(foco)) foco.scrollIntoView?.({ block: 'nearest' })
+      })
     })
     return () => cancelAnimationFrame(quadro)
   }, [desenhado])
@@ -76,7 +78,7 @@ export function EditorDosValores({ leitura, onMudar }: { leitura: LeituraDosValo
           <p className="flex min-h-11 items-center text-base tabular-nums">{moeda(venda.valor)}</p>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="nota-valor">Valor da nota</Label>
+          <Label htmlFor="nota-valor" className="leading-5">Valor da nota</Label>
           <CampoDeDinheiro
             id="nota-valor" value={tela.valor} onChange={v => onMudar(comValor(tela, v))} className="font-semibold md:text-base"
             aria-invalid={valor > 0 ? undefined : true} aria-describedby={valor > 0 ? undefined : 'nota-valor-erro'}
