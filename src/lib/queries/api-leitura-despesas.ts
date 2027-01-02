@@ -9,7 +9,7 @@ import { cnpjsGrupo, contas, grupos, lojas } from '@/lib/db/schema'
 import { addDias, ultimoDiaIsoDoMes } from '@/lib/calendario'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { chaveCategoria, somarDespesas } from '@/lib/despesas-operacionais'
-import { formatarCpfCnpj } from '@/lib/documento'
+import { documentoDaApi } from '@/lib/api-leitura'
 import { cortarPagina } from '@/lib/api-leitura-pagina'
 import {
   aposCursorDeDespesa, codificarCursorDeDespesas, cursorDaDespesa, linhaDaDespesa, mesDaData, ordenarLinhasDespesa,
@@ -20,9 +20,6 @@ import { contaAutorizada, lojasQueSaem } from '@/lib/queries/api-leitura'
 import { fontesDespesaDoPeriodo, mapaGrupoPorCategoria } from '@/lib/queries/dre'
 
 type GrupoQueSai = { grupoId: string; cnpjGeral: string | null; lojas: { id: string; nome: string; cnpj: string | null }[] }
-
-/** cnpjs_grupo guarda só os 14 dígitos; a API devolve sempre com pontuação (decisão do Luis, #635). Sem CNPJ, nulo. */
-const cnpjDaApi = (cnpj: string | null | undefined): string | null => (cnpj ? formatarCpfCnpj(cnpj) : null)
 
 /** Grupos com ao menos uma loja que sai, de Conta autorizada. A empresa geral de cada um sai numa linha por grupo. */
 async function gruposQueSaem(): Promise<GrupoQueSai[]> {
@@ -63,11 +60,11 @@ async function linhasDoGrupo(grupo: GrupoQueSai, inicio: Date, fim: Date): Promi
     const grupoDre = (categoria: string) => grupoDoDre.get(chaveCategoria(categoria)) ?? 'outras'
     const porLoja = [...total.porCategoriaPorLoja].flatMap(([lojaId, categorias]) => categorias.map(c => ({
       ano, mes: numeroDoMes, loja: { id: lojaId, nome: daLoja.get(lojaId)?.nome ?? '' }, grupoId: grupo.grupoId,
-      cnpj: cnpjDaApi(daLoja.get(lojaId)?.cnpj),
+      cnpj: documentoDaApi(daLoja.get(lojaId)?.cnpj),
       grupoDre: grupoDre(c.categoria), categoria: c.categoria, valor: c.total,
     })))
     const geral = total.porCategoriaGeral.map(c => ({
-      ano, mes: numeroDoMes, loja: null, grupoId: grupo.grupoId, cnpj: cnpjDaApi(grupo.cnpjGeral),
+      ano, mes: numeroDoMes, loja: null, grupoId: grupo.grupoId, cnpj: documentoDaApi(grupo.cnpjGeral),
       grupoDre: grupoDre(c.categoria), categoria: c.categoria, valor: c.total,
     }))
     return [...porLoja, ...geral]

@@ -2,6 +2,7 @@
 // Quem chama passa o instante (`agora`) e as linhas lidas do banco.
 import type { Origem } from '@/lib/log-acoes'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { formatarCpfCnpj } from '@/lib/documento'
 
 /** Tempo que a chave trocada continua valendo depois da troca (ADR-0021). */
 export const CARENCIA_MS = 24 * 60 * 60 * 1000
@@ -17,6 +18,9 @@ export type LojaDaApi = { id: string; nome: string; cidade: string; endereco: st
 export type CodigoErroApi = 'acesso_negado' | 'erro_interno' | 'limite_atingido' | 'parametro_invalido'
 /** Erro que o miolo pode devolver: só código da lista fixa, nunca texto livre nem eco do pedido. */
 export type ErroDoMiolo = { erro: Extract<CodigoErroApi, 'parametro_invalido'> }
+
+/** CPF e CNPJ saem sempre com pontuação (decisão do Luis, #635 e #1106). Sem documento, nulo. */
+export const documentoDaApi = (documento: string | null | undefined): string | null => (documento ? formatarCpfCnpj(documento) : null)
 
 /** Chave vale se não foi revogada e, quando tem validade, ela ainda não passou. */
 export function chaveAceita(chave: Pick<ChaveNoBanco, 'validaAte' | 'revogadaEm'>, agora: Date): boolean {
