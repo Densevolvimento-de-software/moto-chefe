@@ -17,6 +17,7 @@ import {
 import { num } from '@/lib/notagateway/payload'
 import { tributosAproximados } from '@/lib/notagateway/tributacao'
 import { ROTULO_DOS_VALORES } from '@/lib/notagateway/valores-da-nota'
+import { LABEL_MEIO_PAGAMENTO } from '@/lib/pagamentos-entrada'
 import { emLista } from '@/lib/texto'
 import { PARTES_RENAVE, type AnosDaNota } from '@/lib/notagateway/veiculo'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
@@ -265,7 +266,7 @@ type Props = {
 }
 
 /** Quem muda o valor e os pagamentos desta nota: quem edita a tributação, com a venda ainda sem NF. */
-const editaOsValores = (p: Pick<Props, 'tributacao' | 'somenteLeitura' | 'recusa'>) => p.tributacao.editavel && !p.somenteLeitura && !p.recusa
+const editaOsValores = (p: Pick<Props, 'tributacao' | 'somenteLeitura'>) => p.tributacao.editavel && !p.somenteLeitura
 
 /**
  * Conferência da NF de saída em abas (#842, variante 1 do protótipo), com a chave `nf_tributacao_editavel` ligada no grupo que emite.
@@ -381,7 +382,8 @@ export function ConferenciaEmAbas(p: Props) {
     m.desfazer?.()
   }
   // Um "Desfazer" só para valor e pagamentos. Com outros campos no cartão ele fica junto das duas linhas, para não parecer que desfaz tudo.
-  const desfazerValores = dosValores.length > 0 && (
+  // Na recusa o cartão só mostra: a volta é pelo "Voltar ao que está na venda", junto do aviso.
+  const desfazerValores = !p.recusa && dosValores.length > 0 && (
     <Button type="button" variant="ghost" className="min-h-11 shrink-0" onClick={() => { p.valores.onMudar(null); conferi.current?.focus() }}>
       {dosValores.length === 2 ? 'Desfazer os dois' : 'Desfazer'}
       <span className="sr-only"> {dosValores.length === 2 ? 'valor e pagamentos' : dosValores[0].chave}</span>
@@ -462,7 +464,8 @@ export function ConferenciaEmAbas(p: Props) {
           desligado e o Emitir ficam de fora dela e à vista, por maior que seja o cartão ou o erro da NG. */}
       <div ref={rodape} className="sticky bottom-0 z-10 mt-auto -mx-4 flex max-h-[60dvh] flex-col gap-2 border-t border-border bg-popover px-4 py-3">
         <div className="min-h-0 space-y-2 overflow-y-auto empty:hidden">
-          {p.recusa ? p.recusa.cartao : mudancas.length > 0 && (
+          {/* A recusa traz o cartão só da tributação; com valor ou pagamento mudado, é o mesmo cartão da conferência, sem os botões. */}
+          {p.recusa && dosValores.length === 0 ? p.recusa.cartao : mudancas.length > 0 && (
             <CartaoDoQueMudou total={mudancas.length} aberto={cartaoAberto} onAbrir={setCartaoAberto} desfazer={soValores && desfazerValores} cartaoRef={cartao}>
               {SECOES_DO_CARTAO.filter(secao => mudancas.some(m => secaoDoCartao(m, semRegra) === secao)).map(secao => (
                 <Fragment key={secao ?? 'todas'}>
@@ -473,7 +476,7 @@ export function ConferenciaEmAbas(p: Props) {
                         <span className="min-w-0 wrap-anywhere">
                           <span className="text-muted-foreground">{m.rotulo}:</span> {m.preenchido ? <b>{m.para}</b> : <DePara de={m.de} para={m.para} />}
                         </span>
-                        {m.desfazer && (
+                        {m.desfazer && !p.recusa && (
                           <Button type="button" variant="ghost" data-desfazer-linha className="min-h-11 shrink-0" onClick={() => desfazerLinha(i)}>
                             Desfazer<span className="sr-only"> {m.rotulo}</span>
                           </Button>
@@ -517,8 +520,11 @@ function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode
 const Nota = ({ children }: { children: React.ReactNode }) => <p className="pt-2 text-xs text-muted-foreground">{children}</p>
 
 function AbaVenda(p: Props) {
-  const { resumo, vendaNumero, tributacao, somenteLeitura, valores } = p
+  const { resumo, vendaNumero, tributacao, somenteLeitura, valores, recusa } = p
   const edita = editaOsValores(p)
+  const { mudancas, tela, venda, valor } = valores.leitura
+  // Quem não edita vê o que a nota vai levar: a edição da recusa em aberto, que o servidor reaplica no reenvio (#1037).
+  const guardados = !edita && !somenteLeitura && mudancas.length > 0
   return (
     <>
       <p className="font-medium">Venda nº {vendaNumero}</p>
@@ -527,16 +533,30 @@ function AbaVenda(p: Props) {
         <Linha rotulo="Presença">Presencial</Linha>
         {!edita && (
           <>
-            <Linha rotulo="Valor">{brl(resumo.valor)}</Linha>
+            {guardados && <Linha rotulo="Valor da venda">{brl(venda.valor)}</Linha>}
+            <Linha rotulo={guardados ? 'Valor da nota' : 'Valor'}>{guardados ? <b>{brl(valor)}</b> : brl(resumo.valor)}</Linha>
             <Linha rotulo="Pagamentos">
-              {resumo.pagamentos.map((x, i) => <LinhaDePagamento key={i} forma={ROTULO_PAGAMENTO[x.tipo] ?? x.tipo} valor={x.valor} />)}
+              {guardados
+                ? tela.pagamentos.map((x, i) => <LinhaDePagamento key={i} forma={LABEL_MEIO_PAGAMENTO[x.tipo] ?? x.tipo} valor={Number(x.valor)} />)
+                : resumo.pagamentos.map((x, i) => <LinhaDePagamento key={i} forma={ROTULO_PAGAMENTO[x.tipo] ?? x.tipo} valor={x.valor} />)}
             </Linha>
           </>
         )}
       </dl>
       {edita
-        ? <EditorDosValores leitura={valores.leitura} onMudar={valores.onMudar} />
-        : <Nota>O valor e os pagamentos vêm da venda.{!tributacao.editavel && !somenteLeitura && ' Para mudar só na nota, peça à administração.'}</Nota>}
+        ? <EditorDosValores leitura={valores.leitura} onMudar={valores.onMudar} naRecusa={!!recusa} />
+        : (
+          <>
+            {guardados && mudancas.some(m => m.campo === 'valor') && (
+              <p className="mt-3 border-l-2 border-border pl-2.5 text-sm text-muted-foreground">A administração mudou o valor só nesta nota. A venda e o caixa ficam iguais.</p>
+            )}
+            <Nota>
+              {guardados
+                ? 'Para mudar o valor, peça à administração.'
+                : `O valor e os pagamentos vêm da venda.${!tributacao.editavel && !somenteLeitura ? ' Para mudar só na nota, peça à administração.' : ''}`}
+            </Nota>
+          </>
+        )}
     </>
   )
 }
@@ -578,7 +598,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, valores, somenteLeitura, 
   // no reenvio (#846), também na conferência.
   const edita = tributacao.editavel && !somenteLeitura
   // O IBPT e a base do ICMS são do valor com que a nota sai (#1037).
-  const valorDaNota = somenteLeitura || recusa ? resumo.valor : valores.leitura.valor
+  const valorDaNota = somenteLeitura ? resumo.valor : valores.leitura.valor
   const valorDoEnvio = (campo: CampoEditavel) => leitura.conferida[campo] ?? t[campo]
   const valorDe = (campo: CampoEditavel) => {
     const valor = valorDoEnvio(campo)

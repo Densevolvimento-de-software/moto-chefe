@@ -31,7 +31,12 @@ function CampoDeDinheiro({ className, ...props }: React.ComponentProps<typeof Cu
  * Valor do item e pagamentos só desta nota (#1037, variante 1 do protótipo): o valor da venda fica à vista, uma linha por pagamento,
  * e com uma forma só o pagamento acompanha o valor. O estado mora no painel; `onMudar(null)` volta ao da venda.
  */
-export function EditorDosValores({ leitura, onMudar }: { leitura: LeituraDosValores; onMudar: (r: RascunhoDosValores | null) => void }) {
+export function EditorDosValores({ leitura, onMudar, naRecusa }: {
+  leitura: LeituraDosValores
+  onMudar: (r: RascunhoDosValores | null) => void
+  /** Na recusa não há "Desfazer" no cartão: a volta fica junto do aviso. */
+  naRecusa: boolean
+}) {
   const { tela, venda, valor, mudancas, falta } = leitura
   const raiz = useRef<HTMLDivElement>(null)
   // A linha incluída ou tirada leva junto o botão que tinha o foco: o próximo alvo só existe depois do novo desenho.
@@ -65,6 +70,11 @@ export function EditorDosValores({ leitura, onMudar }: { leitura: LeituraDosValo
     proximoFoco.current = linhas > 2 ? `nota-tirar-${Math.min(i, linhas - 2)}` : 'nota-incluir'
     onMudar(semPagamento(tela, i))
   }
+  // O botão some junto com o aviso: o foco vai ao valor.
+  const voltarAoDaVenda = () => {
+    proximoFoco.current = 'nota-valor'
+    onMudar(null)
+  }
   const incluir = () => {
     proximoFoco.current = `nota-forma-${linhas}`
     onMudar(comMaisUmPagamento(tela, falta))
@@ -97,6 +107,9 @@ export function EditorDosValores({ leitura, onMudar }: { leitura: LeituraDosValo
                 {diferenca ? `A nota sai com ${moeda(Math.abs(diferenca))} a ${diferenca < 0 ? 'menos' : 'mais'} que a venda.` : 'Os pagamentos da nota estão diferentes dos da venda.'}
               </p>
               <p>Só a nota muda. A venda e o caixa ficam iguais. A mudança fica registrada com o nome de quem emitiu.</p>
+              {naRecusa && (
+                <Button type="button" variant="link" className="min-h-11 px-0 text-primary-text underline" onClick={voltarAoDaVenda}>Voltar ao que está na venda</Button>
+              )}
             </div>
           </div>
         )}

@@ -21,7 +21,7 @@ import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
 import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
-import { ORIGENS, PARES_DE_CODIGO, type CampoEditavel, type EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
+import { ORIGENS, PARES_DE_CODIGO, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
@@ -29,7 +29,7 @@ import {
 import { LinksDaNf } from '../../vendas/components/links-da-nf'
 import { brl, ConferenciaEmAbas, ID_DO_MOTIVO, motivoDeNaoEmitir, ROTULO_PAGAMENTO, type Faltas } from './conferencia-em-abas'
 import { lerRascunho, rascunhoDaEdicao, rotulosAPreencher, rotulosDosErros, type MudancaDeCampo, type RascunhoDaTributacao } from './rascunho-tributacao'
-import { lerRascunhoDosValores, type RascunhoDosValores } from './rascunho-valores'
+import { lerRascunhoDosValores, rascunhoDosValores, type RascunhoDosValores } from './rascunho-valores'
 import type { EdicaoGuardada } from '@/lib/notagateway/valores-da-nota'
 
 type Props = {
@@ -64,8 +64,9 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const [observacao, setObservacao] = useState<string | null>(null)
   // Tributação digitada só para esta nota (#842): o que a pessoa escreveu, por campo. Nada vai ao banco antes do envio, e "Tentar de novo" não a apaga.
   const [rascunho, setRascunho] = useState<RascunhoDaTributacao>({})
-  // Valor e pagamentos só desta nota (#1037); nulo = os da venda. Como o rascunho da tributação, sobrevive ao "Tentar de novo".
-  const [valoresDigitados, setValoresDigitados] = useState<RascunhoDosValores | null>(null)
+  // Valor e pagamentos só desta nota (#1037), como o rascunho da tributação. Indefinido = nada mexido: vale o que a recusa em aberto levou,
+  // senão o da venda. Nulo = a pessoa voltou ao da venda.
+  const [valoresDigitados, setValoresDigitados] = useState<RascunhoDosValores | null>()
   // Ciclomotor: os dados do veículo se preenchem aqui e vão junto com a transmissão.
   const [renave, setRenave] = useState<DadosRenave | null>(null)
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
@@ -88,8 +89,14 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   // (recusa nova, "Reenviar") traz a que ele vai reaplicar. O rascunho é a verdade da sessão só de quem edita (#846).
   const rascunhoDaTela = previa?.tributacao?.editavel ? rascunho : (previa?.tributacaoAnterior ?? {})
   const leitura = previa?.tributacao ? lerRascunho(rascunhoDaTela, previa.tributacao.padrao, { exigeDifal: previa.exigeDifal, semRegra: previa.tributacao.semRegra }) : null
+  // A recusa em aberto traz o que a nota levou. Sem partir dele, o reenvio de quem edita sairia com o valor da venda, calado, e o vendedor
+  // não veria o que o servidor reaplica.
+  const valoresGuardados = previa?.valoresAnteriores ? rascunhoDosValores(previa.valoresAnteriores) : null
   const valoresDaNota = previa?.tributacao && previa.resumo
-    ? lerRascunhoDosValores(previa.tributacao.editavel ? valoresDigitados : null, { valor: previa.resumo.valor, pagamentos: previa.resumo.pagamentosDaVenda })
+    ? lerRascunhoDosValores(
+      previa.tributacao.editavel && valoresDigitados !== undefined ? valoresDigitados : valoresGuardados,
+      { valor: previa.resumo.valor, pagamentos: previa.resumo.pagamentosDaVenda },
+    )
     : null
   // Sem mudança, o pedido é o de hoje (sem o argumento da tributação), com a chave ligada ou não. Só quem administra envia edição.
   const edicaoDoEnvio: EdicaoGuardada | undefined = !previa?.tributacao?.editavel ? undefined
@@ -203,8 +210,9 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setPrevia(p => p && { ...p, notas: p.notas.map(n => (n.id === nota.id ? nota : n)) })
   }
 
-  // `edicaoDaRecusa` é a tributação que a recusa mostra: lida contra o padrão do comprador em correção, que pode ter outra UF (#847).
-  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null, edicaoDaRecusa?: EdicaoTributacao) {
+  // `edicaoDaRecusa` é o que a recusa mostra de diferente: a tributação, lida contra o padrão do comprador em correção, que pode ter outra
+  // UF (#847), e o valor e os pagamentos (#1037).
+  function salvarEReenviar(c: CorrecaoNf, difalDaRecusa: EntradaDifal | null, edicaoDaRecusa?: EdicaoGuardada) {
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
@@ -785,7 +793,7 @@ function Resultado({ r, teste, previa, erroCorrecao, cadastroSemReler, tributaca
   renaveOrigem: OrigemRenave
   onRenave: (atualizar: (prev: DadosRenave) => DadosRenave) => void
   anoDaNota: AnoDaNota
-  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoTributacao) => void
+  onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null, edicao?: EdicaoGuardada) => void
   pending: boolean
   onReconsultar: (id: string) => void
   onAtualizada: (nota: NotaResumo) => void
