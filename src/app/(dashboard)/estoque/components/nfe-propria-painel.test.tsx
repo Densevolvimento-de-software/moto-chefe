@@ -4165,18 +4165,30 @@ test('"Voltar ao que está na venda" devolve os campos à venda, leva o foco ao 
   assert.equal(chamadas[0].length, 7, 'sem edição o pedido é o de hoje')
 })
 
-test('"Reenviar" da recusa de empresa volta à conferência com o guardado, que vai no pedido (#1037, cenário 34)', async () => {
-  const chamadas = pedidoDeTransmitir()
-  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(recusa209) }
+for (const [nome, nota, rotulo] of [['"Reenviar" da recusa de empresa', recusa209, 'Reenviar nº 650'], ['"Emitir a nova nota" da denegada 301', denegada301, 'Emitir a nova nota']] as const) {
+  test(`${nome} volta à conferência com o guardado, que vai no pedido (#1037, cenário 34)`, async () => {
+    const chamadas = pedidoDeTransmitir()
+    acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(nota) }
+    const { container, click } = await abrirPainel()
+    assert.equal(limpo(botaoDoReenvio(container)), rotulo, 'volta à conferência: o valor se vê lá')
+    await click(new RegExp(`^${rotulo}`))
+    assert.equal(campoValor(container)?.value, '800,00')
+    assert.doesNotMatch(textoDa(container), /Voltar ao que está na venda/, 'na conferência a volta é o "Desfazer" do cartão')
+    await marcarConferido(container)
+    assert.match(limpo(emitirDe(container)), /Transmitir teste · R\$ 800,00/)
+    await click(/Transmitir teste/)
+    assert.deepEqual(chamadas[0][6], { valores: GUARDADOS })
+  })
+}
+
+test('"Salvar e emitir a nova nota" da denegada 302 mostra o valor guardado e o manda junto da IE (#1037, cenário 34)', async () => {
+  const chamadas = registrarReenvios()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => recusaComValores(denegada302, { correcao: compradorPj('contribuinte', '123456') }) }
   const { container, click } = await abrirPainel()
-  assert.equal(limpo(botaoDoReenvio(container)), 'Reenviar nº 650', 'volta à conferência: o valor se vê lá')
-  await click(/^Reenviar nº 650/)
-  assert.equal(campoValor(container)?.value, '800,00')
-  assert.doesNotMatch(textoDa(container), /Voltar ao que está na venda/, 'na conferência a volta é o "Desfazer" do cartão')
-  await marcarConferido(container)
-  assert.match(limpo(emitirDe(container)), /Transmitir teste · R\$ 800,00/)
-  await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][6], { valores: GUARDADOS })
+  assert.equal(limpo(botaoDoReenvio(container)), 'Salvar e emitir a nova nota · R$ 800,00')
+  await click(/^Salvar e emitir a nova nota/)
+  assert.deepEqual(chamadas[0][1], { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456' } })
+  assert.deepEqual(chamadas[0][7], { valores: GUARDADOS })
 })
 
 test('recusa que chega depois da abertura, sem nada digitado: a tela mostra o que a nota levou e o reenvio o leva (#1037)', async () => {
