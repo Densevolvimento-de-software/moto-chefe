@@ -26,6 +26,14 @@ export type LeituraDosValores = {
 /** As formas que a nota aceita, na ordem e com os nomes do app. */
 export const FORMAS_DA_NOTA = Object.keys(LABEL_MEIO_PAGAMENTO).filter(ehFormaDaNota)
 
+/** Forma antiga que o app não conhece aparece com o nome que o projeto já usa, não com o código gravado. */
+export const nomeDaForma = (tipo: string) => LABEL_MEIO_PAGAMENTO[tipo] ?? 'Não informado'
+
+/** Para as frases do que mudou. A troca é feita dos dois lados, então a comparação entre venda e nota não muda. */
+const comNomes = (v: ValoresDaNota): ValoresDaNota => ({
+  ...v, pagamentos: v.pagamentos.map(p => (ehFormaDaNota(p.tipo) ? p : { ...p, tipo: nomeDaForma(p.tipo) })),
+})
+
 const emTexto = (v: number) => v.toFixed(2)
 
 export const rascunhoDosValores = (v: ValoresDaNota): RascunhoDosValores => ({
@@ -35,7 +43,7 @@ export const rascunhoDosValores = (v: ValoresDaNota): RascunhoDosValores => ({
 export function lerRascunhoDosValores(digitado: RascunhoDosValores | null, venda: ValoresDaNota): LeituraDosValores {
   const tela = digitado ?? rascunhoDosValores(venda)
   const nota: ValoresDaNota = { valor: Number(tela.valor), pagamentos: tela.pagamentos.map(p => ({ tipo: p.tipo, valor: Number(p.valor) })) }
-  const mudancas = mudancasDosValores(venda, nota)
+  const mudancas = mudancasDosValores(comNomes(venda), comNomes(nota))
   const falta = emCentavos(nota.valor) - emCentavos(somaPagamentos(nota.pagamentos))
   // Sem mudança o pedido não leva valores: a venda que já sai hoje (forma antiga, soma a um centavo) não passa a bloquear.
   const lido = mudancas.length ? lerValores(nota) : null

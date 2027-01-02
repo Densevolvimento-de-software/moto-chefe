@@ -7,17 +7,15 @@ import { Label } from '@/components/ui/label'
 import { moeda } from '@/lib/moeda'
 import { emCentavos } from '@/lib/notagateway/valores-da-nota'
 import { ehFormaDaNota } from '@/lib/notagateway/venda'
-import { LABEL_MEIO_PAGAMENTO, somaPagamentos } from '@/lib/pagamentos-entrada'
+import { somaPagamentos } from '@/lib/pagamentos-entrada'
 import { cn } from '@/lib/utils'
 import {
-  comMaisUmPagamento, comPagamento, comValor, FORMAS_DA_NOTA, semPagamento, type LeituraDosValores, type RascunhoDosValores,
+  comMaisUmPagamento, comPagamento, comValor, FORMAS_DA_NOTA, nomeDaForma, semPagamento, type LeituraDosValores, type RascunhoDosValores,
 } from './rascunho-valores'
 
 /** As colunas de uma linha de pagamento: forma, valor e lixeira. Com uma forma só não há lixeira. */
 const COLUNAS = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.75rem] items-center gap-2 max-sm:grid-cols-[minmax(0,1fr)_7.5rem_2.75rem] max-sm:gap-1'
 const SEM_LIXEIRA = 'grid-cols-[minmax(0,1fr)_8.5rem] max-sm:grid-cols-[minmax(0,1fr)_7.5rem]'
-
-const nomeDaForma = (tipo: string) => LABEL_MEIO_PAGAMENTO[tipo] ?? (tipo.trim() || 'Não informado')
 
 function CampoDeDinheiro({ className, ...props }: React.ComponentProps<typeof CurrencyInput>) {
   return (

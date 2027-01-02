@@ -4346,3 +4346,15 @@ for (const [quem, administra] of [['quem edita', true], ['o vendedor', false]] a
     assert.doesNotMatch(textoDa(painelDaAba(container)), /vêm da venda|peça à administração/)
   })
 }
+
+test('forma antiga sem nome conhecido aparece como "Não informado" na lista, em "Na venda" e no cartão, nunca o código gravado (#1037)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comVenda([{ tipo: 'nao_informado', valor: 1000 }]) }
+  const { container, click } = await abrirPainel()
+  assert.equal(formaDe(container, 0)?.selectedOptions[0]?.textContent, 'Não informado')
+  await digitarDinheiro(campoValor(container), '80000')
+  assert.match(limpo(painelDaAba(container)), /Na venda: Não informado R\$ 1\.000,00/)
+  assert.match(limpo(cartaoDoQueMudou(container)), /Pagamentos:\s*Não informado R\$ 1\.000,00 → mudou para\s*Não informado R\$ 800,00/)
+  await click(/Incluir pagamento/)
+  assert.ok(container.querySelector('button[aria-label="Tirar o pagamento 1, Não informado"]'))
+  assert.doesNotMatch(textoDa(container), /nao_informado/)
+})
