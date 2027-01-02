@@ -22,6 +22,9 @@ const TIPO_NFE: Record<string, { tipo: string; descricao?: string }> = {
   financiamento: { tipo: 'Outros', descricao: 'Financiamento' },
 }
 
+/** Forma que a nota sabe traduzir. `hasOwn` porque "constructor" existe em todo objeto. */
+export const ehFormaDaNota = (tipo: unknown): tipo is string => typeof tipo === 'string' && Object.hasOwn(TIPO_NFE, tipo)
+
 export function formaPagamentoNfe(p: PagamentoMova): FormaPagamentoNfe {
   const m = TIPO_NFE[p.tipo]
   if (m) return { tipo: m.tipo, valor: p.valor, ...(m.descricao ? { descricao: m.descricao } : {}) }

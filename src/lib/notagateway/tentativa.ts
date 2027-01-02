@@ -5,7 +5,8 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
-import type { AlteracaoDaNota, EdicaoTributacao } from '@/lib/notagateway/tributacao-editada'
+import type { AlteracaoDaNota } from '@/lib/notagateway/tributacao-editada'
+import type { EdicaoGuardada } from '@/lib/notagateway/valores-da-nota'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -46,13 +47,13 @@ export async function escolherTentativa(
  * Grava o envio: linha nova, ou a linha recusada volta a "Enviando" com o payload
  * novo. O número da nota fica; o motivo da recusa anterior está no log
  * nf_emitida daquele envio. Só reaproveita linha recusada do mesmo grupo.
- * `tributacaoEditada`: o que este envio levou diferente do padrão, com a alíquota de cada código trocado (#846). O reenvio sempre a regrava:
- * ausente ou nula limpa a do envio anterior.
+ * `tributacaoEditada`: o que este envio levou diferente do padrão, com a alíquota de cada código trocado (#846), e em `valores` o valor e os
+ * pagamentos diferentes da venda (#1037). O reenvio sempre a regrava: ausente ou nula limpa a do envio anterior.
  */
 export async function gravarEnvio(
   tx: Executor,
   tentativa: Tentativa,
-  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string; tributacaoEditada?: EdicaoTributacao | null },
+  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string; tributacaoEditada?: EdicaoGuardada | null },
 ): Promise<string> {
   if (!tentativa.notaId) {
     const [nova] = await tx.insert(notasFiscaisSaida).values({

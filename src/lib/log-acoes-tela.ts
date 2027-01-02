@@ -6,6 +6,7 @@ import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { ehObjeto } from '@/lib/objeto'
 import { ROTULO_DO_CAMPO, valorParaTela, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
+import { ROTULO_DOS_VALORES } from '@/lib/notagateway/valores-da-nota'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 import { plural } from '@/lib/texto'
 
@@ -177,11 +178,14 @@ function resumoDasAlteracoes(lista: unknown): string | null {
   if (!Array.isArray(lista)) return null
   const valor = (campo: string, v: unknown) => {
     if (typeof v !== 'string' && v !== null) return '?'
+    // O valor da nota (#1037) vai em reais; as formas de pagamento já chegam escritas.
+    if (campo === 'valor' && v) return `“${brl(v)}”`
     return v ? `“${valorParaTela(campo, v)}”` : valorParaTela(campo, v)
   }
   const linhas = lista.flatMap(a => {
     if (!ehObjeto(a) || typeof a.campo !== 'string') return []
-    const nome = Object.hasOwn(ROTULO_DO_CAMPO, a.campo) ? ROTULO_DO_CAMPO[a.campo as CampoEditavel] : a.campo
+    const nome = Object.hasOwn(ROTULO_DO_CAMPO, a.campo) ? ROTULO_DO_CAMPO[a.campo as CampoEditavel]
+      : Object.hasOwn(ROTULO_DOS_VALORES, a.campo) ? ROTULO_DOS_VALORES[a.campo] : a.campo
     // Partiu de vazio (padrão sem valor, como todos os campos da nota sem regra fiscal, #848, ou um CEST/alíquota em branco numa nota com regra):
     // o campo foi preenchido nesta nota, não trocado por outro valor.
     const preenchido = !a.de && typeof a.para === 'string' && a.para !== ''

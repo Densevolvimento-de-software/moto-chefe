@@ -40,11 +40,12 @@ const preview: Extract<PreviaNfe, { ok: true }> = {
   transporteAnterior: null,
   observacaoAnterior: null,
   tributacaoAnterior: null,
+  valoresAnteriores: null,
   certificadoBateria: true,
   resumo: {
     cliente: { nome: 'Comprador de teste', documento: '35281765043', endereco: 'Rua de teste, 10', email: null },
     produto: { descricao: 'Ciclomotor de teste', ncm: '87116000', cest: '', cfop: '5102', cst: '102', origemEntrada: '0', origemSaida: '0' },
-    valor: 1000, pagamentos: [{ tipo: 'Dinheiro', valor: 1000 }],
+    valor: 1000, pagamentos: [{ tipo: 'Dinheiro', valor: 1000 }], pagamentosDaVenda: [{ tipo: 'dinheiro', valor: 1000 }],
     tributos: { pis: '49', cofins: '49', aproximado: null }, observacao: '', interestadual: false,
   },
   notas: [],
