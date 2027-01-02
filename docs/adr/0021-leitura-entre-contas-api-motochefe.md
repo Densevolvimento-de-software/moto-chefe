@@ -50,17 +50,20 @@ ativo, e só devolve o que está listado abaixo.
     o estoque existente pode retornar `null` até uma nova chegada ou um aceite comprovado.
   - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
     número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
-    autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não
+    autorizada), CEP do cliente, número da NF de saída e `cliente`, o comprador da venda (#1106, ver
+    "Revisão de 2027-01-02"). Sem forma de pagamento. Venda cancelada não
     sai: o MOVA apaga a venda ao cancelar, e a API não traz campo de cancelamento (decisão do Luis de
     27/11, #323).
   - **Vendas de peça:** uma linha por item, com data, número da venda, loja, vendedor, peça,
     quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total
     cobrado da venda) e `temBonificacao` (se a venda teve bonificação): o Luis decidiu em 30/11 (#324) que a
-    venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. Sem custo. Sem filtro de marca.
+    venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. O `cliente` (#1106) é da venda e
+    também se repete em cada item. Sem custo. Sem filtro de marca.
   - **Ordens de serviço:** só de moto MotoChefe (decisão do Cesar, 30/11/2026, issues #325 e #377): moto do estoque pela marca do modelo, moto de fora pela marca informada na OS, ambas pela regra de marca do Painel Fábrica; marca em branco não sai. Com id, número, total, status, datas de abertura e conclusão, loja,
-    técnico, chassi (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra,
-    quantidade, `valorUnitario` e valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
-    O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
+    técnico, chassi (ou marca e modelo, quando a moto é de fora), itens (tipo peça ou mão de obra,
+    descrição, quantidade, `valorUnitario` e valor) e `cliente`. Sem descrição, diagnóstico ou observações da OS,
+    sem custo. O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315); o
+    cliente e a descrição do item, pela "Revisão de 2027-01-02" (#1106).
   - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
     (decisão do Luis de 30/11, #326).
   - **Saldo de fim de mês (#813).** Um fechamento por loja e mês encerrado em Brasília, com saldo
@@ -74,7 +77,7 @@ ativo, e só devolve o que está listado abaixo.
     individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
     cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
   - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
-    Luis de 30/11, #315, para a OS), só para ligar um conjunto ao outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
+    Luis de 30/11, #315, para a OS), só para ligar um conjunto ao outro. Fora da lista: forma de pagamento, custo de peça e
     qualquer outro campo.
 - **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
   vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
@@ -164,6 +167,31 @@ a vir de `cnpjs_grupo`, não de `grupos.cnpj`. Decisão do Luis de 14/12/2026:
   digitado, e a linha de loja saía nula.
 - Mesmas colunas e mesmo tipo (`string | null`). Um campo de grupo na linha da empresa geral, para distinguir dois
   grupos de 2 CNPJs, fica fora por enquanto (assunto da junção de grupos, #637).
+
+## Revisão de 2027-01-02: comprador nas vendas e na OS (#1106)
+
+A MotoChefe Brasil pediu os dados do comprador nas vendas de moto, nas vendas de peça e nas ordens de serviço. O Luis
+decidiu em 29/12/2026 que eles saem, sem outra aprovação: o MOVA é sistema homologado pela MotoChefe, e a franqueadora
+exige esses dados. A origem e o formato são decisões de 02/01/2027.
+
+`/vendas-moto`, `/vendas-peca` e `/ordens-servico` ganham o objeto `cliente`. É só acréscimo: nenhum campo que já saía
+muda, e o `cepCliente` continua como era.
+
+- **Campos:** `nome`, `tipoPessoa` (`fisica` ou `juridica`), `documento`, `email`, `telefone` e `endereco`
+  (`logradouro`, `numero`, `complemento`, `bairro`, `cep`, `cidade` e `uf`). O que falta sai nulo, e `endereco` é
+  sempre um objeto. O `cliente` é nulo quando não há nome, documento nem telefone.
+- **Formato:** documento com pontuação, como o CNPJ da despesa (#635); com outro tamanho que 11 ou 14 dígitos, sai como
+  gravado. Telefone e CEP só com dígitos. O tipo de pessoa é o gravado; sem ele, sai do tamanho do documento.
+- **Venda de moto:** o comprador gravado na própria venda (`vendas.cliente_*`), não o cadastro. O cadastro é
+  sobrescrito na venda seguinte do mesmo documento; a venda guarda o que saiu na NF.
+- **Venda de peça e OS:** o cadastro ligado (`clientes`) vale inteiro. Sem ele, valem os campos soltos do registro
+  (peça: nome, tipo e documento; OS: nome, telefone, documento e tipo do cliente de fora). Os dois não se misturam
+  campo a campo. O cadastro só sai quando é da Conta da loja do registro, condição da própria consulta.
+- **Item da OS:** ganha `descricao`, a gravada na OS (`os_itens.descricao`), não o nome do catálogo.
+- **Continua fora:** representante da empresa, inscrição estadual e indicador de ICMS, sexo, id do cliente, placa,
+  descrição, diagnóstico, observações e motivo de cancelamento da OS, forma de pagamento e custo de peça.
+- **Fronteira de loja:** a mesma de antes. O comprador sai só com o registro de uma loja que sai.
+- **Texto livre:** a descrição do item e os campos soltos são digitados na loja, e o que estiver escrito neles sai.
 
 ## O que muda em relação ao #892 e ao ADR-0018
 
