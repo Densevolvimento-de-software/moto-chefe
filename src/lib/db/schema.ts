@@ -2480,7 +2480,9 @@ export const mensalidadeWebhookEventos = pgTable('mensalidade_webhook_eventos', 
   recebidoEm:       timestamp('recebido_em', { withTimezone: true }).notNull().defaultNow(),
   processadoEm:     timestamp('processado_em', { withTimezone: true }),
   erro:             text('erro'),
-})
+}, (t) => [
+  index('mensalidade_webhook_eventos_data_id_idx').on(t.dataId),
+])
 
 // ─── Avaliações do Google (por grupo) ──────────────────────────────────────
 // Ver src/lib/avaliacoes-google/. Conteúdo do Google vive no máximo 30 dias (termos da
